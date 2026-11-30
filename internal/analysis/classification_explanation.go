@@ -134,10 +134,15 @@ func (s *SummaryOllama) ExplainClassificationAxes(ctx context.Context, src expla
 }
 
 func (g *OpenAICompatible) ExplanationProfile() string {
-	if !g.localManagedNPU {
+	if !g.localManagedChat {
 		return ""
 	}
-	return explanationHash([]any{"managed-npu-classification-explanation-v6", explanationContractDigest(), g.client.Identity(),
+	adapter := "managed-chat-classification-explanation-v1"
+	if g.managedNPU {
+		// Preserve cached assessments from the original managed profile contract.
+		adapter = "managed-npu-classification-explanation-v6"
+	}
+	return explanationHash([]any{adapter, explanationContractDigest(), g.client.Identity(),
 		explanationRestrictedProseCharacters, briefExplanationInstruction, managedExplanationNarrativeLimit})
 }
 
@@ -163,8 +168,8 @@ func (g *OpenAICompatible) ExplainClassification(ctx context.Context, src explan
 }
 
 func (g *OpenAICompatible) ExplainClassificationAxes(ctx context.Context, src explanation.Source, target explanation.Target, axes []explanation.Axis) (map[explanation.Axis]explanation.AxisResult, error) {
-	if !g.localManagedNPU {
-		return nil, errors.New("classification explanation requires a local managed NPU profile")
+	if !g.localManagedChat {
+		return nil, errors.New("classification explanation requires a local managed chat profile")
 	}
 	requests, passages, err := prepareClassificationExplanation(src, target, true, axes)
 	if err != nil {

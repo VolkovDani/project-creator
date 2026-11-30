@@ -3,10 +3,10 @@ module github.com/VolkovDani/project-creator
 go 1.26.10
 
 require (
-	github.com/graph-gophers/graphql-go v1.11.0
+	github.com/graph-gophers/graphql-go v1.11.1
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mattn/go-sqlite3 v1.14.53
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/vektah/gqlparser/v2 v2.5.64
 )
 

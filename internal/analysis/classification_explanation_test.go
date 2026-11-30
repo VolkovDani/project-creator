@@ -63,8 +63,8 @@ func explanationTestAxis(call int) string {
 	return "form"
 }
 
-func TestManagedNPUClassificationExplanation(t *testing.T) {
-	const model = "openvino-npu.test." + pinnedDigest
+func TestManagedChatClassificationExplanation(t *testing.T) {
+	const npuModel = "openvino-npu.test." + pinnedDigest
 	sample := strings.Replace(explanationSample,
 		`"value":{"status":"missing","evidence":0,"note":"The benefit is unspecified."},
 "acceptance":{"status":"missing","evidence":0,"note":"Optional; no verifiable outcome is given."}`,
@@ -78,6 +78,7 @@ func TestManagedNPUClassificationExplanation(t *testing.T) {
 		retry          bool
 		limitOnForm    bool
 	}{
+		{"managed Ollama chat", sample, http.StatusOK, nil, false, false},
 		{"grounded", sample, http.StatusOK, nil, false, false},
 		{"bad evidence", strings.Replace(sample, `"evidence":1`, `"evidence":9`, 1), http.StatusOK, explanation.ErrInvalidOutput, false, false},
 		{"provider rejected output", `{"error":{"code":"INVALID_OUTPUT"}}`, http.StatusBadGateway, explanation.ErrInvalidOutput, false, false},
@@ -86,6 +87,10 @@ func TestManagedNPUClassificationExplanation(t *testing.T) {
 		{"output limit on form retried", sample, http.StatusOK, nil, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			model := npuModel
+			if tc.name == "managed Ollama chat" {
+				model = "ollama.qwen." + pinnedDigest
+			}
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v1/chat/token-count" {
@@ -166,7 +171,7 @@ func TestManagedNPUClassificationExplanation(t *testing.T) {
 			}
 			generator, ok := any(provider).(explanation.Generator)
 			if !ok || generator.ExplanationProfile() == "" || generator.ExplanationProfile() == provider.Profile() {
-				t.Fatal("managed local NPU needs a distinct explanation profile")
+				t.Fatal("managed chat needs a distinct explanation profile")
 			}
 			got, err := provider.ExplainClassification(t.Context(), source, target)
 			wantCalls := int32(1)
@@ -187,7 +192,7 @@ func TestManagedNPUClassificationExplanation(t *testing.T) {
 	}
 }
 
-func TestManagedNPUClassificationExplanationRequiresLocalPinnedProfile(t *testing.T) {
+func TestManagedChatClassificationExplanationRequiresLocalPinnedProfile(t *testing.T) {
 	const model = "openvino-npu.test." + pinnedDigest
 	for _, tc := range []struct {
 		url, model string
@@ -195,6 +200,7 @@ func TestManagedNPUClassificationExplanationRequiresLocalPinnedProfile(t *testin
 	}{
 		{"http://models-configurator:8317/v1", model, true},
 		{"http://[::1]:8317/v1/", model, true},
+		{"http://models-configurator:8317/v1", "future-adapter.chat." + pinnedDigest, true},
 		{"https://models.example/v1", model, false},
 		{"http://127.0.0.1:1/v1", "external-chat", false},
 		{"http://models-configurator.example/v1", model, false},

@@ -19,14 +19,14 @@ type OpenAICompatible struct {
 	schema              map[string]any
 	profile, provenance string
 	managedNPU          bool
-	localManagedNPU     bool
+	localManagedChat    bool
 }
 
 const chatCompletionTokens = 1024
 
 // Models Configurator IDs consist of the provider, configured name and SHA-256 identity.
 var managedNPUModelID = regexp.MustCompile(`^openvino-npu\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
-var managedChatModelID = regexp.MustCompile(`^(openvino-npu|ollama|openai-compatible)\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
+var managedChatModelID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
 
 // Use the strict schema subset shared by compatible servers. The local decoders
 // still enforce the original length, version and source constraints.
@@ -54,6 +54,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	if err != nil {
 		return nil, err
 	}
+	localManagedChat := localModelManagerURL(baseURL) && managedChatModelID.MatchString(model)
 	if managedNPUModelID.MatchString(model) {
 		client = client.WithErrorCodes(func(status int, code string) error {
 			if npuFailureStatus(code) == status {
@@ -66,14 +67,14 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 		provenance, profile := npuPairProvenance(spec)
 		return &OpenAICompatible{
 			client: client, profile: profile, provenance: provenance,
-			managedNPU: true, localManagedNPU: localModelManagerURL(baseURL),
+			managedNPU: true, localManagedChat: localManagedChat,
 		}, nil
 	}
 	spec := compatibleProvenance(client, "openai-compatible-pair-v1")
 	spec.ResponseSchema = compatibleSchema(findingSchema())
 	spec.SystemPrompt = systemPrompt
 	provenance, profile := encodePairProvenance(spec, alphabetRetryInstruction)
-	return &OpenAICompatible{client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance}, nil
+	return &OpenAICompatible{client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance, localManagedChat: localManagedChat}, nil
 }
 
 func localModelManagerURL(base string) bool {

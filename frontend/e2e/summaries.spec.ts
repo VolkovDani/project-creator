@@ -17,6 +17,7 @@ const provenanceTitle = 'Версия и происхождение резюме
 async function fixture(
   page: Page,
   options?: {
+    usesOriginal?: boolean;
     markdown?: string;
     formattedSummary?: string;
     matchedSpelling?: string;
@@ -86,6 +87,7 @@ async function fixture(
     glossaryMatches: matches(summaryText(), 8, 19),
     byteLength: new TextEncoder().encode(summaryText()).length,
     layaEligible: new TextEncoder().encode(summaryText()).length <= 350,
+    usesOriginal: options?.usesOriginal ?? false,
     profile: 'local-test-profile',
     createdAt: '2026-11-06T12:00:00Z',
     errorCode: status === 'failed' ? (options?.errorCode ?? '') : '',
@@ -99,7 +101,16 @@ async function fixture(
     let data: unknown;
     if (operationName === 'RequirementSummaryProvenance') {
       provenanceReads.push(variables);
-      data = { requirementSummariesByIds: [{ ...summary(), provenance }] };
+      data = {
+        requirementSummariesByIds: [
+          {
+            ...summary(),
+            provenance: options?.usesOriginal
+              ? '{"kind":"source","reason":"below_threshold"}'
+              : provenance,
+          },
+        ],
+      };
     } else if (query.includes('requirementSummariesByIds(')) {
       summaryReads++;
       summaryQueries.push(query);
@@ -229,6 +240,7 @@ test('requirement details show the original and load provenance only on disclosu
 
   await headings.filter({ hasText: summaryTitle }).press('Enter');
   await expect(card.getByText(suggestion, { exact: true })).toBeVisible();
+  await expect(card.getByText(/Предложение создано ИИ/)).toBeVisible();
   await expect(card.getByText(original, { exact: true })).toBeVisible();
   expect(api.provenanceReads).toHaveLength(0);
 
@@ -237,6 +249,20 @@ test('requirement details show the original and load provenance only on disclosu
   await expect(card.getByText(provenance, { exact: true })).toBeVisible();
   await expect(card.getByText('2026-11-06T12:00:00Z')).toBeVisible();
   expect(api.provenanceReads).toEqual([{ projectId: project.id, requirementIds: ['req-1'] }]);
+});
+
+test('reused requirement preview identifies its original source', async ({ page }) => {
+  await fixture(page, { usesOriginal: true, formattedSummary: original });
+  await page.goto('/projects/summary-project/requirements');
+  const card = page.locator('#requirement-req-1');
+  await card.getByText(summaryTitle, { exact: true }).click();
+  await expect(card.getByText('В выжимке использован исходный текст требования.')).toBeVisible();
+  await expect(card.getByText(/Предложение создано ИИ/)).toHaveCount(0);
+  await card.getByText(provenanceTitle, { exact: true }).click();
+  await expect(
+    card.getByText('{"kind":"source","reason":"below_threshold"}', { exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('Профиль модели')).toHaveCount(0);
 });
 
 test('requirement action dialogs stay centered on the viewport after scrolling', async ({

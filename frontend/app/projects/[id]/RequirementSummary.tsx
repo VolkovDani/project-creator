@@ -143,7 +143,12 @@ export default function RequirementSummary({
         </p>
       ) : status === 'ready' && displayedSummary?.text ? (
         <>
-          <p className="muted">{t(locale, 'summary.suggestion')}</p>
+          <p className="muted">
+            {t(
+              locale,
+              displayedSummary.usesOriginal ? 'summary.reusedSource' : 'summary.suggestion',
+            )}
+          </p>
           <RequirementMarkdown
             text={displayedSummary.text}
             locale={locale}

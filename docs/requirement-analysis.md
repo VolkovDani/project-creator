@@ -510,6 +510,12 @@ updated configuration with `./project-creator up`, rebuilding the backend if cod
 changed. The language list is part of the profile: old summaries remain in history,
 and new ones are generated automatically for a new profile.
 
+Set `PROJECT_CREATOR_SUMMARY_MIN_SOURCE_CHARS` in `.env` to configure the cutoff for the summary worker. The default is 160 Unicode code points. Below the cutoff, a source accepted by the configured language policy becomes its own preview without a model call. At or above the cutoff, or when translation is required, generation proceeds. Zero disables the short-source shortcut. Restart the backend after changing the setting. The cutoff is part of the preview profile.
+
+The UI identifies previews that display the original. For longer texts, the worker can also reuse an eligible original when generation loses required numbers or identifiers, changes an explicitly checked English or Russian qualifier, or invents list numbering. The qualifier checks compare wording and can reject a faithful paraphrase. They cover selected actor–obligation phrases, spatial references, deadlines and exceptions. The quality fixtures check additional conditions; passing these checks does not establish semantic equivalence.
+
+On the synthetic building-axes fixture, a local Qwen2.5 7B run (Ollama digest prefix `845dbda0ea48`) returned all 390 source characters. Compression was 0%, with zero of six expected facts missing and no invented list numbering. The deterministic reference preview retains the same six facts in 191 characters. These results concern this fixture only.
+
 The model keeps the original language if it is allowed; otherwise, it translates
 the summary into the first language of the canonical list (codes are sorted and
 duplicates removed). The server checks the alphabet and permits digits, spaces,

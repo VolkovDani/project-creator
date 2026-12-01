@@ -5,6 +5,7 @@ query RequirementSummariesByIds($projectId: ID!, $requirementIds: [ID!]!) {
     version
     status
     text
+    usesOriginal
     glossaryMatches { start end terms { id } }
     profile
     createdAt
@@ -22,6 +23,7 @@ query RequirementSummaryProvenance($projectId: ID!, $requirementIds: [ID!]!) {
     status
     profile
     createdAt
+    usesOriginal
     provenance
   }
 }

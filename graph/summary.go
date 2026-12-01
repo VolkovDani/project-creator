@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/VolkovDani/project-creator/internal/glossary"
@@ -10,7 +11,11 @@ import (
 )
 
 func summaryState(v summary.State) *RequirementSummary {
-	return &RequirementSummary{ByteLength: int32(v.ByteLength), LayaEligible: v.LayaEligible, RequirementId: graphql.ID(v.RequirementID), ProjectId: graphql.ID(v.ProjectID), Version: int32(v.Version), Status: v.Status, Text: v.Text, Profile: v.Profile, Provenance: v.Provenance, CreatedAt: v.CreatedAt, ErrorCode: v.ErrorCode}
+	var origin struct {
+		Kind string `json:"kind"`
+	}
+	usesOriginal := json.Unmarshal([]byte(v.Provenance), &origin) == nil && origin.Kind == "source"
+	return &RequirementSummary{UsesOriginal: usesOriginal, ByteLength: int32(v.ByteLength), LayaEligible: v.LayaEligible, RequirementId: graphql.ID(v.RequirementID), ProjectId: graphql.ID(v.ProjectID), Version: int32(v.Version), Status: v.Status, Text: v.Text, Profile: v.Profile, Provenance: v.Provenance, CreatedAt: v.CreatedAt, ErrorCode: v.ErrorCode}
 }
 func (r *Resolver) RequirementSummariesByIds(ctx context.Context, args RequirementSummariesByIdsArgs) ([]*RequirementSummary, error) {
 	if e := consume(ctx); e != nil {

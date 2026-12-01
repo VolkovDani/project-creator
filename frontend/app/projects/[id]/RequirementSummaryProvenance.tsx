@@ -72,8 +72,12 @@ function ProvenanceData({ summary, locale }: Props) {
     <dl>
       <dt>{t(locale, 'summary.version')}</dt>
       <dd>{data.version}</dd>
-      <dt>{t(locale, 'summary.profile')}</dt>
-      <dd>{data.profile || t(locale, 'summary.unknown')}</dd>
+      {!data.usesOriginal && (
+        <>
+          <dt>{t(locale, 'summary.profile')}</dt>
+          <dd>{data.profile || t(locale, 'summary.unknown')}</dd>
+        </>
+      )}
       <dt>{t(locale, 'summary.origin')}</dt>
       <dd>
         <pre>{data.provenance || t(locale, 'summary.unknown')}</pre>

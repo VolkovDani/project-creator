@@ -30,6 +30,11 @@ if [[ "$release_id" == new ]]; then
   gh release create "$RELEASE_TAG" --draft --prerelease --verify-tag --target "$SOURCE_SHA" \
     --title "Source + Compose $RELEASE_TAG" --notes-file "$notes_file"
 else
-  gh api --method PATCH "repos/{owner}/{repo}/releases/$release_id" \
-    -f "target_commitish=$SOURCE_SHA" -F prerelease=true -F "body=@$notes_file" --silent
+  updated=$(gh api --method PATCH "repos/{owner}/{repo}/releases/$release_id" \
+    -f "tag_name=$RELEASE_TAG" -f "target_commitish=$SOURCE_SHA" -F prerelease=true -F "body=@$notes_file")
+  if ! jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+    '.draft == true and .tag_name == $tag and .target_commitish == $sha' <<< "$updated" > /dev/null; then
+    printf 'Release %s did not return the expected draft tag and source SHA\n' "$release_id" >&2
+    exit 1
+  fi
 fi

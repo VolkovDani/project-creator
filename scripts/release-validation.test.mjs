@@ -162,15 +162,17 @@ if [[ "$*" == *--paginate* ]]; then
   echo "$RESULT"
 else
   printf '%s\\n' "$@" >> "$WRITES"
+  echo "$UPDATED"
 fi
 `, { mode: 0o755 });
   writeFileSync(join(dir, 'release-notes-draft.md'), 'approved notes');
   const script = fileURLToPath(new URL('./save-release-draft.sh', import.meta.url));
-  const run = (result, source = target) => {
+  const savedDraft = { draft: true, tag_name: tag, target_commitish: target };
+  const run = (result, source = target, updated = savedDraft) => {
     writeFileSync(writes, '');
     const proc = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8', env: {
       ...process.env, RUNNER_TEMP: dir, SOURCE_SHA: source, RELEASE_TAG: tag,
-      PATH: dir + ':' + process.env.PATH, RESULT: result, WRITES: writes,
+      PATH: dir + ':' + process.env.PATH, RESULT: result, WRITES: writes, UPDATED: JSON.stringify(updated),
     } });
     return { proc, args: readFileSync(writes, 'utf8').trimEnd().split('\n') };
   };
@@ -183,7 +185,12 @@ fi
   const edited = run([JSON.stringify([other]), JSON.stringify([draft])].join('\n'));
   assert.equal(edited.proc.status, 0, edited.proc.stderr);
   assert.deepEqual(edited.args, ['api', '--method', 'PATCH', 'repos/{owner}/{repo}/releases/17',
-    '-f', 'target_commitish=' + target, '-F', 'prerelease=true', '-F', 'body=@' + join(dir, 'release-notes-draft.md'), '--silent']);
+    '-f', 'tag_name=' + tag, '-f', 'target_commitish=' + target, '-F', 'prerelease=true', '-F', 'body=@' + join(dir, 'release-notes-draft.md')]);
+  for (const mismatch of [{ draft: false }, { tag_name: 'untagged-17' }, { target_commitish: 'main' }]) {
+    const unexpected = run(JSON.stringify([draft]), target, { ...savedDraft, ...mismatch });
+    assert.notEqual(unexpected.proc.status, 0);
+    assert.deepEqual(unexpected.args, edited.args);
+  }
   for (const [result, source] of [
     [JSON.stringify([{ ...draft, draft: false }])],
     [JSON.stringify([draft, { ...draft, id: 19 }])],

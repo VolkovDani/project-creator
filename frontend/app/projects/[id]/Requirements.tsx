@@ -136,7 +136,7 @@ export default function Requirements({
     retryLoad: refreshSummaries,
   } = useRequirementSummaries(
     projectId,
-    rows.map((row) => ({ id: row.id, version: row.version })),
+    rows.filter((row) => !row.hideSummary),
   );
   const more = useCallback(() => {
     if (!infinite.loading && !infinite.error && infinite.hasNextPage)
@@ -386,12 +386,14 @@ export default function Requirements({
       }
       mentionChanged={source === selected.id && !!mention && mentionVersion !== selected.version}
       summaryProps={
-        activeSelection && {
-          summary: summaries.get(selected.id),
-          loading: summaryLoading,
-          loadFailure: summaryFailure,
-          refresh: refreshSummaries,
-        }
+        activeSelection && !activeSelection.hideSummary
+          ? {
+              summary: summaries.get(selected.id),
+              loading: summaryLoading,
+              loadFailure: summaryFailure,
+              refresh: refreshSummaries,
+            }
+          : undefined
       }
     >
       {archiveError && (

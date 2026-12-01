@@ -357,6 +357,7 @@ func (r *Resolver) GlossaryMentions(ctx context.Context, a GlossaryMentionsArgs)
 			out.PageInfo.HasNextPage = true
 			break
 		}
+		r.setSummaryVisibility(row)
 		out.Items = append(out.Items, row)
 		cursor := encodeConnectionCursor("mentions", scope, id, string(row.ID))
 		out.PageInfo.EndCursor = &cursor

@@ -88,6 +88,63 @@ func waitAPISummary(t *testing.T, s *Server, token, project, id, status string) 
 	return nil
 }
 
+type russianSummaryGenerator struct{ apiSummaryGenerator }
+
+func (*russianSummaryGenerator) ValidateSummaryForSource(src analysis.Source, text string) error {
+	policy, err := analysis.NewSummaryLanguagePolicy("ru")
+	if err != nil {
+		return err
+	}
+	if !policy.ValidForSource(text, src.Text) {
+		return analysis.ErrSummaryLanguage
+	}
+	return nil
+}
+
+func TestRequirementSummaryVisibilityUsesCurrentCutoff(t *testing.T) {
+	dsn := testDatabase(t)
+	g := &russianSummaryGenerator{}
+	g.text = func(analysis.Source) string { return "Сводка" }
+	for _, cutoff := range []int{0, 5, 4} {
+		t.Run(fmt.Sprint(cutoff), func(t *testing.T) {
+			s, err := NewConfigured(dsn, map[string]string{"token-a": "a"}, Config{
+				Summarizer: g, SummaryMinSourceChars: cutoff, DefaultAnalysisThreshold: 0.8,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if cutoff == 0 {
+				_, err = s.db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now');
+					INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at)
+					VALUES ('r','a','p','Тест',1,'now','now'), ('exact','a','p','Тесты',1,'now','now'), ('foreign','a','p','Read',1,'now','now')`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				waitAPISummary(t, s, "token-a", "p", "r", "ready")
+			}
+			out := summaryRequest(t, s, "token-a", `{requirementsConnection(projectId:"p",first:10){edges{node{id hideSummary}}}}`)
+			if out["errors"] != nil {
+				t.Fatal(out)
+			}
+			edges := out["data"].(map[string]any)["requirementsConnection"].(map[string]any)["edges"].([]any)
+			if len(edges) != 3 {
+				t.Fatal(edges)
+			}
+			for _, edge := range edges {
+				node := edge.(map[string]any)["node"].(map[string]any)
+				if node["hideSummary"] != (cutoff == 5 && node["id"] == "r") {
+					t.Errorf("cutoff %d: unexpected visibility %v", cutoff, node)
+				}
+			}
+			var stored string
+			if err := s.db.QueryRow(`SELECT text FROM requirement_summaries WHERE requirement_id='r' AND profile=$1`, g.Profile()).Scan(&stored); err != nil || stored != "Сводка" {
+				t.Fatalf("previously generated summary %q: %v", stored, err)
+			}
+		})
+	}
+}
+
 func TestGraphQLSummaryCRUDBatchAuthorizationAndCommittedInvalidation(t *testing.T) {
 	g := &apiSummaryGenerator{text: func(source analysis.Source) string { return "derived:" + source.ID }}
 	s, err := NewWithSummaryProviders(testDatabase(t), map[string]string{"token-a": "a", "token-b": "b"}, nil, nil, g)

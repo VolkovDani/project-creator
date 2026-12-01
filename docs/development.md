@@ -525,7 +525,7 @@ bun run e2e
 
 ### Chat model token limits
 
-Open **Technical** → **Chat model token limits** to set a prompt cap or a response cap for a configured chat model. Leave a field blank to use the provider or profile default. **Restore defaults** clears both overrides. The installation owner can change these settings from an accessible project. They apply across the installation and persist in PostgreSQL.
+Open the **Model token limits** page from the **Technical** overview or its sidebar menu to set a prompt cap or a response cap for a configured chat model. Leave a field blank to use the provider or profile default. **Restore defaults** clears both overrides. The installation owner can change these settings from an accessible project. They apply across the installation and persist in PostgreSQL.
 
 The prompt check includes the instructions, source text and response schema. Managed NPU profiles use the manager's tokenizer. Providers without exact token counts use an estimate, which the settings show alongside the model. The provider or profile can apply a lower ceiling. When a prompt exceeds a configured cap, Project Creator rejects the request without cutting source text. Validated results already in the cache can still be reused.
 

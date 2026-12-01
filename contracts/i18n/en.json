@@ -172,6 +172,7 @@
   "nav.technical": "Technical section",
   "ui.technicalHelp": "Check requirement indexing, review saved analysis runs, and manage model token limits.",
   "chatLimits.title": "Model token limits",
+  "chatLimits.sectionHelp": "Set maximum prompt and response tokens for each model.",
   "chatLimits.help": "Changes apply to new model calls across this installation. A blank field uses the configured default.",
   "chatLimits.ownerOnly": "Only the installation owner can manage model token limits.",
   "chatLimits.empty": "No chat models are configured.",

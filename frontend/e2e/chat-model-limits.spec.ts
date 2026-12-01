@@ -1,9 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { ChatModelLimitFieldsFragment } from '../lib/generated';
 
-const url = '/projects/demo/technical';
+const overview = '/projects/demo/technical';
+const url = `${overview}/token-limits`;
 
-async function mockSettings(page: Page, initialCanEdit = true) {
+async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
   const models: ChatModelLimitFieldsFragment[] = [
     {
       id: 'local',
@@ -91,7 +92,7 @@ async function mockSettings(page: Page, initialCanEdit = true) {
         return route.fulfill({ json: { data: {} } });
     }
   });
-  await page.goto(url);
+  await page.goto(entry);
   return {
     writes,
     reads: () => reads,
@@ -108,6 +109,19 @@ async function mockSettings(page: Page, initialCanEdit = true) {
       page.evaluate((event) => (window as unknown as EventWindow).pushLimitsEvent(event), frame),
   };
 }
+
+test('opens token limits from the technical overview', async ({ page }) => {
+  const settings = await mockSettings(page, true, overview);
+  const title = 'Лимиты токенов моделей';
+  const link = page.getByRole('main').getByRole('link', { name: title });
+  await expect(link).toHaveAttribute('href', url);
+  await expect(page.getByRole('spinbutton')).toHaveCount(0);
+  expect(settings.reads()).toBe(0);
+  await link.click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Local chat' })).toBeVisible();
+});
 
 test('validates, saves, reloads and restores the limits for an individual chat model', async ({
   page,

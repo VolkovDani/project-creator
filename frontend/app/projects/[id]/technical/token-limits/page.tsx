@@ -1,17 +1,18 @@
 'use client';
 import { type FormEvent, useCallback, useId, useState } from 'react';
-import constraints from '../../../../../contracts/chat-model-limits.json';
-import { query } from '../../../../lib/client';
+import constraints from '../../../../../../contracts/chat-model-limits.json';
+import { query } from '../../../../../lib/client';
 import {
   type ChatModelLimitFieldsFragment,
   type ChatModelLimitInput,
   ChatModelLimitsDocument,
   SetChatModelLimitDocument,
   type SetChatModelLimitMutation,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
-import { useResource } from '../../../../lib/useResource';
-import ResourceState from '../../../components/ResourceState';
+} from '../../../../../lib/generated';
+import { fieldErrorMessage, type Locale, t } from '../../../../../lib/i18n';
+import { useResource } from '../../../../../lib/useResource';
+import ResourceState from '../../../../components/ResourceState';
+import { useProject } from '../../ProjectShell';
 import styles from './ChatModelLimits.module.css';
 
 const limitsTag = 'chat-model-limits';
@@ -20,7 +21,11 @@ const roles = new Set(['analysis', 'summaries']);
 type Field = (typeof fields)[number];
 type FieldError = SetChatModelLimitMutation['setChatModelLimit']['fieldErrors'][number];
 
-export function ChatModelLimits({ projectId, locale }: { projectId: string; locale: Locale }) {
+export default function TokenLimitsPage() {
+  const {
+    project: { id: projectId },
+    locale,
+  } = useProject();
   const projectTag = `project:${projectId}`;
   const load = useCallback(
     () => query(ChatModelLimitsDocument, { projectId }, { tags: [limitsTag, projectTag] }),
@@ -29,8 +34,8 @@ export function ChatModelLimits({ projectId, locale }: { projectId: string; loca
   const { data, loading, error, reload } = useResource(load, [limitsTag, projectTag]);
   const limits = error ? undefined : data?.chatModelLimits;
   return (
-    <section className={styles.limits} aria-labelledby="chat-model-limits-heading">
-      <h3 id="chat-model-limits-heading">{t(locale, 'chatLimits.title')}</h3>
+    <section aria-labelledby="chat-model-limits-heading">
+      <h2 id="chat-model-limits-heading">{t(locale, 'chatLimits.title')}</h2>
       <ResourceState
         locale={locale}
         loading={loading}

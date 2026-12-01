@@ -4,7 +4,6 @@ import { t } from '../../../../lib/i18n';
 import { DesignIcon } from '../../../components/DesignIcon';
 import { useProject } from '../ProjectShell';
 import styles from '../ProjectShell.module.css';
-import { ChatModelLimits } from './ChatModelLimits';
 
 export default function TechnicalPage() {
   const { project, locale } = useProject();
@@ -39,7 +38,19 @@ export default function TechnicalPage() {
         </h3>
         <p>{t(locale, 'analysis.historyHelp')}</p>
       </div>
-      <ChatModelLimits projectId={project.id} locale={locale} />
+      <div className={styles.indexingCard}>
+        <h3>
+          <Link
+            className={styles.destination}
+            href={`/projects/${encodeURIComponent(project.id)}/technical/token-limits`}
+          >
+            <DesignIcon name="technical" />
+            {t(locale, 'chatLimits.title')}
+            <DesignIcon name="next" />
+          </Link>
+        </h3>
+        <p>{t(locale, 'chatLimits.sectionHelp')}</p>
+      </div>
     </section>
   );
 }

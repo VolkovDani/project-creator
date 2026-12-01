@@ -60,6 +60,7 @@ type Config struct {
 	Embedder                     rag.Embedder
 	Generator                    analysis.Generator
 	Summarizer                   summary.Generator
+	SummaryMinSourceChars        int
 	DefaultAnalysisThreshold     float64
 	AnalysisHistoryRetentionDays int
 	AICacheTTL                   time.Duration
@@ -90,7 +91,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	if err != nil {
 		return nil, err
 	}
-	summaries := summary.New(db, cfg.Summarizer)
+	summaries := summary.NewWithThreshold(db, cfg.Summarizer, cfg.SummaryMinSourceChars)
 	workspaces := make([]string, 0, len(tokens))
 	seen := map[string]bool{}
 	for _, w := range tokens {

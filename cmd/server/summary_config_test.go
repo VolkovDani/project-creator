@@ -33,3 +33,21 @@ func TestSummaryLanguagesAreExplicitAndValidated(t *testing.T) {
 		t.Fatal("invalid language configuration silently accepted")
 	}
 }
+
+func TestConfiguredSummaryMinSourceChars(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    int
+		invalid bool
+	}{{"", 160, false}, {"0", 0, false}, {"83", 83, false}, {"-1", 0, true}, {"2.1", 0, true}, {"999999999999999999999", 0, true}} {
+		got, err := configuredSummaryMinSourceChars(func(key string) string {
+			if key != "PROJECT_CREATOR_SUMMARY_MIN_SOURCE_CHARS" {
+				t.Fatalf("unexpected key %s", key)
+			}
+			return tc.value
+		})
+		if got != tc.want || (err != nil) != tc.invalid {
+			t.Errorf("%q: got %d, %v", tc.value, got, err)
+		}
+	}
+}

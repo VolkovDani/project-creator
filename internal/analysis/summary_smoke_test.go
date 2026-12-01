@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 type summaryQualityCase struct {
@@ -106,9 +107,58 @@ func TestSummaryQualitySmoke(t *testing.T) {
 					t.Fatal("90 required identifiers unexpectedly fit Laya budget")
 				}
 			}
-			if missing := summaryContainsFacts(got, tc.Facts); len(missing) > 0 {
+			sourceChars, previewChars := utf8.RuneCountInString(source), utf8.RuneCountInString(got)
+			missing := summaryContainsFacts(got, tc.Facts)
+			t.Logf("source_chars=%d preview_chars=%d compression_percent=%.1f missing_facts=%q invented_numbering=%t", sourceChars, previewChars, 100*float64(sourceChars-previewChars)/float64(sourceChars), missing, inventedSummaryNumbering(source, got))
+			if len(missing) > 0 {
 				t.Errorf("summary omitted expected critical facts %q", missing)
 			}
 		})
+	}
+}
+
+func TestBuildingAxesPreview(t *testing.T) {
+	var tc summaryQualityCase
+	for _, fixture := range loadSummaryQualityCases(t) {
+		if fixture.Name == "russian-building-axes-deadline" {
+			tc = fixture
+		}
+	}
+	if tc.Source == "" {
+		t.Fatal("missing building axes fixture")
+	}
+	policy, err := NewSummaryLanguagePolicy("ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &chatSummary{languages: policy}
+	compact := strings.Split(tc.Source, " Схема служит")[0]
+	for _, test := range []struct {
+		name, preview string
+		missing       int
+		invented      bool
+	}{
+		{"faithful compression", compact, 0, false},
+		{"changed actor", strings.Replace(compact, "Инженер обязан", "Заказчик обязан", 1), 1, false},
+		{"weakened obligation", strings.Replace(compact, "обязан согласовать", "может согласовать", 1), 1, false},
+		{"omitted reference", strings.Replace(compact, " относительно осей здания", "", 1), 1, false},
+		{"changed deadline unit", strings.Replace(compact, "рабочих", "календарных", 1), 1, false},
+		{"invented numbering", "2. " + compact, 0, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if missing := summaryContainsFacts(test.preview, tc.Facts); len(missing) != test.missing {
+				t.Fatalf("missing facts: %v", missing)
+			}
+			err := g.ValidateSummaryForSource(Source{Text: tc.Source}, test.preview)
+			if (err != nil) != (test.missing > 0 || test.invented) {
+				t.Fatalf("validation: %v", err)
+			}
+		})
+	}
+}
+
+func TestQualifierAcrossSourceLineBreak(t *testing.T) {
+	if !missingSummaryQualifier("Record positions relative\nto building axes.", "Record positions.") {
+		t.Fatal("omitted spatial reference split across lines")
 	}
 }

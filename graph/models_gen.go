@@ -800,6 +800,7 @@ type ProjectAnalysisSummary struct {
 	Stale                 bool
 }
 type RequirementSummary struct {
+	UsesOriginal    bool
 	GlossaryMatches []*GlossaryMatch
 	ByteLength      int32
 	LayaEligible    bool

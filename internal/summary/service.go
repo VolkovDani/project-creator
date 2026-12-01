@@ -4,13 +4,16 @@ package summary
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/analysis"
@@ -32,6 +35,8 @@ type State struct {
 type Service struct {
 	db         *sql.DB
 	generator  Generator
+	threshold  int
+	profile    string
 	ctx        context.Context
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -42,14 +47,23 @@ type Service struct {
 var ErrUnavailable = errors.New("summary unavailable")
 
 func New(db *sql.DB, g Generator) *Service {
+	return NewWithThreshold(db, g, 0)
+}
+
+func NewWithThreshold(db *sql.DB, g Generator, threshold int) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{db: db, generator: g, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	var profile string
+	if g != nil {
+		profile = g.Profile()
+		if threshold > 0 {
+			digest := sha256.Sum256([]byte("preview-cutoff-v1:" + strconv.Itoa(threshold) + ":" + profile))
+			profile = hex.EncodeToString(digest[:])
+		}
+	}
+	return &Service{db: db, generator: g, threshold: threshold, profile: profile, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 }
 func (s *Service) Profile() string {
-	if s.generator == nil {
-		return ""
-	}
-	return s.generator.Profile()
+	return s.profile
 }
 func (s *Service) Close() { s.once.Do(func() { s.cancel(); <-s.done }) }
 func lock(ctx context.Context, tx *sql.Tx) error {
@@ -305,6 +319,22 @@ func summaryErrorCode(err error) string {
 	}
 }
 
+func (s *Service) canReuseSource(src analysis.Source) bool {
+	validator, ok := s.generator.(interface {
+		ValidateSummaryForSource(analysis.Source, string) error
+	})
+	return ok && contracts.ValidSummary(src.Text) && validator.ValidateSummaryForSource(src, src.Text) == nil
+}
+
+func (s *Service) sourceProvenance(reason string) string {
+	data, _ := json.Marshal(struct {
+		Kind      string `json:"kind"`
+		Reason    string `json:"reason"`
+		Threshold int    `json:"sourceCharacterThreshold"`
+	}{"source", reason, s.threshold})
+	return string(data)
+}
+
 func (s *Service) process(j *job) {
 	ctx, cancel := context.WithTimeout(s.ctx, 120*time.Second)
 	defer cancel()
@@ -331,7 +361,10 @@ func (s *Service) process(j *job) {
 	if g, ok := s.generator.(interface{ ResultProvenance() string }); ok {
 		provenance = g.ResultProvenance()
 	}
-	if len(j.hints) == 0 {
+	if utf8.RuneCountInString(j.source.Text) < s.threshold && s.canReuseSource(j.source) {
+		text = j.source.Text
+		provenance = s.sourceProvenance("below_threshold")
+	} else if len(j.hints) == 0 {
 		text, e = s.generator.Summarize(ctx, j.source)
 	} else if g, ok := s.generator.(interface {
 		SummarizeWithGlossary(context.Context, analysis.Source, []glossary.Hint) (string, error)
@@ -359,6 +392,11 @@ func (s *Service) process(j *job) {
 		if e != nil && !errors.Is(e, analysis.ErrInvalidSummary) {
 			e = analysis.ErrInvalidSummary
 		}
+	}
+	if (errors.Is(e, analysis.ErrSummaryFidelity) || errors.Is(e, analysis.ErrSummaryNumbers)) && s.canReuseSource(j.source) {
+		text = j.source.Text
+		provenance = s.sourceProvenance("material_omission")
+		e = nil
 	}
 	code := summaryErrorCode(e)
 	if ctx.Err() != nil {

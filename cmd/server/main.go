@@ -74,6 +74,10 @@ func main() {
 	if err != nil {
 		log.Fatal("invalid summary configuration: ", err)
 	}
+	minSourceChars, err := configuredSummaryMinSourceChars(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	classifier, err := configuredRecordClassifier(os.Getenv)
 	if err != nil {
 		log.Fatal("invalid record classification configuration: ", err)
@@ -92,7 +96,7 @@ func main() {
 	}
 	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
 		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
-		DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
+		SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
 	})
 	if err != nil {
 		log.Fatal(err)

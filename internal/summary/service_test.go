@@ -395,3 +395,79 @@ func TestSummaryValidationErrorCodes(t *testing.T) {
 		}
 	}
 }
+
+type russianPreviewGenerator struct{ fakeGenerator }
+
+func (*russianPreviewGenerator) ValidateSummaryForSource(source analysis.Source, text string) error {
+	policy, _ := analysis.NewSummaryLanguagePolicy("ru")
+	if !policy.ValidForSource(text, source.Text) {
+		return analysis.ErrSummaryLanguage
+	}
+	return nil
+}
+
+func TestPreviewCutoffAcrossSourceEdits(t *testing.T) {
+	db := testDB(t)
+	g := &russianPreviewGenerator{fakeGenerator{text: "Сводка"}}
+	s := NewWithThreshold(db, g, 5)
+	if _, err := db.Exec("UPDATE requirements SET text='Тест' WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start([]string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i, tc := range []struct {
+		source, want string
+		calls        int32
+		reused       bool
+	}{
+		{"Тест", "Тест", 0, true},
+		{"Тесты", "Сводка", 1, false},
+		{"Тесты!", "Сводка", 2, false},
+		{"Read", "Сводка", 3, false},
+		{"Ещё", "Ещё", 3, true},
+	} {
+		if i > 0 {
+			if _, err := db.Exec("UPDATE requirements SET text=$1, version=version+1 WHERE id='r'", tc.source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v := waitState(t, s, "a", "p", "r", "ready")
+		if v.Version != i+1 || v.Text != tc.want || g.calls.Load() != tc.calls || strings.Contains(v.Provenance, `"kind":"source"`) != tc.reused {
+			t.Fatalf("source %q, state %+v, calls %d", tc.source, v, g.calls.Load())
+		}
+	}
+	if NewWithThreshold(db, g, 6).Profile() == s.Profile() {
+		t.Fatal("threshold change reused previous profile")
+	}
+}
+
+type omittedNumberGenerator struct{ russianPreviewGenerator }
+
+func (*omittedNumberGenerator) Summarize(context.Context, analysis.Source) (string, error) {
+	return "", analysis.ErrSummaryNumbers
+}
+
+func TestMaterialOmissionReusesOnlyAllowedSource(t *testing.T) {
+	db := testDB(t)
+	s := NewWithThreshold(db, &omittedNumberGenerator{}, 1)
+	if _, err := db.Exec("UPDATE requirements SET text='Срок — 2 дня.' WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start([]string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	v := waitState(t, s, "a", "p", "r", "ready")
+	if v.Text != "Срок — 2 дня." || !strings.Contains(v.Provenance, `"reason":"material_omission"`) {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := db.Exec("UPDATE requirements SET text='Deliver in 2 days.',version=2 WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	v = waitState(t, s, "a", "p", "r", "failed")
+	if v.Text != "" || v.ErrorCode != "MISSING_SOURCE_NUMBERS" {
+		t.Fatalf("%+v", v)
+	}
+}

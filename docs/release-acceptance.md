@@ -56,7 +56,9 @@ semantic version tag and full source SHA, verifies that the tag points exactly
 to that SHA, that the SHA is reachable from `main`, and that a successful CI run
 on `main` completed on the same SHA. For the initial Source + Compose MVP
 prerelease, use `v0.1.0`. The workflow repeats release checks and builds against
-the source SHA and creates a **draft prerelease**. A maintainer reviews the
+the source SHA and verifies the remote tag again. It creates a **draft prerelease**
+or updates the existing draft for that tag, preserving its reviewed title. If
+the release is already published, the workflow stops. A maintainer reviews the
 candidate and release notes, confirms there is no known critical issue, and
 separately publishes the prerelease. Hardware acceptance is not a publication
 gate; unresolved installation or documentation issues can be addressed in patch
@@ -72,7 +74,8 @@ and `Release-Notes-v1-2-3-RU.md`. For `v1.2.3-rc.2`, name them
 Pass the full Wiki commit SHA as `notes_sha` alongside the code commit
 `source_sha`. You can copy the Wiki SHA from a page's revision history. The
 workflow reads both pages at that commit before it starts building. The
-draft records both commit SHAs and links to the pinned pages.
+draft presents the Russian notes first and the English notes second, followed
+by both commit SHAs and links to the pinned pages.
 
 ## Community confirmations by release patch
 

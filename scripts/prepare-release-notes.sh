@@ -31,9 +31,9 @@ for title in "$english_page" "$russian_page"; do
 done
 
 {
-  cat "$temp_dir/$english_page.md"
-  printf '\n\n'
   cat "$temp_dir/$russian_page.md"
+  printf '\n\n'
+  cat "$temp_dir/$english_page.md"
   printf '\n\n'
   cat <<END_NOTES
 ## Candidate under review
@@ -42,8 +42,8 @@ done
 - Source commit: $SOURCE_SHA
 - Wiki notes commit: $NOTES_SHA
 - Hardware confirmations are tracked per configuration after publication.
-- [English release notes at the pinned revision]($wiki_url/wiki/$english_page/$NOTES_SHA)
 - [Русские заметки закреплённой версии]($wiki_url/wiki/$russian_page/$NOTES_SHA)
+- [English release notes at the pinned revision]($wiki_url/wiki/$english_page/$NOTES_SHA)
 END_NOTES
 } > "$temp_dir/release-notes-draft.md"
 mv -- "$temp_dir/release-notes-draft.md" "$RUNNER_TEMP/release-notes-draft.md"

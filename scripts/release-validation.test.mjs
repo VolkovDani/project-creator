@@ -42,12 +42,15 @@ test('release workflow is manual-only, main-only, permits unverified hardware, a
   assert.match(workflow, /actions: read/);
   assert.match(workflow, /--workflow ci\.yml --branch main --commit/);
   assert.match(workflow, /validateSuccessfulMainCi/);
-  assert.match(workflow, /gh release create .*--draft --prerelease/);
+  assert.ok(workflow.includes('bash "$RUNNER_TEMP/save-release-draft.sh"'));
   assert.match(workflow, /notes_sha:\n[^\n]+\n\s+required: true/);
   assert.match(workflow, /NOTES_SHA: \$\{\{ inputs\.notes_sha \}\}/);
   const prepare = workflow.indexOf('bash scripts/prepare-release-notes.sh');
   assert.ok(prepare >= 0 && prepare < workflow.indexOf('Build backend and frontend containers'));
-  assert.ok(workflow.includes('--notes-file "$RUNNER_TEMP/release-notes-draft.md"'));
+  const saveScript = workflow.indexOf('cp scripts/save-release-draft.sh');
+  const checkoutSource = workflow.indexOf('ref: ${{ inputs.source_sha }}');
+  assert.ok(saveScript > prepare && saveScript < checkoutSource);
+  assert.ok(workflow.indexOf('bash "$RUNNER_TEMP/save-release-draft.sh"') > workflow.indexOf('Build backend and frontend containers'));
   assert.match(ci, /workflow_dispatch:/);
   assert.match(ci, /if: github\.event_name != 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'/);
 });
@@ -95,7 +98,7 @@ test('prepares both Wiki notes from the requested commit and rejects missing or 
   const approved = prepare(pinned);
   assert.equal(approved.status, 0, approved.stderr);
   const body = readFileSync(draft, 'utf8');
-  assert.match(body, /Approved English notes\.\n\nУтверждённые заметки\.\n\n## Candidate under review/);
+  assert.match(body, /^Утверждённые заметки\.\n\nApproved English notes\.\n\n## Candidate under review/);
   assert.ok(body.includes('Source commit: ' + sha));
   assert.ok(body.includes('Wiki notes commit: ' + pinned));
   assert.ok(body.includes('/wiki/Release-Notes-EN-v1-2-3-rc.2/' + pinned));
@@ -138,4 +141,56 @@ test('release requires successful CI on main at the exact SHA', () => {
     { ...passing[0], event: 'pull_request' },
     { ...passing[0], headBranch: 'develop' },
   ]) assert.throws(() => validateSuccessfulMainCi([run], sha), /main CI run/);
+});
+
+test('saves only verified candidates, creating or updating a draft for the exact tag', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'save-draft-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tag = 'v1.2.3';
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'commit.gpgsign=false',
+    'commit', '--allow-empty', '-qm', 'candidate');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'tag.gpgsign=false',
+    'tag', '-a', tag, '-m', 'annotated candidate');
+  git('remote', 'add', 'origin', dir);
+  const target = git('rev-parse', 'HEAD').trim();
+  const writes = join(dir, 'writes');
+  writeFileSync(join(dir, 'gh'), `#!/bin/bash
+if [[ "$*" == *--paginate* ]]; then
+  [[ "$RESULT" != unavailable ]] || exit 1
+  echo "$RESULT"
+else
+  printf '%s\\n' "$@" >> "$WRITES"
+fi
+`, { mode: 0o755 });
+  writeFileSync(join(dir, 'release-notes-draft.md'), 'approved notes');
+  const script = fileURLToPath(new URL('./save-release-draft.sh', import.meta.url));
+  const run = (result, source = target) => {
+    writeFileSync(writes, '');
+    const proc = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8', env: {
+      ...process.env, RUNNER_TEMP: dir, SOURCE_SHA: source, RELEASE_TAG: tag,
+      PATH: dir + ':' + process.env.PATH, RESULT: result, WRITES: writes,
+    } });
+    return { proc, args: readFileSync(writes, 'utf8').trimEnd().split('\n') };
+  };
+  const draft = { id: 17, tag_name: tag, draft: true, name: 'Reviewed title', target_commitish: 'main' };
+  const other = { ...draft, id: 18, tag_name: tag + '-rc.1' };
+  const created = run(JSON.stringify([other]));
+  assert.equal(created.proc.status, 0, created.proc.stderr);
+  assert.deepEqual(created.args, ['release', 'create', tag, '--draft', '--prerelease', '--verify-tag',
+    '--target', target, '--title', 'Source + Compose ' + tag, '--notes-file', join(dir, 'release-notes-draft.md')]);
+  const edited = run([JSON.stringify([other]), JSON.stringify([draft])].join('\n'));
+  assert.equal(edited.proc.status, 0, edited.proc.stderr);
+  assert.deepEqual(edited.args, ['api', '--method', 'PATCH', 'repos/{owner}/{repo}/releases/17',
+    '-f', 'target_commitish=' + target, '-F', 'prerelease=true', '-F', 'body=@' + join(dir, 'release-notes-draft.md'), '--silent']);
+  for (const [result, source] of [
+    [JSON.stringify([{ ...draft, draft: false }])],
+    [JSON.stringify([draft, { ...draft, id: 19 }])],
+    ['unavailable'], ['invalid json'], [JSON.stringify([draft]), sha], [JSON.stringify([]), sha],
+  ]) {
+    const rejected = run(result, source);
+    assert.notEqual(rejected.proc.status, 0);
+    assert.deepEqual(rejected.args, ['']);
+  }
 });

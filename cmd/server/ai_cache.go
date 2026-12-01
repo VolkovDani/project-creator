@@ -17,6 +17,8 @@ type aiCacheScope struct {
 	axis              string
 	processGraphs     bool
 	testCaseAssistant bool
+	impactReports     bool
+	impactEmbeddings  bool
 }
 
 func runClearAICache(ctx context.Context, args []string, getenv func(string) string, output io.Writer) error {
@@ -33,24 +35,26 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 	}
 	flags.Func("section", "select one cache section", func(value string) error {
 		return selectScope(map[string]aiCacheScope{
-			"classification-meaning": {classification: true, axis: "meaning"},
-			"classification-form":    {classification: true, axis: "form"},
-			"process-graphs":         {processGraphs: true},
-			"test-case-assistant":    {testCaseAssistant: true},
+			"classification-meaning":      {classification: true, axis: "meaning"},
+			"classification-form":         {classification: true, axis: "form"},
+			"process-graphs":              {processGraphs: true},
+			"test-case-assistant":         {testCaseAssistant: true},
+			"test-case-impact":            {impactReports: true},
+			"test-case-impact-embeddings": {impactEmbeddings: true},
 		}[value])
 	})
 	flags.Func("group", "select one cache group", func(value string) error {
 		return selectScope(map[string]aiCacheScope{
 			"classification": {classification: true},
 			"diagrams":       {processGraphs: true},
-			"test-cases":     {testCaseAssistant: true},
+			"test-cases":     {testCaseAssistant: true, impactReports: true, impactEmbeddings: true},
 		}[value])
 	})
 	flags.BoolFunc("all", "select every cache section", func(value string) error {
 		if value != "true" {
 			return errors.New("--all requires an affirmative selection")
 		}
-		return selectScope(aiCacheScope{classification: true, processGraphs: true, testCaseAssistant: true})
+		return selectScope(aiCacheScope{classification: true, processGraphs: true, testCaseAssistant: true, impactReports: true, impactEmbeddings: true})
 	})
 	var projectID string
 	flags.Func("project-id", "limit the operation to this project ID", func(value string) error {
@@ -61,7 +65,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return nil
 	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || scope == (aiCacheScope{}) {
-		return errors.New("usage: clear-ai-cache (--section classification-meaning|classification-form|process-graphs|test-case-assistant | --group classification|diagrams|test-cases | --all) [--project-id ID] [--yes]")
+		return errors.New("usage: clear-ai-cache (--section classification-meaning|classification-form|process-graphs|test-case-assistant|test-case-impact|test-case-impact-embeddings | --group classification|diagrams|test-cases | --all) [--project-id ID] [--yes]")
 	}
 
 	db, err := storage.Open(getenv("PROJECT_CREATOR_DATABASE_URL"))
@@ -112,6 +116,26 @@ func operateAICaches(ctx context.Context, db *sql.DB, scope aiCacheScope, projec
 		rows, err := operateAICache(ctx, tx, confirmed,
 			`SELECT count(*) FROM test_case_assistant_cache WHERE ($1='' OR project_id=$1)`,
 			`DELETE FROM test_case_assistant_cache WHERE ($1='' OR project_id=$1)`,
+			projectID)
+		if err != nil {
+			return 0, err
+		}
+		count += rows
+	}
+	if scope.impactReports {
+		rows, err := operateAICache(ctx, tx, confirmed,
+			`SELECT count(*) FROM test_case_impact_reports WHERE cache_key IS NOT NULL AND ($1='' OR project_id=$1)`,
+			`UPDATE test_case_impact_reports SET cache_key=NULL WHERE cache_key IS NOT NULL AND ($1='' OR project_id=$1)`,
+			projectID)
+		if err != nil {
+			return 0, err
+		}
+		count += rows
+	}
+	if scope.impactEmbeddings {
+		rows, err := operateAICache(ctx, tx, confirmed,
+			`SELECT count(*) FROM test_case_impact_embeddings WHERE ($1='' OR project_id=$1)`,
+			`DELETE FROM test_case_impact_embeddings WHERE ($1='' OR project_id=$1)`,
 			projectID)
 		if err != nil {
 			return 0, err

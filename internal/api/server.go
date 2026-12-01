@@ -20,6 +20,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/storage"
 	"github.com/VolkovDani/project-creator/internal/summary"
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
+	"github.com/VolkovDani/project-creator/internal/testcaseimpact"
 	graphql "github.com/graph-gophers/graphql-go"
 	"github.com/graph-gophers/graphql-go/relay"
 	"io"
@@ -149,7 +150,15 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	if assistantModel == nil {
 		assistantModel, _ = cfg.Generator.(testcaseassistant.Generator)
 	}
+	impactModel, _ := cfg.Summarizer.(testcaseimpact.ImpactGenerator)
+	if impactModel == nil {
+		impactModel, _ = cfg.Generator.(testcaseimpact.ImpactGenerator)
+	}
+	impactReports := testcaseimpact.NewStore(db, testcaseimpact.StoredCaseEditor{})
+	impactScanner := testcaseimpact.NewScanner(testcaseimpact.NewSQLScanReader(db), impactReports,
+		testcaseimpact.NewEmbeddingSearch(db, retriever, cfg.AICacheTTL), impactModel, cfg.AICacheTTL)
 	resolver := &graph.Resolver{
+		ImpactReports: impactReports, ImpactScanner: impactScanner,
 		TestCaseAssistant: testcaseassistant.New(testcaseassistant.NewSQLBasisReader(db), assistantModel, testcaseassistant.NewSQLCache(db, cfg.AICacheTTL)),
 		DB:                db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
 		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,

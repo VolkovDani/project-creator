@@ -590,6 +590,16 @@ On the six-case synthetic assistant fixture, local Qwen2.5 7B (Ollama digest pre
 
 The same fixture was also run locally with the publisher's YandexGPT 5 Lite 8B Instruct Q4_K_M weights (GGUF SHA-256 prefix `d9ff5b826f20`, assistant profile `d3a657de398c`). The Ollama template passes the assistant instructions through the model's user turn. No scenario passed the strict evaluator. The draft cited the correct passage with a less precise outcome. Reviews treated the unrelated approval rule as evidence for SMS and missed the conflict. The configured project model was left unchanged.
 
+### Reviewing the impact of a newly effective revision
+
+After activating a new revision, open **Test case impact** from the effective source or its requirement card and start a scan. The report compares the last two explicit activations. It considers linked cases and searches other case text with embeddings from both rule revisions. Candidates are distinct from cases the model examined successfully. Coverage can be incomplete when embeddings or generation fail or when a scan reaches its case limits. The report shows the previous and proposed wording, the recorded role, state and preconditions, and exact citations in both saved revisions.
+
+Approve or reject each proposed edit independently. Approval checks that the case and effective activation still match the report. An intervening manual edit or a new activation requires a fresh scan. Retrying an applied approval does not edit the case a second time. Proposed text and source applicability still need human review.
+
+The scan uses at most 100 project cases, including up to 12 examined cases per report. The semantic cutoff is 0.56 on cosine similarity. This is a retrieval heuristic and is not a probability. Complete validated reports and compatible embeddings are reused from the AI cache. Clearing the report cache resets reuse eligibility and retains reports with decisions for review.
+
+On the four-case synthetic release fixture, local Qwen2.5 7B (Ollama digest prefix `845dbda0ea48`, impact profile `048bae9286a9`) proposed corrections for both affected cases with correct old and new citations. It proposed no edit for the unchanged supervisor or the ambiguous role. In a separate retrieval check, BGE-M3 (profile `e86a2758232a`) found the unlinked paraphrase using line-level embeddings of both revisions and excluded the unrelated backup case. These are fixture results.
+
 ## Requirements
 
 Use **Add requirement** to open the create dialog. In **Search requirements**, submit an ID or text with Enter or **Search**. One submission shows case-insensitive ID and text matches from active and archived requirements, plus separate semantic results from the project's index. ID and text matches are available independently of the embedding provider. Text results mark the matching passage in its original casing and show the surrounding context. A matching ID is highlighted beside the requirement text. Open a result to see its details. The previous search URL redirects to this form.

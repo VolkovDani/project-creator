@@ -198,12 +198,16 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | `--section classification-form` | Classification assessments of form |
 | `--section process-graphs` | Process graph drafts |
 | `--section test-case-assistant` | Validated test case drafts and reviews |
+| `--section test-case-impact` | Reusable test case impact reports |
+| `--section test-case-impact-embeddings` | Impact-search embeddings |
 | `--group classification` | Both classification assessments |
 | `--group diagrams` | Process graph drafts |
-| `--group test-cases` | Test case assistant results |
+| `--group test-cases` | Test case assistant, impact reports and impact-search embeddings |
 | `--all` | All sections listed above |
 
 The command previews the number of entries across the installation by default. Use `--project-id` with the ID from `/projects/<id>` to limit the scope. Add `--yes` to delete the selected entries.
+
+Clearing the report cache removes reuse eligibility. Existing reports and decisions remain available.
 
 ```bash
 ./project-creator clear-ai-cache --group classification --project-id PROJECT_ID

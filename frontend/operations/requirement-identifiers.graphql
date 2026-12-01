@@ -1,0 +1,3 @@
+query RequirementIdentifiers($projectId: ID!, $ids: [ID!]!) {
+  requirementIdentifiers(projectId: $projectId, ids: $ids) { id identifier }
+}

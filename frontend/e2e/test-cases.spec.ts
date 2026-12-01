@@ -27,6 +27,9 @@ async function fixture(page: Page, initialCase: Record<string, unknown> | null =
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
+      case 'RequirementIdentifiers':
+        data = { requirementIdentifiers: [{ id: requirementId, identifier: 'ДОСТУП-1' }] };
+        break;
       case 'ProjectDetail':
         data = { project: { id: 'demo', name: 'Проект', description: '', goal: '' } };
         break;
@@ -287,7 +290,7 @@ test('creates coverage from a selected passage and navigates to the requirement 
   await fillCase(page);
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   expect(writes).toMatchObject([{ coverage: [{ requirementId, version: 3, start: 2, end: 13 }] }]);
-  await page.getByRole('link', { name: `Требование ${requirementId}, версия 3` }).click();
+  await page.getByRole('link', { name: 'Требование ДОСТУП-1, версия 3' }).click();
   await expect(page.locator('mark')).toHaveText('A confirmed');
   await page.getByRole('link', { name: 'Открыть карточку требования' }).click();
   const cases = page.locator(`#requirement-${requirementId}`).locator('summary').filter({
@@ -414,7 +417,7 @@ test('saves expectation evidence separately from case coverage', async ({ page }
   await page.goto(`${base}/test-cases?mode=create`);
   await fillCase(page);
   await page.getByRole('button', { name: 'Добавить цитату' }).click();
-  await page.getByText(`Требование ${requirementId}, версия 1`).click();
+  await page.getByText('Требование ДОСТУП-1, версия 1').click();
   await page.getByText(historicalText).evaluate((paragraph) => {
     const node = paragraph.firstChild;
     if (!node) throw Error('missing source text');

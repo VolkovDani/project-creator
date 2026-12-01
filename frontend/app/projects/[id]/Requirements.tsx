@@ -5,6 +5,7 @@ import contract from '../../../../contracts/requirement.json';
 import { query } from '../../../lib/client';
 import {
   AddRequirementDocument,
+  type AddRequirementMutation,
   ArchivedRequirementsDocument,
   type ArchivedRequirementsQuery,
   ArchiveRequirementDocument,
@@ -12,10 +13,15 @@ import {
   RemoveRequirementDocument,
   RequirementConnectionDocument,
   RestoreRequirementDocument,
+  SetRequirementIdentifierDocument,
 } from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
 import { useInvalidation } from '../../../lib/live';
-import { validateChangeReason, validateRequirement } from '../../../lib/requirementValidation';
+import {
+  validateChangeReason,
+  validateRequirement,
+  validateRequirementIdentifier,
+} from '../../../lib/requirementValidation';
 import { useInfinite } from '../../../lib/useInfinite';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
@@ -51,9 +57,15 @@ export default function Requirements({
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [editText, setEditText] = useState('');
   const [changeReason, setChangeReason] = useState('');
-  const [editing, setEditing] = useState<{ id: string; version: number } | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    version: number;
+    originalIdentifier: string;
+    originalText: string;
+  } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [archiveError, setArchiveError] = useState<
     'validation.conflict' | 'requirements.error' | null
@@ -82,6 +94,7 @@ export default function Requirements({
   const clear = useCallback(() => {
     operation.current++;
     setAdding(false);
+    setIdentifier('');
     setText('');
     setEditText('');
     setChangeReason('');
@@ -252,7 +265,10 @@ export default function Requirements({
     rowTrigger.current?.focus({ preventScroll: true });
   }
 
-  function chooseRow(row: { id: string; text: string }, inArchive: boolean) {
+  function chooseRow(
+    row: { id: string; text: string; identifier?: string | null },
+    inArchive: boolean,
+  ) {
     const excerpt = row.text.trim().replace(/\s+/g, ' ');
     const preview = excerpt.length > 160 ? `${excerpt.slice(0, 159)}…` : excerpt;
     return (
@@ -269,24 +285,47 @@ export default function Requirements({
           setShowDetails(true);
         }}
       >
+        {row.identifier && <strong>{row.identifier} </strong>}
         {preview}
       </button>
+    );
+  }
+  function identifierField(errorId: string, invalid: boolean) {
+    return (
+      <label>
+        {t(locale, 'requirements.identifier')}
+        <input
+          type="text"
+          disabled={busy}
+          value={identifier}
+          onChange={(event) => setIdentifier(event.target.value)}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+        />
+      </label>
     );
   }
   const current = (epoch: number) => active.current && operation.current === epoch;
   function closeCreate() {
     setAdding(false);
+    setIdentifier('');
     setText('');
     setValidation(null);
     setFailure(false);
   }
+  const submittedText = editing ? editText : text;
+  const checked = validateRequirement(contract, submittedText);
+  const checkedIdentifier = validateRequirementIdentifier(contract, identifier);
+  const identifierChanged =
+    !!editing && checkedIdentifier.normalized !== editing.originalIdentifier;
+  const identifierOnly = identifierChanged && checked.normalized === editing.originalText;
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (busy || (!adding && !editing)) return;
-    const submittedText = editing ? editText : text;
-    const checked = validateRequirement(contract, submittedText);
     const first =
-      checked.errors[0] ?? (editing ? validateChangeReason(contract, changeReason)[0] : undefined);
+      checked.errors[0] ??
+      checkedIdentifier.errors[0] ??
+      (editing && !identifierOnly ? validateChangeReason(contract, changeReason)[0] : undefined);
     setValidation(
       first
         ? {
@@ -302,19 +341,41 @@ export default function Requirements({
     setBusy(true);
     setFailure(false);
     try {
-      const out = editing
-        ? await query(EditRequirementDocument, {
+      let result: AddRequirementMutation['createRequirement'];
+      if (editing) {
+        const identity = { id: editing.id, version: editing.version, projectId };
+        const rename = {
+          identifier: checkedIdentifier.normalized,
+          expectedIdentifier: editing.originalIdentifier || null,
+        };
+        if (identifierOnly) {
+          result = (
+            await query(SetRequirementIdentifierDocument, { input: { ...identity, ...rename } })
+          ).setRequirementIdentifier;
+        } else {
+          result = (
+            await query(EditRequirementDocument, {
+              input: {
+                ...identity,
+                text: checked.normalized,
+                changeReason,
+                ...(identifierChanged ? rename : {}),
+              },
+            })
+          ).updateRequirement;
+        }
+      } else {
+        result = (
+          await query(AddRequirementDocument, {
             input: {
-              id: editing.id,
-              version: editing.version,
               projectId,
               text: checked.normalized,
-              changeReason,
+              identifier: checkedIdentifier.normalized || undefined,
             },
           })
-        : await query(AddRequirementDocument, { input: { projectId, text: checked.normalized } });
+        ).createRequirement;
+      }
       if (!current(epoch)) return;
-      const result = 'updateRequirement' in out ? out.updateRequirement : out.createRequirement;
       if (result.fieldErrors.length) {
         const first = result.fieldErrors[0];
         setValidation({
@@ -426,7 +487,13 @@ export default function Requirements({
             disabled={busy}
             onClick={(event) => {
               editTrigger.current = event.currentTarget;
-              setEditing({ id: selected.id, version: selected.version });
+              setEditing({
+                id: selected.id,
+                version: selected.version,
+                originalIdentifier: selected.identifier ?? '',
+                originalText: selected.text,
+              });
+              setIdentifier(selected.identifier ?? '');
               setEditText(selected.text);
               setChangeReason('');
               setValidation(null);
@@ -459,6 +526,7 @@ export default function Requirements({
           onClick={() => {
             setFailure(false);
             setValidation(null);
+            setIdentifier('');
             setAdding(true);
           }}
         >
@@ -492,9 +560,15 @@ export default function Requirements({
               value={text}
               onChange={(event) => setText(event.target.value)}
               aria-invalid={adding && validation?.field === 'text'}
-              aria-describedby={adding && validation ? 'requirement-create-error' : undefined}
+              aria-describedby={
+                adding && validation?.field === 'text' ? 'requirement-create-error' : undefined
+              }
             />
           </label>
+          {identifierField(
+            'requirement-create-error',
+            adding && validation?.field === 'identifier',
+          )}
           {adding && validation && (
             <p id="requirement-create-error" role="alert" className="error">
               {t(locale, validation.key, validation.params)}
@@ -550,11 +624,12 @@ export default function Requirements({
                 }
               />
             </label>
+            {identifierField('requirement-edit-error', validation?.field === 'identifier')}
             <label>
               {t(locale, 'requirements.changeReason')}
               <textarea
-                required
-                disabled={busy}
+                required={!identifierOnly}
+                disabled={busy || identifierOnly}
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}
                 aria-invalid={validation?.field === 'changeReason'}
@@ -583,7 +658,15 @@ export default function Requirements({
                 onClick={() => {
                   const latestRow = rows.find((row) => row.id === editing.id);
                   if (latestRow) {
-                    setEditing({ id: latestRow.id, version: latestRow.version });
+                    if (editText === editing.originalText) setEditText(latestRow.text);
+                    if (identifier === editing.originalIdentifier)
+                      setIdentifier(latestRow.identifier ?? '');
+                    setEditing({
+                      id: latestRow.id,
+                      version: latestRow.version,
+                      originalText: latestRow.text,
+                      originalIdentifier: latestRow.identifier ?? '',
+                    });
                     setValidation(null);
                   }
                 }}

@@ -31,12 +31,17 @@ def requirement_text_max_length():
             or value.get('lengthUnit') != 'unicode-code-points'
             or value.get('trim') != 'ascii-space-tab-lf-cr'
             or not isinstance(value.get('fields'), dict)
-            or set(value['fields']) != {'text', 'changeReason'}):
+            or set(value['fields']) != {'text', 'changeReason', 'identifier'}):
         raise RuntimeError('unsupported shared requirement contract')
     for name, rule in value['fields'].items():
-        keys = {'required', 'maxLength'} if name == 'text' else {'required', 'maxLength', 'blank'}
-        if (not isinstance(rule, dict) or set(rule) != keys or rule.get('required') is not True
+        keys = {'required', 'maxLength'}
+        if name == 'changeReason':
+            keys.add('blank')
+        elif name == 'identifier':
+            keys.add('trim')
+        if (not isinstance(rule, dict) or set(rule) != keys or rule.get('required') is not (name != 'identifier')
                 or type(rule.get('maxLength')) is not int or rule['maxLength'] <= 0
+                or (name == 'identifier' and rule['trim'] != 'unicode-white-space')
                 or (name == 'changeReason' and rule['blank'] != 'unicode-white-space')):
             raise RuntimeError(f'invalid shared requirement constraint for {name}')
     return value['fields']['text']['maxLength']

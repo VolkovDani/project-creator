@@ -19,6 +19,7 @@ import Group from '../../../components/Group';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
 import { useProject } from '../ProjectShell';
+import { RequirementLabel } from '../RequirementIdentifiers';
 import ClassificationCard from './ClassificationCard';
 import ClassificationGuide from './ClassificationGuide';
 import useSelectedSuggestions from './useSelectedSuggestions';
@@ -304,7 +305,8 @@ export default function ClassificationPage() {
             <ul>
               {[...batch.outcomes].map(([id, outcome]) => (
                 <li key={id}>
-                  {id} · {t(locale, `review.batch.${outcome}`)}
+                  <RequirementLabel projectId={projectId} id={id} /> ·{' '}
+                  {t(locale, `review.batch.${outcome}`)}
                 </li>
               ))}
             </ul>

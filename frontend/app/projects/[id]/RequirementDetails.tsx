@@ -13,6 +13,7 @@ import { RequirementPassageActions, RequirementTestCases } from './test-cases/Re
 type Props = {
   row: {
     id: string;
+    identifier?: string | null;
     text: string;
     version: number;
     createdAt: string;
@@ -130,7 +131,7 @@ export default function RequirementDetails({
       <dl>
         <div>
           <dt>{t(locale, 'requirements.metaId')}</dt>
-          <dd>{id}</dd>
+          <dd>{row.identifier || id}</dd>
         </div>
         <div>
           <dt>{t(locale, 'requirements.metaProject')}</dt>

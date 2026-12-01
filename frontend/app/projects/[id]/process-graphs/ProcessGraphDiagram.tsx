@@ -15,11 +15,15 @@ function shortText(text: string, limit: number) {
 }
 
 export function ProcessGraphDiagram({
+  displayId,
+  identifiers,
   draft,
   locale,
   mode,
   projectId,
 }: {
+  displayId: (id: string) => string;
+  identifiers?: ReadonlyMap<string, string>;
   draft: GraphDraft;
   locale: Locale;
   mode: ProcessGraphMode;
@@ -149,7 +153,15 @@ export function ProcessGraphDiagram({
               <rect width={nodeWidth} height={nodeHeight} rx="8" />
               <text x="12" y="24" className={styles.diagramKind}>
                 {requirementId && version
-                  ? t(locale, 'processGraph.requirementVersion', { version })
+                  ? shortText(
+                      [
+                        identifiers?.get(requirementId),
+                        t(locale, 'processGraph.requirementVersion', { version }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                      25,
+                    )
                   : t(locale, `processGraph.node.${node.kind}`)}
               </text>
               <text x="12" y="48">
@@ -158,7 +170,10 @@ export function ProcessGraphDiagram({
             </g>
           );
           if (!requirements || !requirementId || !version) return card;
-          const ref = t(locale, 'processGraph.requirement', { id: requirementId, version });
+          const ref = t(locale, 'processGraph.requirement', {
+            id: displayId(requirementId),
+            version,
+          });
           return (
             <a
               key={node.id}

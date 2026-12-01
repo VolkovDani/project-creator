@@ -26,6 +26,8 @@ Setup starts PostgreSQL, the backend and the web interface. Open the URL it prin
 
 Use **Dark theme** beside the language selector in the header to switch themes. The browser remembers your choice for future visits.
 
+When creating or editing a business requirement, you can give it an identifier such as `PAYMENT-01` and use it to find the requirement. Identifiers can contain up to 128 characters. Leading and trailing whitespace is trimmed. Identifiers are case-sensitive and must be unique within the project, including its archive. You can reuse it in another project. Clearing the field restores the system ID in the interface. Existing links still work after a rename.
+
 ## Connect models
 
 [Models Configurator](https://github.com/VolkovDani/models-configurator/tree/develop) is a separate application for connecting local and external models. Its read-only panel shows the configured profiles, provider availability and which local models are loaded. Multiple applications on the same host can share one manager.

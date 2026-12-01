@@ -12,6 +12,7 @@ import { useInfinite } from '../../../../../lib/useInfinite';
 import { LoadMore } from '../../../../components/ListControls';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
+import { RequirementLabel } from '../../RequirementIdentifiers';
 import styles from './proposals.module.css';
 
 type Proposal = ExternalProposalsQuery['externalProposals']['items'][number];
@@ -63,10 +64,12 @@ function ProposalCard({
           <li key={source.requirementId}>
             {source.status === 'current' || source.status === 'stale' ? (
               <Link href={requirementURL(projectId, source.requirementId)}>
-                {source.requirementId}
+                <RequirementLabel projectId={projectId} id={source.requirementId} />
               </Link>
             ) : (
-              <span>{source.requirementId}</span>
+              <span>
+                <RequirementLabel projectId={projectId} id={source.requirementId} />
+              </span>
             )}
             {' · '}
             <span>{t(locale, 'requirements.version', { version: source.version })}</span>

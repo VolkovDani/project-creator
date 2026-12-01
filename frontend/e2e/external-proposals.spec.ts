@@ -25,6 +25,7 @@ type EventWindow = Window & {
 
 async function fixture(page: Page) {
   let current = saved;
+  let identifier = 'PAY-7';
   let denied = false;
   const cursors: (string | null)[] = [];
   await page.addInitScript(() => {
@@ -54,7 +55,10 @@ async function fixture(page: Page) {
   await page.route('**/api/graphql', async (route) => {
     const { query, variables } = route.request().postDataJSON();
     let data: unknown;
-    if (query.includes('externalProposals(')) {
+    if (query.includes('requirementIdentifiers(')) {
+      expect(variables.projectId).toBe(project.id);
+      data = { requirementIdentifiers: [{ id: 'payment', identifier }] };
+    } else if (query.includes('externalProposals(')) {
       expect(variables.projectId).toBe(project.id);
       if (denied) return route.fulfill({ status: 403 });
       cursors.push(variables.after ?? null);
@@ -82,6 +86,7 @@ async function fixture(page: Page) {
       denied = true;
     },
     changeSource: () => {
+      identifier = 'PAY-8';
       current = {
         ...saved,
         sources: [{ ...saved.sources[0], status: 'stale' }, saved.sources[1]],
@@ -125,7 +130,7 @@ test('opens the review from Analysis, loads older proposals and refreshes cited 
   await expect(proposal.getByText('Pending review', { exact: true })).toBeVisible();
   await expect(proposal.getByText('Local', { exact: true })).toBeVisible();
   await expect(proposal.locator('time')).toHaveAttribute('datetime', saved.createdAt);
-  await expect(proposal.getByText('payment', { exact: true })).toBeVisible();
+  await expect(proposal.getByRole('link', { name: 'PAY-7', exact: true })).toBeVisible();
   await expect(proposal.getByText('Version 2', { exact: true })).toBeVisible();
   const citedTerm = proposal.getByRole('listitem').filter({ hasText: 'payment-term' });
   await expect(citedTerm.getByText('Version 3', { exact: true })).toBeVisible();
@@ -147,6 +152,10 @@ test('opens the review from Analysis, loads older proposals and refreshes cited 
     (window as unknown as EventWindow).sendInvalidation('1', ['project:demo:requirements']),
   );
   await expect(proposal.getByText('Stale', { exact: true })).toBeVisible();
+  await expect(proposal.getByRole('link', { name: 'PAY-8' })).toHaveAttribute(
+    'href',
+    '/projects/demo/requirements?requirement=payment#requirement-payment',
+  );
   await expect(page.getByText('Older proposal', { exact: true })).toBeVisible();
   expect(data.cursors).toEqual([null, 'next', null, 'next']);
 
@@ -169,4 +178,25 @@ test('opens the review from Analysis, loads older proposals and refreshes cited 
     (window as unknown as EventWindow).sendInvalidation('4', ['project:demo:requirements']),
   );
   await expect(page.getByRole('article')).toHaveCount(0);
+});
+
+test('a failed identifier lookup keeps the internal ID hidden and recovers after invalidation', async ({
+  page,
+}) => {
+  await fixture(page);
+  let failed = false;
+  await page.route('**/api/graphql', async (route) => {
+    if (!failed && route.request().postDataJSON().operationName === 'RequirementIdentifiers') {
+      failed = true;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fallback();
+  });
+  await page.goto('/projects/demo/analysis/external-proposals');
+  const source = page.getByRole('article').getByRole('link');
+  await expect(source).toHaveText('Identifier unavailable');
+  await page.evaluate(() =>
+    (window as unknown as EventWindow).sendInvalidation('1', ['project:demo:requirements']),
+  );
+  await expect(source).toHaveText('PAY-7');
 });

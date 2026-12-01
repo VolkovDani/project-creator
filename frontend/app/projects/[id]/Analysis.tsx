@@ -47,6 +47,7 @@ import AnalysisHistoryActions from './AnalysisHistoryActions';
 import { GlossaryText } from './GlossaryActions';
 import { SourceText } from './GlossaryOriginal';
 import { MatchedText } from './MatchedText';
+import { RequirementLabel } from './RequirementIdentifiers';
 
 const outcomes: Record<string, string> = {
   possible_collision: 'analysis.outcome.collision',
@@ -110,7 +111,8 @@ function SavedSource({
   return (
     <div className="analysis-source">
       <p className="muted">
-        {source.id} · {t(locale, 'requirements.version', { version: source.version })}
+        <RequirementLabel projectId={projectId} id={source.id} /> ·{' '}
+        {t(locale, 'requirements.version', { version: source.version })}
       </p>
       <SourceText
         key={JSON.stringify([analysisId, source.id, source.version])}
@@ -1115,7 +1117,7 @@ export default function Analysis({
                         : undefined
                     }
                   >
-                    {id}
+                    <RequirementLabel projectId={projectId} id={id} />
                   </a>
                 </li>
               ))}

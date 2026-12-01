@@ -118,7 +118,12 @@ export function processGraphMermaid(
   return `${lines.join('\n')}\n`;
 }
 
-function requirementGraphExport(draft: GraphDraft, projectId: string, origin: string) {
+function requirementGraphExport(
+  draft: GraphDraft,
+  projectId: string,
+  origin: string,
+  identifiers?: ReadonlyMap<string, string>,
+) {
   const base = webOrigin(origin);
   const absolute = (path: string) => (base ? new URL(path, base).href : undefined);
   const nodes = new Map(
@@ -132,7 +137,7 @@ function requirementGraphExport(draft: GraphDraft, projectId: string, origin: st
             label,
             requirementId,
             version,
-            reference: `${requirementId} · v${version}`,
+            reference: `${identifiers?.get(requirementId) ?? requirementId} · v${version}`,
             href: absolute(requirementURL(projectId, requirementId, { sourceVersion: version })),
           },
         ] as const,
@@ -185,8 +190,12 @@ function requirementDiagramText(graph: ReturnType<typeof requirementGraphExport>
   return `${lines.join('\n')}\n`;
 }
 
-export function requirementGraphPreview(draft: GraphDraft, projectId: string) {
-  const graph = requirementGraphExport(draft, projectId, '');
+export function requirementGraphPreview(
+  draft: GraphDraft,
+  projectId: string,
+  identifiers?: ReadonlyMap<string, string>,
+) {
+  const graph = requirementGraphExport(draft, projectId, '', identifiers);
   const evidence = draft.edges.flatMap((edge) => edge.evidence.filter(validEvidence));
   return {
     source: requirementDiagramText(graph, ''),
@@ -205,8 +214,12 @@ export function requirementGraphMermaid(
   projectId: string,
   origin: string,
   heading: string,
+  identifiers?: ReadonlyMap<string, string>,
 ) {
-  return requirementDiagramText(requirementGraphExport(draft, projectId, origin), heading);
+  return requirementDiagramText(
+    requirementGraphExport(draft, projectId, origin, identifiers),
+    heading,
+  );
 }
 
 function markdownLink(text: string, href: string | undefined) {
@@ -224,8 +237,9 @@ export function requirementGraphMarkdown(
     relation: (kind: string) => string;
     partial?: string;
   },
+  identifiers?: ReadonlyMap<string, string>,
 ) {
-  const graph = requirementGraphExport(draft, projectId, origin);
+  const graph = requirementGraphExport(draft, projectId, origin, identifiers);
   const lines = [`# ${labels.heading}`, ''];
   if (labels.partial) lines.push(labels.partial, '');
   lines.push('```mermaid', requirementDiagramText(graph, labels.heading).trimEnd(), '```', '');

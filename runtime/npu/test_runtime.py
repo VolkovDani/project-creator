@@ -96,6 +96,20 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 npu.requirement_text_max_length()
 
+    def test_optional_identifier_rule_preserves_source_limit(self):
+        path = Path(npu.__file__).resolve().parents[2] / 'contracts' / 'requirement.json'
+        contract = json.loads(path.read_text(encoding='utf-8'))
+        identifier = contract['fields']['identifier']
+        identifier['maxLength'] = 7
+        with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+            self.assertEqual(npu.requirement_text_max_length(), contract['fields']['text']['maxLength'])
+        for changes in ({'required': True}, {'trim': 'unknown'}, {'maxLength': 0}):
+            with self.subTest(changes=changes):
+                contract['fields']['identifier'] = dict(identifier, **changes)
+                with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+                    with self.assertRaises(RuntimeError):
+                        npu.requirement_text_max_length()
+
     def test_source_length_matches_shared_requirement_contract(self):
         value = request()['pair']['left']
         value['text'] = 'я' * 2001

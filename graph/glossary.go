@@ -340,14 +340,14 @@ func (r *Resolver) GlossaryMentions(ctx context.Context, a GlossaryMentionsArgs)
 		return out, nil
 	}
 	matches := glossary.MentionsTerm(terms, id)
-	rows, err := tx.QueryContext(ctx, `SELECT id,project_id,text,version,created_at,updated_at FROM active_requirements WHERE workspace=$1 AND project_id=$2 AND id>$3 ORDER BY id`, w, p, c.ID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,project_id,text,version,created_at,updated_at,identifier FROM active_requirements WHERE workspace=$1 AND project_id=$2 AND id>$3 ORDER BY id`, w, p, c.ID)
 	if err != nil {
 		return nil, errors.New("glossary unavailable")
 	}
 	defer rows.Close()
 	for rows.Next() {
 		row := &Requirement{}
-		if err := rows.Scan(&row.ID, &row.ProjectId, &row.Text, &row.Version, &row.CreatedAt, &row.UpdatedAt); err != nil {
+		if err := rows.Scan(&row.ID, &row.ProjectId, &row.Text, &row.Version, &row.CreatedAt, &row.UpdatedAt, &row.Identifier); err != nil {
 			return nil, err
 		}
 		if !matches(row.Text) {

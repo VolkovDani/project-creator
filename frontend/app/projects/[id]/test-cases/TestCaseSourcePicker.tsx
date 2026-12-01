@@ -11,6 +11,7 @@ import { type Locale, t } from '../../../../lib/i18n';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
+import { RequirementLabel } from '../RequirementIdentifiers';
 import styles from './citationHelp.module.css';
 import { sourceSelection, sourceTags } from './testCaseResources';
 
@@ -87,10 +88,13 @@ export function TestCaseSourcePicker({
         list.rows.map(({ requirementId, revision }) => (
           <details key={`${requirementId}:${revision.version}`}>
             <summary>
-              {t(locale, 'testCases.sourceLinkVersion', {
-                id: requirementId,
-                version: revision.version,
-              })}
+              <RequirementLabel
+                projectId={projectId}
+                id={requirementId}
+                format={(id) =>
+                  t(locale, 'testCases.sourceLinkVersion', { id, version: revision.version })
+                }
+              />
             </summary>
             {choosePassage ? (
               <SourcePassage

@@ -9,6 +9,7 @@ import { useLocale } from '../../components/LocaleProvider';
 import ResourceState from '../../components/ResourceState';
 import { GlossaryActions } from './GlossaryActions';
 import { ProjectNavigation } from './ProjectNavigation';
+import { RequirementIdentifiers } from './RequirementIdentifiers';
 
 type Project = NonNullable<ProjectDetailQuery['project']>;
 const Context = createContext<{
@@ -52,15 +53,17 @@ function ProjectContent({ id, children }: { id: string; children: React.ReactNod
         <Context.Provider
           value={{ project, locale, analysisDefaultThreshold: data.analysisDefaultThreshold }}
         >
-          {['requirements', 'indexing', 'analysis', 'technical/analysis-history'].some(
-            (section) => pathname === `${base}/${section}`,
-          ) ? (
-            <GlossaryActions key={pathname} projectId={id} locale={locale}>
-              {children}
-            </GlossaryActions>
-          ) : (
-            children
-          )}
+          <RequirementIdentifiers projectId={id}>
+            {['requirements', 'indexing', 'analysis', 'technical/analysis-history'].some(
+              (section) => pathname === `${base}/${section}`,
+            ) ? (
+              <GlossaryActions key={pathname} projectId={id} locale={locale}>
+                {children}
+              </GlossaryActions>
+            ) : (
+              children
+            )}
+          </RequirementIdentifiers>
         </Context.Provider>
       ) : (
         !loading && !error && <p>{t(locale, 'app.notFound')}</p>

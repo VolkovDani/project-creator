@@ -481,6 +481,94 @@ test('requirement editing opens a native dialog and Escape discards the draft', 
   await expect(editor).toHaveValue('Требование 0');
 });
 
+test('requirement forms assign, rename and clear a project identifier', async ({ page }) => {
+  await fixture(page, 0);
+  const row = { ...requirement(0), identifier: 'BR-1' as string | null };
+  let created = false;
+  const submissions: Record<string, unknown>[] = [];
+  await page.route('**/api/graphql', (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName === 'RequirementConnection') {
+      return route.fulfill({
+        json: {
+          data: {
+            requirementsConnection: {
+              edges: created ? [{ cursor: row.id, node: row }] : [],
+              pageInfo: { endCursor: null, hasNextPage: false },
+              totalCount: Number(created),
+            },
+          },
+        },
+      });
+    }
+    if (operationName !== 'AddRequirement' && operationName !== 'SetRequirementIdentifier')
+      return route.fallback();
+    const { text, identifier } = variables.input;
+    submissions.push(variables.input);
+    const mutation =
+      operationName === 'AddRequirement' ? 'createRequirement' : 'setRequirementIdentifier';
+    if (identifier === 'TAKEN')
+      return route.fulfill({
+        json: {
+          data: {
+            [mutation]: {
+              requirement: null,
+              fieldErrors: [
+                {
+                  path: ['input', 'identifier'],
+                  code: 'DUPLICATE',
+                  messageKey: 'validation.requirementIdentifierTaken',
+                  params: [],
+                },
+              ],
+            },
+          },
+        },
+      });
+    row.identifier = identifier || null;
+    if (!created) row.text = text;
+    created = true;
+    return route.fulfill({ json: { data: { [mutation]: { requirement: row, fieldErrors: [] } } } });
+  });
+  await page.goto('/projects/demo/requirements');
+  await page.locator('#requirement-entry').click();
+  const create = page.getByRole('dialog', { name: 'Добавить требование', exact: true });
+  const createIdentifier = create.getByLabel('Идентификатор требования');
+  await createIdentifier.fill('TAKEN');
+  await create.getByLabel('Текст требования').fill(row.text);
+  await create.getByRole('button', { name: 'Добавить требование' }).click();
+  await expect(createIdentifier).toHaveAttribute('aria-invalid', 'true');
+  await expect(create.getByRole('alert')).toHaveText(
+    'Этот идентификатор уже используется в проекте',
+  );
+  await createIdentifier.fill('BR-1');
+  await create.getByRole('button', { name: 'Добавить требование' }).click();
+  await expect(create).not.toBeVisible();
+  const listRow = page.locator('#requirement-row-r0');
+  await expect(listRow).toContainText('BR-1');
+  await listRow.click();
+  const details = page.locator('#requirement-r0');
+  for (const [previous, next] of [
+    ['BR-1', 'BR-2'],
+    ['BR-2', ''],
+  ]) {
+    await details.getByRole('button', { name: 'Изменить', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'Изменить', exact: true });
+    const editIdentifier = edit.getByLabel('Идентификатор требования');
+    await expect(editIdentifier).toHaveValue(previous);
+    await editIdentifier.fill(next);
+    await edit.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(edit).not.toBeVisible();
+    await expect(details.getByText(next || row.id, { exact: true })).toBeVisible();
+  }
+  expect(submissions).toEqual([
+    { projectId: 'demo', text: row.text, identifier: 'TAKEN' },
+    { projectId: 'demo', text: row.text, identifier: 'BR-1' },
+    { projectId: 'demo', id: row.id, version: 1, expectedIdentifier: 'BR-1', identifier: 'BR-2' },
+    { projectId: 'demo', id: row.id, version: 1, expectedIdentifier: 'BR-2', identifier: '' },
+  ]);
+});
+
 test('requirement edit conflict keeps the draft and saving closes the dialog', async ({ page }) => {
   const api = await fixture(page, 3);
   await page.goto('/projects/demo/requirements');

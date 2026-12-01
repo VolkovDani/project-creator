@@ -26,7 +26,7 @@ func announceStartup(db *sql.DB, tokens map[string]string) error {
 			continue
 		}
 		seen[workspace] = true
-		if _, err = tx.ExecContext(ctx, `INSERT INTO cache_events(id,workspace,keys) VALUES(md5(random()::text||clock_timestamp()::text),$1,ARRAY['projects'])`, workspace); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO cache_events(id,workspace,keys) VALUES(md5(random()::text||clock_timestamp()::text),$1,ARRAY['projects','chat-model-limits'])`, workspace); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO cache_events(id,workspace,keys) SELECT md5(random()::text||clock_timestamp()::text||id),workspace,ARRAY['projects','project:'||id,'project:'||id||':requirements','project:'||id||':classifications','project:'||id||':classification-profile'] FROM projects WHERE workspace=$1 ORDER BY id`, workspace); err != nil {

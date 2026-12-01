@@ -523,6 +523,14 @@ cd frontend
 bun run e2e
 ```
 
+### Chat model token limits
+
+Open **Technical** → **Chat model token limits** to set a prompt cap or a response cap for a configured chat model. Leave a field blank to use the provider or profile default. **Restore defaults** clears both overrides. The installation owner can change these settings from an accessible project. They apply across the installation and persist in PostgreSQL.
+
+The prompt check includes the instructions, source text and response schema. Managed NPU profiles use the manager's tokenizer. Providers without exact token counts use an estimate, which the settings show alongside the model. The provider or profile can apply a lower ceiling. When a prompt exceeds a configured cap, Project Creator rejects the request without cutting source text. Validated results already in the cache can still be reused.
+
+Update and restart the bundled Unix-socket NPU runtime before setting overrides for it. Managed NPU profiles need exact token counting from Models Configurator. With managed Ollama, the assistant can fall back to a local estimate for prompt size if the manager cannot count that profile. A response override for a managed classification assessment requires the manager to report the profile's response ceiling.
+
 ### Process graphs
 
 Open **Process graphs** in the project menu. Enter a word or phrase for a case-insensitive match at whole-word boundaries, or select a confirmed glossary term to search by its name and variants. Ambiguous glossary matches are skipped. The search reads active requirements in the project and does not require classification or embeddings.

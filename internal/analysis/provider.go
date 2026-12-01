@@ -46,6 +46,7 @@ type Generator interface {
 	Compare(context.Context, Pair) (Finding, error)
 }
 type Ollama struct {
+	chatModelLimits
 	baseURL, model, digest, profile, provenance string
 	client                                      *http.Client
 }
@@ -103,8 +104,13 @@ func encodePairProvenance(p generationProvenance, retryInstruction string) (stri
 	return encodeGenerationProvenance(p)
 }
 
+const (
+	ollamaContextTokens  = 32768
+	ollamaResponseTokens = 1024
+)
+
 func ollamaParameters() map[string]any {
-	return map[string]any{"temperature": 0, "num_ctx": 32768, "num_predict": 1024}
+	return map[string]any{"temperature": 0, "num_ctx": ollamaContextTokens, "num_predict": ollamaResponseTokens}
 }
 
 var digestPattern = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
@@ -141,7 +147,9 @@ func NewOllama(baseURL, model, digest string) (*Ollama, error) {
 	provenance, profile := encodePairProvenance(generationProvenance{Adapter: "ollama-chat-v1", Model: model, Digest: digest, SystemPrompt: systemPrompt, ResponseSchema: findingSchema(), Parameters: ollamaParameters()}, alphabetRetryInstruction)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return &Ollama{baseURL: strings.TrimRight(baseURL, "/"), model: model, digest: digest, profile: profile, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
+	baseURL = strings.TrimRight(baseURL, "/")
+	limits := newChatModelLimits(model, "estimated", "ollama\n"+baseURL+"\n"+model+"\n"+digest)
+	return &Ollama{chatModelLimits: limits, baseURL: baseURL, model: model, digest: digest, profile: profile, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
 }
 func (o *Ollama) Profile() string    { return o.profile }
 func (o *Ollama) Provenance() string { return o.provenance }
@@ -235,7 +243,20 @@ func (o *Ollama) generateFinding(ctx context.Context, pair Pair, data []byte, pr
 }
 
 func (o *Ollama) chat(ctx context.Context, messages []map[string]string, schema map[string]any) (string, error) {
-	body, err := json.Marshal(map[string]any{"model": o.model, "stream": false, "messages": messages, "format": schema, "options": ollamaParameters()})
+	limits, err := o.read(ctx)
+	if err != nil {
+		return "", err
+	}
+	options := ollamaParameters()
+	request := map[string]any{"model": o.model, "stream": false, "messages": messages, "format": schema, "options": options}
+	if limits.PromptTokens > 0 || limits.ResponseTokens > 0 {
+		if err := checkEstimatedPrompt(messages, schema, capTokens(ollamaContextTokens-ollamaResponseTokens, limits.PromptTokens)); err != nil {
+			return "", err
+		}
+		options["num_predict"] = capTokens(ollamaResponseTokens, limits.ResponseTokens)
+		request["truncate"], request["shift"] = false, false
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return "", errors.New("invalid local chat request")
 	}

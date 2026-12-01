@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VolkovDani/project-creator/contracts"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
@@ -184,16 +185,16 @@ func (g *OpenAICompatible) ExplainClassificationAxes(ctx context.Context, src ex
 		}
 		return nil
 	})
-	bodies := make([]map[string]any, len(requests))
+	bodies := make([]compatibleChatRequest, len(requests))
 	for i, request := range requests {
-		bodies[i] = managedExplanationBody(client, request.messages, request.schema)
-		if err := checkManagedExplanationBudget(ctx, client, bodies[i]); err != nil {
+		bodies[i], err = g.prepareManagedExplanation(ctx, client, request.messages, request.schema)
+		if err != nil {
 			return nil, err
 		}
 	}
 	results := make(map[explanation.Axis]explanation.AxisResult, len(requests))
 	for i, request := range requests {
-		result, err := explainManagedClassificationAxis(ctx, client, bodies[i], request, src.Text, passages)
+		result, err := g.explainManagedClassificationAxis(ctx, client, bodies[i], request, src.Text, passages)
 		if err != nil {
 			return results, err
 		}
@@ -202,14 +203,27 @@ func (g *OpenAICompatible) ExplainClassificationAxes(ctx context.Context, src ex
 	return results, nil
 }
 
-func managedExplanationBody(client *oaicompat.Client, messages []map[string]string, schema map[string]any) map[string]any {
+func (g *OpenAICompatible) prepareManagedExplanation(ctx context.Context, client *oaicompat.Client, messages []map[string]string, schema map[string]any) (compatibleChatRequest, error) {
 	body := compatibleChatBody(client, messages, "classification_explanation", schema)
-	// The selected profile supplies its own completion budget.
-	delete(body, "max_completion_tokens")
-	return body
+	// Without an override, the selected profile supplies its own completion budget.
+	body.MaxCompletionTokens = 0
+	limits, err := g.read(ctx)
+	if err != nil {
+		return compatibleChatRequest{}, err
+	}
+	if limits == (chatlimit.Limits{}) {
+		return body, checkManagedExplanationBudget(ctx, client, body)
+	}
+	if err := g.prepare(ctx, client, &body, limits, false); err != nil {
+		if errors.Is(err, errChatPromptLimit) {
+			return compatibleChatRequest{}, explanation.ErrInputTooLong
+		}
+		return compatibleChatRequest{}, err
+	}
+	return body, nil
 }
 
-func checkManagedExplanationBudget(ctx context.Context, client *oaicompat.Client, body map[string]any) error {
+func checkManagedExplanationBudget(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest) error {
 	budget, err := readCompatibleChatBudget(ctx, client, body)
 	if err != nil {
 		var status oaicompat.HTTPStatusError
@@ -230,7 +244,7 @@ func checkManagedExplanationBudget(ctx context.Context, client *oaicompat.Client
 	return nil
 }
 
-func explainManagedClassificationAxis(ctx context.Context, client *oaicompat.Client, body map[string]any, request explanationRequest, source string, passages []string) (explanation.AxisResult, error) {
+func (g *OpenAICompatible) explainManagedClassificationAxis(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest, request explanationRequest, source string, passages []string) (explanation.AxisResult, error) {
 	for attempt := 0; ; attempt++ {
 		content, err := completeCompatibleChat(ctx, client, body)
 		if errors.Is(err, npuFailure("INVALID_OUTPUT")) {
@@ -255,8 +269,8 @@ func explainManagedClassificationAxis(ctx context.Context, client *oaicompat.Cli
 		}
 		schema := explanationSchema(explanationCriterionKeys(request.category, true),
 			request.locale, len(passages)-1, true, mode)
-		body = managedExplanationBody(client, messages, schema)
-		if err := checkManagedExplanationBudget(ctx, client, body); err != nil {
+		body, err = g.prepareManagedExplanation(ctx, client, messages, schema)
+		if err != nil {
 			return explanation.AxisResult{}, err
 		}
 	}
@@ -287,6 +301,9 @@ func (o *Ollama) ExplainClassificationAxes(ctx context.Context, src explanation.
 	results := make(map[explanation.Axis]explanation.AxisResult, len(requests))
 	for _, request := range requests {
 		content, err := o.chat(ctx, request.messages, request.schema)
+		if errors.Is(err, errChatPromptLimit) {
+			return results, explanation.ErrInputTooLong
+		}
 		result, err := validateExplanationAxis(content, err, src.Text, request, passages, false)
 		if err != nil {
 			return results, err

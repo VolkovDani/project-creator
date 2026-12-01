@@ -1,3 +1,8 @@
+type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int }
+type ChatModelLimits { canEdit: Boolean! models: [ChatModelLimit!]! }
+input ChatModelLimitInput { promptTokens: Int responseTokens: Int }
+type ChatModelLimitPayload { model: ChatModelLimit fieldErrors: [FieldError!]! }
+
 type Project { id: ID! name: String! goal: String! description: String! createdAt: String! updatedAt: String! }
 input ProjectInput { name: String! goal: String! description: String! }
 type FieldError { path: [String!]! code: String! messageKey: String! params: [ErrorParam!]! }
@@ -59,6 +64,7 @@ type SimilarRequirementPair { glossaryContext: [PairGlossaryHint!]! left: Analys
 type SimilarRequirementPairPage { items: [SimilarRequirementPair!]! pageInfo: PageInfo! status: String! embeddingProfile: String! missingRequirements: Int! }
 
 type Query {
+  chatModelLimits(projectId: ID!): ChatModelLimits!
   latestProcessGraphRun(projectId: ID!): ProcessGraphRunPayload
   similarRequirementPairs(projectId: ID! threshold: Float! first: Int after: String): SimilarRequirementPairPage!
   externalProposals(projectId: ID! first: Int after: String): ExternalProposalPage!
@@ -71,6 +77,7 @@ classificationGroups(projectId: ID!): [ClassificationGroup!]!
 analysisDeletionRetentionDays: Int!
 analysisDefaultThreshold: Float! glossaryTermsByIds(projectId: ID! ids: [ID!]!): [GlossaryTerm!]! glossaryMentions(projectId: ID! termId: ID! first: Int after: String): GlossaryMentionPage! glossaryTermsConnection(projectId: ID! search: String! first: Int after: String): GlossaryTermsPage! glossaryCandidatesConnection(projectId: ID! first: Int after: String): GlossaryMatchesPage! requirementClassification(projectId: ID! requirementId: ID!): RequirementClassification requirementClassificationHistory(projectId: ID! requirementId: ID! limit: Int! offset: Int!): [RequirementClassification!]! classifiedRequirements(projectId: ID! semanticType: String representationType: String limit: Int! offset: Int!): [RequirementClassification!]!  glossaryCandidates(projectId: ID! limit: Int! offset: Int!): GlossaryCandidatePage!  glossaryTerms(projectId: ID! search: String! limit: Int! offset: Int!): [GlossaryTerm!]! requirementGlossary(projectId: ID! analysisId: ID requirementId: ID! version: Int!): RequirementGlossary  failedRequirementSummaryCount(projectId: ID!): Int! requirementSummariesByIds(projectId: ID! requirementIds: [ID!]!): [RequirementSummary!]!  requirementIndexProgress(projectId: ID!): RequirementIndexProgress! projectAnalysis(projectId: ID! analysisId: ID): ProjectAnalysis projectAnalysisSummary(projectId: ID! analysisId: ID): ProjectAnalysisSummary analysisRunMetadata(projectId: ID! analysisId: ID!): AnalysisRunMetadata analysisPair(projectId: ID! analysisId: ID! pairId: ID!): AnalysisPair analysisPairs(projectId: ID! analysisId: ID! limit: Int! offset: Int! status: String! verdict: String!): [AnalysisPair!]! analysisPairsConnection(projectId: ID! analysisId: ID! first: Int after: String status: String verdict: String): AnalysisPairConnection! analysisHistory(projectId: ID! limit: Int! offset: Int!): [ProjectAnalysis!]! requirementIndex(projectId: ID! limit: Int! offset: Int!): [RequirementIndex!]! requirementIndexByIds(projectId: ID! requirementIds: [ID!]!): [RequirementIndex!]! searchRequirements(projectId: ID! text: String! limit: Int!): [RequirementSearchHit!]!  requirements(projectId: ID! limit: Int! offset: Int!): [Requirement!]! requirementsConnection(projectId: ID! archived: Boolean first: Int after: String match: String): RequirementConnection! project(id: ID!): Project projects(limit: Int! offset: Int!): [Project!]! projectsConnection(first: Int after: String): ProjectConnection! }
 type Mutation {
+  setChatModelLimit(projectId: ID! modelId: ID! input: ChatModelLimitInput!): ChatModelLimitPayload!
   buildProcessGraph(input: BuildProcessGraphInput!): ProcessGraphPayload!
   startProcessGraph(input: BuildProcessGraphInput!): ProcessGraphRunPayload!
   startBackgroundProcessGraph(input: BuildProcessGraphInput!): ProcessGraphRunPayload!

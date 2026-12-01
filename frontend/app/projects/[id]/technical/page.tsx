@@ -4,6 +4,7 @@ import { t } from '../../../../lib/i18n';
 import { DesignIcon } from '../../../components/DesignIcon';
 import { useProject } from '../ProjectShell';
 import styles from '../ProjectShell.module.css';
+import { ChatModelLimits } from './ChatModelLimits';
 
 export default function TechnicalPage() {
   const { project, locale } = useProject();
@@ -38,6 +39,7 @@ export default function TechnicalPage() {
         </h3>
         <p>{t(locale, 'analysis.historyHelp')}</p>
       </div>
+      <ChatModelLimits projectId={project.id} locale={locale} />
     </section>
   );
 }

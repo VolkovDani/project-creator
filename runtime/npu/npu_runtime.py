@@ -226,8 +226,12 @@ def valid_confirmed_glossary(value):
 
 
 def validate_request(value, profile):
-    if not isinstance(value, dict) or set(value) != {'profile', 'system', 'pair', 'schema'}:
+    required = {'profile', 'system', 'pair', 'schema'}
+    caps = {'max_prompt_tokens', 'max_new_tokens'}
+    if not isinstance(value, dict) or not required <= value.keys() or value.keys() - (required | caps):
         raise ValueError('invalid request')
+    if any(type(value[key]) is not int or value[key] < 1 for key in value.keys() & caps):
+        raise ValueError('invalid token limit')
     if value['profile'] != profile:
         raise RuntimeFailure('PROFILE_CHANGED')
     if not isinstance(value['system'], str) or not 1 <= len(value['system']) <= 8000 or not isinstance(value['schema'], dict):
@@ -246,6 +250,10 @@ class OutputRejected(ValueError):
     def __init__(self, code):
         self.code = code
         super().__init__(code)
+
+
+class InputTokenLimit(ValueError):
+    pass
 
 
 def parse_finding(text, pair):
@@ -273,7 +281,7 @@ def format_prompt(tokenizer, request, limit):
     encoded = tokenizer.encode(prompt, add_special_tokens=False, truncation=False)
     count = int(encoded.input_ids.shape[-1])
     if count > limit:
-        raise ValueError('complete prompt exceeds explicit NPU token limit; nothing was truncated')
+        raise InputTokenLimit('complete prompt exceeds explicit NPU token limit; nothing was truncated')
     return encoded, count
 
 
@@ -308,15 +316,17 @@ def worker(connection, model, manifest, cache):
             diagnostics = {}
             try:
                 stage = 'PROMPT_LIMIT_OR_TEMPLATE'
-                encoded, tokens = format_prompt(tokenizer, request, manifest['max_prompt_tokens'])
+                prompt_limit = min(manifest['max_prompt_tokens'], request.get('max_prompt_tokens', manifest['max_prompt_tokens']))
+                response_limit = min(manifest['max_new_tokens'], request.get('max_new_tokens', manifest['max_new_tokens']))
+                encoded, tokens = format_prompt(tokenizer, request, prompt_limit)
                 started = time.monotonic()
                 stage = 'NPU_GENERATION'
                 structured = genai.StructuredOutputConfig(json_schema=json.dumps(request['schema']))
-                output = pipeline.generate(encoded, max_new_tokens=manifest['max_new_tokens'],
+                output = pipeline.generate(encoded, max_new_tokens=response_limit,
                                            do_sample=False, echo=False, structured_output_config=structured)
                 stage = 'OUTPUT_SHAPE'
                 sequences, reasons = output.tokens, output.finish_reasons
-                diagnostics = {'prompt_tokens': tokens, 'max_new_tokens': manifest['max_new_tokens'],
+                diagnostics = {'prompt_tokens': tokens, 'max_new_tokens': response_limit,
                                'sequence_count': len(sequences), 'finish_reason_count': len(reasons)}
                 if len(sequences) == 1:
                     diagnostics['generated_tokens'] = len(sequences[0])
@@ -324,7 +334,7 @@ def worker(connection, model, manifest, cache):
                     diagnostics['finish_reason'] = finish_names.get(reasons[0], 'UNKNOWN')
                 if len(sequences) != 1 or len(reasons) != 1:
                     raise OutputRejected('OUTPUT_SHAPE')
-                if len(sequences[0]) >= manifest['max_new_tokens']:
+                if len(sequences[0]) >= response_limit:
                     raise OutputRejected('OUTPUT_TOKEN_LIMIT')
                 if reasons[0] != genai.GenerationFinishReason.STOP:
                     raise OutputRejected('OUTPUT_NON_STOP')
@@ -335,6 +345,8 @@ def worker(connection, model, manifest, cache):
             except Exception as error:
                 if isinstance(error, OutputRejected):
                     stage = error.code
+                elif isinstance(error, InputTokenLimit) and 'max_prompt_tokens' in request:
+                    stage = 'INPUT_TOKEN_LIMIT'
                 print(json.dumps({'error': stage, 'device': 'NPU', **diagnostics}), file=sys.stderr, flush=True)
                 connection.send({'error': stage})
     except BaseException:
@@ -513,7 +525,10 @@ class Runtime:
             if 'error' in response:
                 lifecycle_event('generation_failed', profile=self.profile,
                                 stage=response.get('error', 'NPU_GENERATION'), call_id=call_id)
-                code = 'INVALID_OUTPUT' if str(response.get('error', '')).startswith(('OUTPUT_', 'INVALID_JSON', 'INVALID_')) else 'NPU_UNAVAILABLE'
+                stage = str(response.get('error', ''))
+                if stage == 'INPUT_TOKEN_LIMIT':
+                    raise RuntimeFailure(stage)
+                code = 'INVALID_OUTPUT' if stage.startswith(('OUTPUT_', 'INVALID_JSON', 'INVALID_')) else 'NPU_UNAVAILABLE'
                 raise RuntimeFailure(code)
             try:
                 finding = parse_finding(json.dumps(response['finding'], ensure_ascii=False), request['pair'])
@@ -549,7 +564,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def failure_status(error):
-        return {'TIMEOUT': 504, 'INVALID_OUTPUT': 502, 'PROFILE_CHANGED': 409}.get(error.code, 503)
+        return {'TIMEOUT': 504, 'INVALID_OUTPUT': 502, 'PROFILE_CHANGED': 409, 'INPUT_TOKEN_LIMIT': 413}.get(error.code, 503)
 
     def do_GET(self):
         try:

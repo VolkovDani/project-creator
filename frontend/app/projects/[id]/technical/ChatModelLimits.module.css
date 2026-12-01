@@ -1,0 +1,32 @@
+.limits {
+  margin-top: var(--space-5);
+}
+
+.models {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.model {
+  max-width: 44rem;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.model legend {
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/graph"
 	"github.com/VolkovDani/project-creator/internal/analysis"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
 	"github.com/VolkovDani/project-creator/internal/glossary"
@@ -56,6 +57,7 @@ func NewWithSummaryProviders(path string, tokens map[string]string, embedder rag
 }
 
 type Config struct {
+	InstallationOwnerWorkspace   string
 	Classifier                   classification.Classifier
 	Embedder                     rag.Embedder
 	Generator                    analysis.Generator
@@ -87,9 +89,23 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			return nil, errors.New("invalid workspace token")
 		}
 	}
+	models, adapters := configuredChatModels(cfg)
+	if cfg.InstallationOwnerWorkspace != "" {
+		ownerFound := false
+		for _, workspace := range tokens {
+			ownerFound = ownerFound || workspace == cfg.InstallationOwnerWorkspace
+		}
+		if !ownerFound {
+			return nil, errors.New("installation owner workspace is not configured")
+		}
+	}
 	db, err := storage.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	chatLimits := chatlimit.New(db, models, cfg.InstallationOwnerWorkspace)
+	for _, adapter := range adapters {
+		adapter.SetChatLimits(chatLimits.Lookup)
 	}
 	summaries := summary.NewWithThreshold(db, cfg.Summarizer, cfg.SummaryMinSourceChars)
 	workspaces := make([]string, 0, len(tokens))
@@ -130,7 +146,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	backgroundRuns := processgraph.NewCachedBackgroundRuns(processGraphs, processgraphcache.NewWithTTL(db, graphProfile, cfg.AICacheTTL))
 	resolver := &graph.Resolver{
 		DB: db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
-		RAG: retriever, Analysis: analyzer, Summaries: summaries, Definitions: definitions,
+		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,
 		ProcessGraphs: processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
 	}
 	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10))

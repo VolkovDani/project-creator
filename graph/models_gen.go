@@ -3,6 +3,26 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type ChatModelLimit struct {
+	ID             graphql.ID
+	Name           string
+	Roles          []string
+	Counting       string
+	PromptTokens   *int32
+	ResponseTokens *int32
+}
+type ChatModelLimits struct {
+	CanEdit bool
+	Models  []*ChatModelLimit
+}
+type ChatModelLimitInput struct {
+	PromptTokens   *int32
+	ResponseTokens *int32
+}
+type ChatModelLimitPayload struct {
+	Model       *ChatModelLimit
+	FieldErrors []*FieldError
+}
 type Project struct {
 	ID          graphql.ID
 	Name        string
@@ -344,6 +364,9 @@ type SimilarRequirementPairPage struct {
 	EmbeddingProfile    string
 	MissingRequirements int32
 }
+type ChatModelLimitsArgs struct {
+	ProjectId graphql.ID
+}
 type LatestProcessGraphRunArgs struct {
 	ProjectId graphql.ID
 }
@@ -525,6 +548,11 @@ type ProjectsArgs struct {
 type ProjectsConnectionArgs struct {
 	First *int32
 	After *string
+}
+type SetChatModelLimitArgs struct {
+	ProjectId graphql.ID
+	ModelId   graphql.ID
+	Input     ChatModelLimitInput
 }
 type BuildProcessGraphArgs struct {
 	Input BuildProcessGraphInput

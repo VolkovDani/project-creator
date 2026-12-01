@@ -164,7 +164,7 @@ test('only a current stopped run with failed pairs can resume failed work', () =
   );
 });
 
-test('analysis and proposal translations have matching keys and interpolation parameters', () => {
+test('analysis, proposal and chat limit translations have matching interpolation parameters', () => {
   const ru = JSON.parse(
     fs.readFileSync(new URL('../../contracts/i18n/ru.json', import.meta.url), 'utf8'),
   ) as Record<string, string>;
@@ -177,7 +177,8 @@ test('analysis and proposal translations have matching keys and interpolation pa
         (key) =>
           key.startsWith('analysis.') ||
           key.startsWith('externalProposals.') ||
-          key.startsWith('validation.proposal'),
+          key.startsWith('validation.proposal') ||
+          key.startsWith('chatLimits.'),
       )
       .sort();
   assert.deepEqual(keys(ru), keys(en));

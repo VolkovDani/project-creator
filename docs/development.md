@@ -588,6 +588,8 @@ Retrieval prioritizes linked rules and keyword matches within the current projec
 
 On the six-case synthetic assistant fixture, local Qwen2.5 7B (Ollama digest prefix `845dbda0ea48`, assistant profile `1b4ca3d86336`) passed two scenarios. It handled missing SMS evidence and unknown currency. The operator draft lacked a supporting citation, the criterion review failed validation, the model misclassified the affected operator branch, and it missed the conflict between effective rules. It proposed no edits to the unaffected branches in that run. Production reviews with no effective source now report the unresolved or missing evidence directly.
 
+The same fixture was also run locally with the publisher's YandexGPT 5 Lite 8B Instruct Q4_K_M weights (GGUF SHA-256 prefix `d9ff5b826f20`, assistant profile `d3a657de398c`). The Ollama template passes the assistant instructions through the model's user turn. No scenario passed the strict evaluator. The draft cited the correct passage with a less precise outcome. Reviews treated the unrelated approval rule as evidence for SMS and missed the conflict. The configured project model was left unchanged.
+
 ## Requirements
 
 Use **Add requirement** to open the create dialog. In **Search requirements**, submit an ID or text with Enter or **Search**. One submission shows case-insensitive ID and text matches from active and archived requirements, plus separate semantic results from the project's index. ID and text matches are available independently of the embedding provider. Text results mark the matching passage in its original casing and show the surrounding context. A matching ID is highlighted beside the requirement text. Open a result to see its details. The previous search URL redirects to this form.

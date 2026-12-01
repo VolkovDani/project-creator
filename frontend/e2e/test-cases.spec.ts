@@ -350,6 +350,34 @@ test('explains how to prepare citation sources in an empty picker', async ({ pag
   await expect(link).toHaveAttribute('target', '_blank');
 });
 
+test('explains empty requirement coverage and how to confirm a source', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName !== 'TestCaseSources') return route.fallback();
+    expect(variables.purpose).toBe('COVERAGE');
+    await route.fulfill({
+      json: {
+        data: { testCaseSources: { items: [], pageInfo: { endCursor: null, hasNextPage: false } } },
+      },
+    });
+  });
+  await page.goto(`${base}/test-cases?mode=create`);
+  await page.getByRole('button', { name: 'Добавить требование', exact: true }).click();
+  await expect(
+    page.getByText(
+      'Для покрытия пока нет требований с подтверждённым смыслом «Бизнес-требование».',
+    ),
+  ).toBeVisible();
+  const help = page.getByRole('button', { name: 'Какие требования можно связать с тест-кейсом?' });
+  await help.focus();
+  await expect(page.getByRole('tooltip')).toContainText('вне архива');
+  await expect(page.getByRole('tooltip')).toContainText('последнюю версию');
+  await expect(
+    page.getByRole('link', { name: 'Открыть требования в новой вкладке' }),
+  ).toHaveAttribute('target', '_blank');
+});
+
 test('citation help prefers the space above and stays visible near the top edge', async ({
   page,
 }) => {

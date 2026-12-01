@@ -62,7 +62,8 @@ export function TestCaseSourcePicker({
       <button type="button" onClick={onClose}>
         {t(locale, 'requirements.cancel')}
       </button>
-      {choosePassage && <CitationHelp locale={locale} />}
+      {choosePassage && <p>{t(locale, 'testCases.selectionHelp')}</p>}
+      <SourceHelp locale={locale} purpose={purpose} />
       <ResourceState
         locale={locale}
         loading={list.loading}
@@ -72,19 +73,14 @@ export function TestCaseSourcePicker({
       />
       {list.loaded && !list.error && list.rows.length === 0 && (
         <p>
-          {t(locale, choosePassage ? 'testCases.noCitationSources' : 'testCases.noSources')}
-          {choosePassage && (
-            <>
-              {' '}
-              <a
-                href={`/projects/${encodeURIComponent(projectId)}/requirements`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t(locale, 'testCases.openRequirements')}
-              </a>
-            </>
-          )}
+          {t(locale, choosePassage ? 'testCases.noCitationSources' : 'testCases.noSources')}{' '}
+          <a
+            href={`/projects/${encodeURIComponent(projectId)}/requirements`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t(locale, 'testCases.openRequirements')}
+          </a>
         </p>
       )}
       {!list.error &&
@@ -134,40 +130,39 @@ export function TestCaseSourcePicker({
   );
 }
 
-function CitationHelp({ locale }: { locale: Locale }) {
+function SourceHelp({ locale, purpose }: { locale: Locale; purpose: TestCaseSourcePurpose }) {
+  const coverage = purpose === 'COVERAGE';
   const hintId = useId();
   const [open, setOpen] = useState(false);
   return (
-    <div>
-      <p>{t(locale, 'testCases.selectionHelp')}</p>
-      <div
-        className={styles.help}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== 'touch') setOpen(true);
-        }}
-        onPointerLeave={(event) => {
-          if (!event.currentTarget.matches(':focus-within')) setOpen(false);
+    <div
+      className={styles.help}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'touch') setOpen(true);
+      }}
+      onPointerLeave={(event) => {
+        if (!event.currentTarget.matches(':focus-within')) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        onBlur={() => setOpen(false)}
+        aria-describedby={hintId}
+        onClick={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            setOpen(false);
+          }
         }}
       >
-        <button
-          type="button"
-          onBlur={() => setOpen(false)}
-          aria-describedby={hintId}
-          onClick={() => setOpen(true)}
-          onFocus={() => setOpen(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.stopPropagation();
-              setOpen(false);
-            }
-          }}
-        >
-          {t(locale, 'testCases.citationHelpTitle')}
-        </button>
-        <span role="tooltip" id={hintId} hidden={!open} className={styles.tip}>
-          {t(locale, 'testCases.citationEligibility')} {t(locale, 'testCases.citationVersion')}
-        </span>
-      </div>
+        {t(locale, coverage ? 'testCases.coverageHelpTitle' : 'testCases.citationHelpTitle')}
+      </button>
+      <span role="tooltip" id={hintId} hidden={!open} className={styles.tip}>
+        {t(locale, coverage ? 'testCases.coverageEligibility' : 'testCases.citationEligibility')}{' '}
+        {t(locale, 'testCases.citationVersion')}
+      </span>
     </div>
   );
 }

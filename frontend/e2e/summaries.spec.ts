@@ -230,6 +230,7 @@ test('requirement details show the original and load provenance only on disclosu
     'Классификация',
     'История текста требования',
     provenanceTitle,
+    'Тест-кейсы',
   ]);
   const metadata = card.locator(':scope > details:last-of-type + dl');
   await expect(metadata).toContainText('req-1');

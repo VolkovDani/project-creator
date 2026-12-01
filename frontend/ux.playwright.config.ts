@@ -13,6 +13,7 @@ export default defineConfig({
     'summaries.spec.ts',
     'glossary.spec.ts',
     'chat-model-limits.spec.ts',
+    'test-cases.spec.ts',
   ],
   timeout: 30000,
   workers: 1,
@@ -27,7 +28,12 @@ export default defineConfig({
     { name: 'desktop', use: { viewport: { width: 1920, height: 1080 } } },
     {
       name: 'narrow',
-      testMatch: ['ux.spec.ts', 'external-proposals.spec.ts', 'chat-model-limits.spec.ts'],
+      testMatch: [
+        'ux.spec.ts',
+        'external-proposals.spec.ts',
+        'chat-model-limits.spec.ts',
+        'test-cases.spec.ts',
+      ],
       use: { viewport: { width: 390, height: 844 } },
     },
   ],

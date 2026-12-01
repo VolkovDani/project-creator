@@ -63,8 +63,34 @@ type PairGlossaryHint { termId: ID version: Int spelling: String! name: String d
 type SimilarRequirementPair { glossaryContext: [PairGlossaryHint!]! left: AnalysisSource! right: AnalysisSource! similarityScore: Float! }
 type SimilarRequirementPairPage { items: [SimilarRequirementPair!]! pageInfo: PageInfo! status: String! embeddingProfile: String! missingRequirements: Int! }
 
+enum TestCaseSourcePurpose { COVERAGE EVIDENCE }
+type TestCaseEvidence { requirementId: ID! version: Int! start: Int! end: Int! }
+input TestCaseEvidenceInput { requirementId: ID! version: Int! start: Int! end: Int! }
+type TestCaseCoverage { requirementId: ID! version: Int start: Int end: Int }
+input TestCaseCoverageInput { requirementId: ID! version: Int start: Int end: Int }
+type TestCaseStep { id: ID! action: String! expectedOutcome: String! evidence: [TestCaseEvidence!]! }
+input TestCaseStepInput { id: ID! action: String! expectedOutcome: String! evidence: [TestCaseEvidenceInput!]! }
+type TestCaseCriterion { id: ID! text: String! }
+input TestCaseCriterionInput { id: ID! text: String! }
+type TestCase { id: ID! projectId: ID! revision: Int! title: String! productRole: String! initialState: String! preconditions: String! steps: [TestCaseStep!]! passCriteria: [TestCaseCriterion!]! coverage: [TestCaseCoverage!]! }
+type TestCaseItem { id: ID! title: String! revision: Int! }
+type TestCasePage { items: [TestCaseItem!]! pageInfo: PageInfo! }
+type TestCasePayload { testCase: TestCase fieldErrors: [FieldError!]! }
+input SaveTestCaseInput { projectId: ID! id: ID revision: Int title: String! productRole: String! initialState: String! preconditions: String! steps: [TestCaseStepInput!]! passCriteria: [TestCaseCriterionInput!]! coverage: [TestCaseCoverageInput!]! }
+input AttachTestCaseInput { projectId: ID! id: ID! revision: Int! coverage: TestCaseCoverageInput! }
+type TestCaseSourceRevision { version: Int! text: String! classificationRevision: Int semanticType: String representationType: String }
+type TestCaseSource { requirementId: ID! currentVersion: Int! archived: Boolean! activationRevision: Int! effective: TestCaseSourceRevision revision: TestCaseSourceRevision }
+type TestCaseSourceItem { requirementId: ID! revision: TestCaseSourceRevision! }
+type TestCaseSourcePage { items: [TestCaseSourceItem!]! pageInfo: PageInfo! }
+input SetEffectiveRequirementRevisionInput { projectId: ID! requirementId: ID! version: Int! classificationRevision: Int! expectedClassificationRevision: Int! expectedActivationRevision: Int! }
+type EffectiveRequirementRevisionPayload { source: TestCaseSource fieldErrors: [FieldError!]! }
+
 type Query {
   chatModelLimits(projectId: ID!): ChatModelLimits!
+  testCases(projectId: ID! requirementId: ID first: Int after: String): TestCasePage!
+  testCase(projectId: ID! id: ID!): TestCase
+  testCaseSource(projectId: ID! requirementId: ID! version: Int): TestCaseSource
+  testCaseSources(projectId: ID! purpose: TestCaseSourcePurpose! first: Int after: String): TestCaseSourcePage!
   latestProcessGraphRun(projectId: ID!): ProcessGraphRunPayload
   similarRequirementPairs(projectId: ID! threshold: Float! first: Int after: String): SimilarRequirementPairPage!
   externalProposals(projectId: ID! first: Int after: String): ExternalProposalPage!
@@ -78,6 +104,9 @@ analysisDeletionRetentionDays: Int!
 analysisDefaultThreshold: Float! glossaryTermsByIds(projectId: ID! ids: [ID!]!): [GlossaryTerm!]! glossaryMentions(projectId: ID! termId: ID! first: Int after: String): GlossaryMentionPage! glossaryTermsConnection(projectId: ID! search: String! first: Int after: String): GlossaryTermsPage! glossaryCandidatesConnection(projectId: ID! first: Int after: String): GlossaryMatchesPage! requirementClassification(projectId: ID! requirementId: ID!): RequirementClassification requirementClassificationHistory(projectId: ID! requirementId: ID! limit: Int! offset: Int!): [RequirementClassification!]! classifiedRequirements(projectId: ID! semanticType: String representationType: String limit: Int! offset: Int!): [RequirementClassification!]!  glossaryCandidates(projectId: ID! limit: Int! offset: Int!): GlossaryCandidatePage!  glossaryTerms(projectId: ID! search: String! limit: Int! offset: Int!): [GlossaryTerm!]! requirementGlossary(projectId: ID! analysisId: ID requirementId: ID! version: Int!): RequirementGlossary  failedRequirementSummaryCount(projectId: ID!): Int! requirementSummariesByIds(projectId: ID! requirementIds: [ID!]!): [RequirementSummary!]!  requirementIndexProgress(projectId: ID!): RequirementIndexProgress! projectAnalysis(projectId: ID! analysisId: ID): ProjectAnalysis projectAnalysisSummary(projectId: ID! analysisId: ID): ProjectAnalysisSummary analysisRunMetadata(projectId: ID! analysisId: ID!): AnalysisRunMetadata analysisPair(projectId: ID! analysisId: ID! pairId: ID!): AnalysisPair analysisPairs(projectId: ID! analysisId: ID! limit: Int! offset: Int! status: String! verdict: String!): [AnalysisPair!]! analysisPairsConnection(projectId: ID! analysisId: ID! first: Int after: String status: String verdict: String): AnalysisPairConnection! analysisHistory(projectId: ID! limit: Int! offset: Int!): [ProjectAnalysis!]! requirementIndex(projectId: ID! limit: Int! offset: Int!): [RequirementIndex!]! requirementIndexByIds(projectId: ID! requirementIds: [ID!]!): [RequirementIndex!]! searchRequirements(projectId: ID! text: String! limit: Int!): [RequirementSearchHit!]!  requirements(projectId: ID! limit: Int! offset: Int!): [Requirement!]! requirementsConnection(projectId: ID! archived: Boolean first: Int after: String match: String): RequirementConnection! project(id: ID!): Project projects(limit: Int! offset: Int!): [Project!]! projectsConnection(first: Int after: String): ProjectConnection! }
 type Mutation {
   setChatModelLimit(projectId: ID! modelId: ID! input: ChatModelLimitInput!): ChatModelLimitPayload!
+  saveTestCase(input: SaveTestCaseInput!): TestCasePayload!
+  attachTestCase(input: AttachTestCaseInput!): TestCasePayload!
+  setEffectiveRequirementRevision(input: SetEffectiveRequirementRevisionInput!): EffectiveRequirementRevisionPayload!
   buildProcessGraph(input: BuildProcessGraphInput!): ProcessGraphPayload!
   startProcessGraph(input: BuildProcessGraphInput!): ProcessGraphRunPayload!
   startBackgroundProcessGraph(input: BuildProcessGraphInput!): ProcessGraphRunPayload!

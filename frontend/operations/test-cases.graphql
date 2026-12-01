@@ -1,0 +1,61 @@
+fragment TestCaseFields on TestCase {
+  id projectId revision title productRole initialState preconditions
+  steps { id action expectedOutcome evidence { requirementId version start end } }
+  passCriteria { id text }
+  coverage { requirementId version start end }
+}
+
+fragment TestCaseSourceRevisionFields on TestCaseSourceRevision {
+  version text classificationRevision semanticType representationType
+}
+
+fragment TestCaseSourceFields on TestCaseSource {
+  requirementId currentVersion archived activationRevision
+  effective { ...TestCaseSourceRevisionFields }
+  revision { ...TestCaseSourceRevisionFields }
+}
+
+query ProjectTestCases($projectId: ID!, $requirementId: ID, $first: Int!, $after: String) {
+  testCases(projectId: $projectId, requirementId: $requirementId, first: $first, after: $after) {
+    items { id title revision }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+
+query ProjectTestCase($projectId: ID!, $id: ID!) {
+  testCase(projectId: $projectId, id: $id) { ...TestCaseFields }
+}
+
+query TestCaseSource($projectId: ID!, $requirementId: ID!, $version: Int) {
+  testCaseSource(projectId: $projectId, requirementId: $requirementId, version: $version) {
+    ...TestCaseSourceFields
+  }
+}
+
+query TestCaseSources($projectId: ID!, $purpose: TestCaseSourcePurpose!, $first: Int!, $after: String) {
+  testCaseSources(projectId: $projectId, purpose: $purpose, first: $first, after: $after) {
+    items { requirementId revision { ...TestCaseSourceRevisionFields } }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+
+mutation SaveProjectTestCase($input: SaveTestCaseInput!) {
+  saveTestCase(input: $input) {
+    testCase { ...TestCaseFields }
+    fieldErrors { path code messageKey params { key value } }
+  }
+}
+
+mutation AttachProjectTestCase($input: AttachTestCaseInput!) {
+  attachTestCase(input: $input) {
+    testCase { ...TestCaseFields }
+    fieldErrors { path code messageKey params { key value } }
+  }
+}
+
+mutation SetEffectiveRequirement($input: SetEffectiveRequirementRevisionInput!) {
+  setEffectiveRequirementRevision(input: $input) {
+    source { ...TestCaseSourceFields }
+    fieldErrors { path code messageKey params { key value } }
+  }
+}

@@ -218,6 +218,7 @@ test('project menu groups sections and keeps diagnostics accessible on a direct 
     'Обзор',
     'Требования',
     'Классификация',
+    'Тест-кейсы',
     'Словарь',
     'Графы процессов',
     'Анализ',
@@ -249,6 +250,7 @@ test('project menu groups sections and keeps diagnostics accessible on a direct 
   await expect(page.locator('.overview-links strong')).toHaveText([
     'Требования',
     'Классификация',
+    'Тест-кейсы',
     'Словарь',
     'Графы процессов',
     'Анализ',

@@ -1,5 +1,5 @@
 'use client';
-import { type ComponentProps, type ReactNode, type Ref, useId } from 'react';
+import { type ComponentProps, type ReactNode, type Ref, useId, useRef } from 'react';
 import { type Locale, t } from '../../../lib/i18n';
 import Group from '../../components/Group';
 import ClassificationCard from './classification/ClassificationCard';
@@ -8,6 +8,7 @@ import GlossaryOriginal from './GlossaryOriginal';
 import RequirementRevisionHistory from './RequirementRevisionHistory';
 import RequirementSummary from './RequirementSummary';
 import RequirementSummaryProvenance from './RequirementSummaryProvenance';
+import { RequirementPassageActions, RequirementTestCases } from './test-cases/RequirementTestCases';
 
 type Props = {
   row: {
@@ -53,6 +54,7 @@ export default function RequirementDetails({
   mentionChanged,
 }: Props) {
   const heading = useId();
+  const original = useRef<HTMLElement>(null);
   const { id, text, version, createdAt, updatedAt, archivedAt } = row;
   const source = { projectId, requirementId: id, original: text, locale };
   const summary = summaryProps?.summary;
@@ -67,9 +69,19 @@ export default function RequirementDetails({
     >
       <h3 id={heading}>{t(locale, 'requirements.detailsTitle')}</h3>
       {mentionChanged && <p role="status">{t(locale, 'glossary.mentionChanged')}</p>}
-      <section aria-label={t(locale, 'summary.original')}>
+      <section aria-label={t(locale, 'summary.original')} ref={original}>
         <GlossaryOriginal {...source} version={version} highlight={highlight} collapsible={false} />
       </section>
+      {!archivedAt && (
+        <RequirementPassageActions
+          original={original}
+          text={text}
+          projectId={projectId}
+          requirementId={id}
+          version={version}
+          locale={locale}
+        />
+      )}
       {summaryProps && !archivedAt && (
         <RequirementSummary
           {...summaryProps}
@@ -107,6 +119,14 @@ export default function RequirementDetails({
         summary?.status === 'ready' &&
         summary.version === version &&
         summary.text && <RequirementSummaryProvenance summary={summary} locale={locale} />}
+      <Group
+        id={`${projectId}:requirement:${id}:test-cases`}
+        title={t(locale, 'nav.test-cases')}
+        defaultOpen={false}
+        lazy
+      >
+        <RequirementTestCases projectId={projectId} requirementId={id} locale={locale} />
+      </Group>
       <dl>
         <div>
           <dt>{t(locale, 'requirements.metaId')}</dt>

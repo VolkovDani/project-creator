@@ -7,6 +7,7 @@ const symbols = {
   search: 'search',
   help: 'help-circle',
   classification: 'layers',
+  'test-cases': 'file-text',
   glossary: 'book-open',
   'process-graphs': 'git-branch',
   analysis: 'bar-chart-2',

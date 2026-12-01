@@ -83,7 +83,8 @@ test('project section help is shown on hover and keyboard focus without a click'
   await expect(tooltip).toHaveCount(0);
   await expect(requirements).toBeFocused();
   await expect(nav.getByRole('link', { name: 'Поиск', exact: true })).toHaveCount(0);
-  await expect(nav.getByRole('button', { name: /Справка о разделе/ })).toHaveCount(7);
+  await expect(nav.getByRole('button', { name: /Справка о разделе/ })).toHaveCount(8);
+  await expect(nav.getByRole('button', { name: 'Справка о разделе «Тест-кейсы»' })).toBeVisible();
   await nav.getByRole('link', { name: 'Графы процессов', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(

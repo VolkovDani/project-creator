@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "lengthUnit": "unicode-code-points",
+  "trim": "ascii-space-tab-lf-cr",
+  "fields": {
+    "title": { "required": true, "maxLength": 200 },
+    "productRole": { "required": true, "maxLength": 200 },
+    "initialState": { "required": true, "maxLength": 4000 },
+    "preconditions": { "required": false, "maxLength": 4000 },
+    "action": { "required": true, "maxLength": 4000 },
+    "expectedOutcome": { "required": true, "maxLength": 4000 },
+    "criterion": { "required": true, "maxLength": 4000 },
+    "fieldId": { "required": true, "maxLength": 100 }
+  },
+  "limits": { "steps": 50, "passCriteria": 50, "evidence": 20, "coverage": 50 }
+}

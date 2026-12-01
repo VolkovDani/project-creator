@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { type ReactNode, useCallback, useMemo } from 'react';
 import { query } from '../../../lib/client';
 import { RequirementRevisionHistoryDocument } from '../../../lib/generated';
@@ -6,6 +7,7 @@ import { revisionDiff } from '../../../lib/revisionDiff';
 import { useInfinite } from '../../../lib/useInfinite';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
+import { sourceHref } from './test-cases/testCaseResources';
 
 const pageSize = 10;
 
@@ -134,6 +136,11 @@ export default function RequirementRevisionHistory({
                   })}
             </h4>
             <time dateTime={entry.createdAt}>{entry.createdAt}</time>
+            <p>
+              <Link href={sourceHref(projectId, { requirementId, version: entry.version })}>
+                {t(locale, 'testCases.sourceRevision', { version: entry.version })}
+              </Link>
+            </p>
             {entry.author && (
               <p>
                 {t(locale, 'requirements.author')}:{' '}

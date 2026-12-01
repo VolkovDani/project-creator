@@ -225,6 +225,7 @@ test('project menu groups sections and keeps diagnostics accessible on a direct 
     'Технический раздел',
     'Индексация',
     'История запусков',
+    'Лимиты токенов моделей',
   ]);
   for (const link of await nav.getByRole('link').all()) {
     await expect(link.locator(':scope > svg:first-child[aria-hidden="true"]')).toHaveCount(1);

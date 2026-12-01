@@ -4,12 +4,15 @@ package graph
 import graphql "github.com/graph-gophers/graphql-go"
 
 type ChatModelLimit struct {
-	ID             graphql.ID
-	Name           string
-	Roles          []string
-	Counting       string
-	PromptTokens   *int32
-	ResponseTokens *int32
+	ID                graphql.ID
+	Name              string
+	Roles             []string
+	Counting          string
+	PromptTokens      *int32
+	ResponseTokens    *int32
+	MaxPromptTokens   *int32
+	MaxResponseTokens *int32
+	ContextTokens     *int32
 }
 type ChatModelLimits struct {
 	CanEdit bool

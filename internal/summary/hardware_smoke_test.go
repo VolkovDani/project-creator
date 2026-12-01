@@ -316,7 +316,7 @@ func TestRealNPUAndLayaPipelineWithConcurrentSearch(t *testing.T) {
 
 	classifier := &smokeClassifier{next: summaries.Classifier(laya), trace: trace}
 	generator := &smokeGenerator{next: npu, trace: trace}
-	analyzer := analysis.New(db, retriever, generator, embedder.Profile(), classifier)
+	analyzer := analysis.New(db, []string{"a"}, retriever, generator, embedder.Profile(), classifier)
 	start := time.Now()
 	var runID string
 	searchMetrics := make([]smokeSearchMetric, 0, searchCount)

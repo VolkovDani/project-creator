@@ -254,7 +254,7 @@ func TestRelatedSelectionRejectsInvalidOptionsBeforeModelCalls(t *testing.T) {
 func TestConfiguredDefaultThresholdForServiceStarts(t *testing.T) {
 	db, retriever, _ := analysisDB(t)
 	ctx := context.Background()
-	s := NewWithDefaultThreshold(db, retriever, nil, "", .81)
+	s := NewWithDefaultThreshold(db, []string{"a", "b"}, retriever, nil, "", .81)
 	defer s.Close()
 	legacy, err := s.Start(ctx, "a", "p")
 	if err != nil || legacy.Mode != "all" || legacy.SimilarityThreshold != .81 {

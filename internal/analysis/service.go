@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,6 +85,7 @@ type Run struct {
 }
 
 type Service struct {
+	workspaces       []string
 	retentionDays    atomic.Int64
 	defaultThreshold float64
 	db               *sql.DB
@@ -104,13 +106,13 @@ type Service struct {
 	workers            map[string]context.CancelFunc
 }
 
-func New(db *sql.DB, retriever *rag.Service, generator Generator, embeddingProfile string, classifiers ...Classifier) *Service {
-	return NewWithDefaultThreshold(db, retriever, generator, embeddingProfile, contracts.AnalysisConstraints().DefaultThreshold, classifiers...)
+func New(db *sql.DB, workspaces []string, retriever *rag.Service, generator Generator, embeddingProfile string, classifiers ...Classifier) *Service {
+	return NewWithDefaultThreshold(db, workspaces, retriever, generator, embeddingProfile, contracts.AnalysisConstraints().DefaultThreshold, classifiers...)
 }
 
-func NewWithDefaultThreshold(db *sql.DB, retriever *rag.Service, generator Generator, embeddingProfile string, defaultThreshold float64, classifiers ...Classifier) *Service {
+func NewWithDefaultThreshold(db *sql.DB, workspaces []string, retriever *rag.Service, generator Generator, embeddingProfile string, defaultThreshold float64, classifiers ...Classifier) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{defaultThreshold: defaultThreshold, db: db, retriever: retriever, generator: generator, embeddingProfile: embeddingProfile,
+	s := &Service{workspaces: slices.Clone(workspaces), defaultThreshold: defaultThreshold, db: db, retriever: retriever, generator: generator, embeddingProfile: embeddingProfile,
 		timeout: 120 * time.Second, preparationTimeout: 180 * time.Second, heartbeatInterval: 5 * time.Second, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), workers: make(map[string]context.CancelFunc)}
 	if len(classifiers) > 0 {
 		s.classifier = classifiers[0]

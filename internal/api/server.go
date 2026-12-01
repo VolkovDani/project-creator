@@ -128,7 +128,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	if cfg.Embedder != nil {
 		embeddingProfile = cfg.Embedder.Profile()
 	}
-	analyzer := analysis.NewWithDefaultThreshold(db, retriever, cfg.Generator, embeddingProfile, cfg.DefaultAnalysisThreshold)
+	analyzer := analysis.NewWithDefaultThreshold(db, workspaces, retriever, cfg.Generator, embeddingProfile, cfg.DefaultAnalysisThreshold)
 	analyzer.SetRetentionDays(cfg.AnalysisHistoryRetentionDays)
 	generatorProfile := ""
 	if cfg.Generator != nil {

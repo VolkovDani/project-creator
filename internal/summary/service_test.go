@@ -304,7 +304,7 @@ func TestPipelineSummarizesOnlyLayaAndCachesFinishedComparison(t *testing.T) {
 	waitState(t, s, "a", "p", "second", "ready")
 	classifier := &captureClassifier{}
 	final := &finalGenerator{}
-	analyzer := analysis.New(db, nil, final, "", s.Classifier(classifier))
+	analyzer := analysis.New(db, []string{"a"}, nil, final, "", s.Classifier(classifier))
 	defer analyzer.Close()
 	for i := 0; i < 2; i++ {
 		r, e := analyzer.StartWithOptions(context.Background(), "a", "p", analysis.Options{Mode: "all"})

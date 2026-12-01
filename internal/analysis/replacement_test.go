@@ -160,7 +160,7 @@ func TestReplacementLatestChoiceSurvivesBackendRestart(t *testing.T) {
 		<-ctx.Done()
 		return Finding{}, ctx.Err()
 	})
-	s := New(db, retriever, gen, "embed-a")
+	s := New(db, []string{"a", "b"}, retriever, gen, "embed-a")
 	old, e := s.Start(context.Background(), "a", "p")
 	if e != nil {
 		t.Fatal(e)
@@ -172,7 +172,7 @@ func TestReplacementLatestChoiceSurvivesBackendRestart(t *testing.T) {
 		}
 	}
 	s.Close()
-	nextService := NewWithDefaultThreshold(db, retriever, generatorFunc(func(ctx context.Context, p Pair) (Finding, error) { return findingFor(p), nil }), "embed-a", .91)
+	nextService := NewWithDefaultThreshold(db, []string{"a", "b"}, retriever, generatorFunc(func(ctx context.Context, p Pair) (Finding, error) { return findingFor(p), nil }), "embed-a", .91)
 	t.Cleanup(nextService.Close)
 	prior, err := nextService.Get(context.Background(), "a", "p", old.ID)
 	if err != nil || prior.SimilarityThreshold != old.SimilarityThreshold {

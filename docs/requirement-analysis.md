@@ -278,6 +278,8 @@ its ID and completed results. Changed sources or generator/selection profiles
 require a new analysis attempt. There are no infinite automatic retries or cloud
 fallback.
 
+After a restart, the analysis worker claims jobs, recovers interrupted runs, and activates pending replacements only in workspaces enabled by the current token configuration. The same scope applies to automatic deletion of expired analysis history.
+
 The queue survives backend restart. Claimed work has a 30-second lease with a
 heartbeat every 5 seconds; after a crash, unfinished calls become errors and need
 an explicit retry. On graceful shutdown this happens immediately. A queued model

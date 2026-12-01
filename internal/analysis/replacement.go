@@ -121,7 +121,7 @@ func (s *Service) replacementBoundary(ctx context.Context, workspace string, r *
 func (s *Service) activateReplacement() {
 	var workspace, project, id string
 	var opts Options
-	err := s.db.QueryRowContext(s.ctx, `SELECT r.workspace,r.project_id,r.id,q.mode,q.threshold FROM analysis_replacements q JOIN analysis_runs r ON r.id=q.run_id WHERE q.successor_id IS NULL AND r.status<>'running' AND r.id=(SELECT id FROM analysis_runs latest WHERE latest.workspace=r.workspace AND latest.project_id=r.project_id ORDER BY seq DESC LIMIT 1) ORDER BY r.seq LIMIT 1`).Scan(&workspace, &project, &id, &opts.Mode, &opts.Threshold)
+	err := s.db.QueryRowContext(s.ctx, `SELECT r.workspace,r.project_id,r.id,q.mode,q.threshold FROM analysis_replacements q JOIN analysis_runs r ON r.id=q.run_id WHERE r.workspace=ANY($1::text[]) AND q.successor_id IS NULL AND r.status<>'running' AND r.id=(SELECT id FROM analysis_runs latest WHERE latest.workspace=r.workspace AND latest.project_id=r.project_id ORDER BY seq DESC LIMIT 1) ORDER BY r.seq LIMIT 1`, s.workspaces).Scan(&workspace, &project, &id, &opts.Mode, &opts.Threshold)
 	if err == nil {
 		_, _ = s.startWithOptions(s.ctx, workspace, project, opts, id)
 	}

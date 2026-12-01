@@ -15,7 +15,7 @@ func TestStartReturnsBeforeModelCompletes(t *testing.T) {
 	db, retriever, _ := analysisDB(t)
 	ready(t, retriever)
 	gen := &fakeGenerator{profile: "gen-a", started: make(chan struct{}, 1), release: make(chan struct{})}
-	service := New(db, retriever, gen, "embed-a")
+	service := New(db, []string{"a", "b"}, retriever, gen, "embed-a")
 	t.Cleanup(service.Close)
 	defer close(gen.release)
 	result := make(chan Run, 1)

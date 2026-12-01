@@ -753,5 +753,22 @@
   "testCases.noSources": "Подходящих действующих требований нет.",
   "testCases.saveError": "Не удалось сохранить изменения. Попробуйте ещё раз.",
   "testCases.sourceLink": "Требование {id}",
-  "testCases.sourceLinkVersion": "Требование {id}, версия {version}"
+  "testCases.sourceLinkVersion": "Требование {id}, версия {version}",
+  "testAssistant.draft": "Черновик с помощником",
+  "testAssistant.review": "Проверка с помощником",
+  "testAssistant.behavior": "Проверяемое поведение",
+  "testAssistant.generate": "Создать черновик",
+  "testAssistant.runReview": "Проверить сохранённый тест-кейс",
+  "testAssistant.useDraft": "Перенести черновик в редактор",
+  "testAssistant.noFindings": "Помощник не вернул замечаний.",
+  "testAssistant.failed": "Помощнику не удалось выполнить запрос.",
+  "testAssistant.stale": "Тест-кейс или действующее правило изменились. Запустите проверку снова.",
+  "testAssistant.supported": "Помощник нашёл подтверждающий источник",
+  "testAssistant.discrepancy": "Расхождение",
+  "testAssistant.missingEvidence": "Нет подтверждающего источника",
+  "testAssistant.unknownCurrency": "Действующая редакция неизвестна",
+  "testAssistant.conflictingEvidence": "Действующие правила противоречат друг другу",
+  "testAssistant.provenance": "Версия модели и инструкции",
+  "testAssistant.ownerEvidenceQuestion": "Какое сохранённое правило описывает это ожидаемое поведение?",
+  "testAssistant.ownerCurrencyQuestion": "Какая сохранённая редакция действует для этого поведения? Возможные редакции: {candidates}"
 }

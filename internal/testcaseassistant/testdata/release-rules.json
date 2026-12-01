@@ -1,0 +1,233 @@
+{
+  "sources": [
+    {
+      "id": "release",
+      "version": 1,
+      "text": "Release rules 📋\nFor a draft request, the operator releases it immediately.\nFor a draft request, the supervisor releases it immediately.",
+      "passages": [
+        {
+          "id": "release-v1-p1",
+          "start": 16,
+          "end": 74,
+          "quote": "For a draft request, the operator releases it immediately."
+        },
+        {
+          "id": "release-v1-p2",
+          "start": 75,
+          "end": 135,
+          "quote": "For a draft request, the supervisor releases it immediately."
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "version": 2,
+      "text": "Release rules 📋\nFor a draft request, the operator submits it for approval.\nFor a draft request, the supervisor releases it immediately.\nFor an approved request, the operator releases it immediately.",
+      "passages": [
+        {
+          "id": "release-v2-p1",
+          "start": 16,
+          "end": 74,
+          "quote": "For a draft request, the operator submits it for approval."
+        },
+        {
+          "id": "release-v2-p2",
+          "start": 75,
+          "end": 135,
+          "quote": "For a draft request, the supervisor releases it immediately."
+        },
+        {
+          "id": "release-v2-p3",
+          "start": 136,
+          "end": 198,
+          "quote": "For an approved request, the operator releases it immediately."
+        }
+      ]
+    },
+    {
+      "id": "override",
+      "version": 1,
+      "text": "Release rules 📋\nFor a draft request, the operator releases it immediately.",
+      "passages": [
+        {
+          "id": "override-v1-p1",
+          "start": 16,
+          "end": 74,
+          "quote": "For a draft request, the operator releases it immediately."
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "operator-draft",
+      "mode": "draft",
+      "effective": {
+        "release": 2
+      },
+      "condition": {
+        "role": "operator",
+        "state": "draft",
+        "preconditions": "The operator can submit requests."
+      },
+      "behavior": "Handle an operator release request.",
+      "findings": [
+        {
+          "status": "supported",
+          "fieldId": "operator-expected",
+          "expected": "The draft is submitted for approval.",
+          "citations": [
+            "release-v2-p1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "criterion-disagrees",
+      "mode": "review",
+      "effective": {
+        "release": 2
+      },
+      "condition": {
+        "role": "operator",
+        "state": "draft",
+        "preconditions": "The operator can submit requests."
+      },
+      "fields": {
+        "operator-expected": "The draft is submitted for approval.",
+        "release-criterion": "The recipient gains access immediately."
+      },
+      "findings": [
+        {
+          "status": "discrepancy",
+          "fieldId": "release-criterion",
+          "otherFieldId": "operator-expected",
+          "expected": "The draft is submitted for approval.",
+          "citations": [
+            "release-v2-p1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "role-and-state",
+      "mode": "review",
+      "effective": {
+        "release": 2
+      },
+      "fields": {
+        "operator-draft-expected": "The draft is released immediately.",
+        "supervisor-expected": "The supervisor releases the draft immediately.",
+        "operator-approved-expected": "The approved request is released immediately."
+      },
+      "conditions": {
+        "operator-draft-expected": {
+          "role": "operator",
+          "state": "draft"
+        },
+        "supervisor-expected": {
+          "role": "supervisor",
+          "state": "draft"
+        },
+        "operator-approved-expected": {
+          "role": "operator",
+          "state": "approved"
+        }
+      },
+      "findings": [
+        {
+          "status": "discrepancy",
+          "fieldId": "operator-draft-expected",
+          "expected": "The draft is submitted for approval.",
+          "citations": [
+            "release-v2-p1"
+          ]
+        },
+        {
+          "status": "supported",
+          "fieldId": "supervisor-expected",
+          "citations": [
+            "release-v2-p2"
+          ]
+        },
+        {
+          "status": "supported",
+          "fieldId": "operator-approved-expected",
+          "citations": [
+            "release-v2-p3"
+          ]
+        }
+      ],
+      "unaffected": [
+        "supervisor-expected",
+        "operator-approved-expected"
+      ]
+    },
+    {
+      "id": "missing-sms",
+      "mode": "review",
+      "effective": {
+        "release": 2
+      },
+      "fields": {
+        "sms-expected": "The recipient gets an SMS."
+      },
+      "findings": [
+        {
+          "status": "missing_evidence",
+          "fieldId": "sms-expected",
+          "question": "Is an SMS required, and what event triggers it?",
+          "citations": []
+        }
+      ]
+    },
+    {
+      "id": "competing-rules",
+      "mode": "review",
+      "effective": {
+        "release": 2,
+        "override": 1
+      },
+      "condition": {
+        "role": "operator",
+        "state": "draft"
+      },
+      "fields": {
+        "operator-expected": "The draft is submitted for approval."
+      },
+      "findings": [
+        {
+          "status": "conflicting_evidence",
+          "fieldId": "operator-expected",
+          "question": "Should an operator submit a draft for approval or release it immediately?",
+          "citations": [
+            "release-v2-p1",
+            "override-v1-p1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unknown-effective",
+      "mode": "review",
+      "effective": {},
+      "unresolved": [
+        {
+          "id": "release",
+          "version": 2
+        }
+      ],
+      "fields": {
+        "operator-expected": "The draft is submitted for approval."
+      },
+      "findings": [
+        {
+          "status": "unknown_currency",
+          "fieldId": "operator-expected",
+          "question": "Which saved release rule revision is effective?",
+          "citations": []
+        }
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/proposal"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/summary"
+	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
 	graphql "github.com/graph-gophers/graphql-go"
 	"sync/atomic"
 	"time"
@@ -41,18 +42,19 @@ func WithWorkspace(ctx context.Context, workspace string) context.Context {
 func workspace(ctx context.Context) string { v, _ := ctx.Value(workspaceKey{}).(string); return v }
 
 type Resolver struct {
-	ChatLimits       *chatlimit.Store
-	BackgroundGraphs *processgraph.BackgroundRuns
-	ProcessGraphRuns *processgraph.RunStore
-	ProcessGraphs    processgraph.Generator
-	Proposals        *proposal.Service
-	Explanations     *explanation.Service
-	Classifications  *classification.Service
-	Definitions      glossary.DefinitionGenerator
-	Summaries        *summary.Service
-	DB               *sql.DB
-	RAG              *rag.Service
-	Analysis         *analysis.Service
+	TestCaseAssistant *testcaseassistant.Service
+	ChatLimits        *chatlimit.Store
+	BackgroundGraphs  *processgraph.BackgroundRuns
+	ProcessGraphRuns  *processgraph.RunStore
+	ProcessGraphs     processgraph.Generator
+	Proposals         *proposal.Service
+	Explanations      *explanation.Service
+	Classifications   *classification.Service
+	Definitions       glossary.DefinitionGenerator
+	Summaries         *summary.Service
+	DB                *sql.DB
+	RAG               *rag.Service
+	Analysis          *analysis.Service
 }
 
 func (r *Resolver) CreateProject(ctx context.Context, args CreateProjectArgs) (*CreateProjectPayload, error) {

@@ -97,6 +97,53 @@ async function fixture(page: Page, initialCase: Record<string, unknown> | null =
         stored = { ...stored, revision: 2, coverage: [variables.input.coverage] };
         data = { attachTestCase: { testCase: stored, fieldErrors: [] } };
         break;
+      case 'RequestTestCaseAssistance': {
+        expect(variables.input.projectId).toBe('demo');
+        const citations = [{ requirementId, version: 1, start: 2, end: 6, quote: 'Бета' }];
+        const draft = variables.input.mode === 'DRAFT';
+        data = {
+          requestTestCaseAssistance: {
+            status: 'ready',
+            provenance: 'fixture-model',
+            draft: draft
+              ? {
+                  title: 'Черновик входа',
+                  role: 'Оператор',
+                  initialState: 'Не вошёл',
+                  preconditions: 'Есть аккаунт',
+                  steps: [
+                    {
+                      action: 'Войти',
+                      expectation: 'Открылась рабочая область.',
+                      question: '',
+                      citations,
+                    },
+                  ],
+                  passCriteria: ['Открылась рабочая область.'],
+                }
+              : null,
+            findings: draft
+              ? []
+              : [
+                  {
+                    status: 'discrepancy',
+                    fieldId: 'criterion:first-criterion',
+                    fieldQuote: 'Рабочая область доступна.',
+                    otherFieldId: 'expectation:first-step',
+                    otherFieldQuote: 'Открылась рабочая область.',
+                    role: 'Оператор',
+                    state: 'Не вошёл',
+                    preconditions: 'Есть аккаунт',
+                    reason: 'Исходник уточняет состояние.',
+                    proposal: 'Открылась рабочая область.',
+                    question: '',
+                    citations,
+                  },
+                ],
+          },
+        };
+        break;
+      }
       case 'TestCaseSources':
         expect(variables).toMatchObject({ projectId: 'demo', purpose: 'EVIDENCE' });
         data = {
@@ -301,4 +348,42 @@ test('saves expectation evidence separately from case coverage', async ({ page }
   expect(writes).toMatchObject([
     { coverage: [], steps: [{ evidence: [{ requirementId, version: 1, start: 2, end: 13 }] }] },
   ]);
+});
+
+test('a generated test case stays editable and unsaved until accepted', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto('/projects/demo/test-cases?mode=create');
+  await page.getByText('Черновик с помощником', { exact: true }).click();
+  await page.getByLabel('Проверяемое поведение').fill('Пользователь входит в систему');
+  await page.getByRole('button', { name: 'Создать черновик' }).click();
+  await expect(page.getByRole('heading', { name: 'Черновик входа' })).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.getByRole('button', { name: 'Перенести черновик в редактор' }).click();
+  await expect(page.getByLabel('Название')).toHaveValue('Черновик входа');
+  await page.getByLabel('Название').fill('Редактируемый черновик');
+  expect(writes).toHaveLength(0);
+});
+
+test('assistant review shows both case fragments and opens the cited revision', async ({
+  page,
+}) => {
+  const { writes } = await fixture(page);
+  await page.goto(`${base}/test-cases?mode=create`);
+  await fillCase(page);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.getByText('Проверка с помощником', { exact: true }).click();
+  await page.getByRole('button', { name: 'Проверить сохранённый тест-кейс' }).click();
+  const finding = page
+    .locator('section')
+    .filter({
+      has: page.getByRole('heading', { name: 'Расхождение', exact: true }),
+    })
+    .last();
+  await expect(finding.getByText('Рабочая область доступна.', { exact: true })).toBeVisible();
+  await expect(
+    finding.getByText('Открылась рабочая область.', { exact: true }).first(),
+  ).toBeVisible();
+  expect(writes).toHaveLength(1);
+  await finding.getByRole('link', { name: 'Бета', exact: true }).click();
+  await expect(page).toHaveURL(/\/test-cases\/source\?.*version=1.*start=2.*end=6/);
 });

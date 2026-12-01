@@ -121,6 +121,11 @@ func TestClearAICacheKeepsPreviewAndDeletionScoped(t *testing.T) {
 	check("3", "--all", "--project-id", "q")
 	check("3", "--group", "classification", "--yes")
 	check("1", "--section", "process-graphs", "--yes")
+	exec(`INSERT INTO test_case_assistant_cache(workspace,project_id,cache_key,result)
+		VALUES('a','p','key','{}'),('b','q','key','{}')`)
+	check("2", "--all")
+	check("1", "--section", "test-case-assistant", "--project-id", "p", "--yes")
+	check("1", "--group", "test-cases", "--yes")
 	check("0", "--all")
 	var invalidations int
 	if err := db.QueryRow(`SELECT count(*) FROM cache_events

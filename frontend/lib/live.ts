@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react';
-import { AnalysisChannel } from './analysisLive';
-import { type AnalysisSnapshot, parseAnalysisSnapshot } from './analysisSnapshot';
+import { AnalysisChannel } from './analysisLive.ts';
+import { type AnalysisSnapshot, parseAnalysisSnapshot } from './analysisSnapshot.ts';
 import {
   clearClientSession,
   clientCache,
   clientSessionVersion,
   rejectClientSession,
-} from './client';
+} from './client.ts';
 import type { ProcessGraphRunFieldsFragment } from './generated';
-import { nextCursor, retryDelay, SSEParser } from './sse';
+import { nextCursor, retryDelay, SSEParser } from './sse.ts';
 
 export type ProcessGraphProgress = {
   status: string;
@@ -118,15 +118,17 @@ const analysisChannel = new AnalysisChannel<AnalysisSnapshot>();
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
 const pendingKeys = new Set<string>();
 const seenInvalidations = new Set<string>();
+function flushInvalidations() {
+  if (!pendingKeys.size) return;
+  const keys = [...pendingKeys];
+  pendingKeys.clear();
+  clientCache.invalidate(keys);
+}
 function scheduleUpdates() {
   if (updateTimer) return;
   updateTimer = setTimeout(() => {
     updateTimer = undefined;
-    if (pendingKeys.size) {
-      const keys = [...pendingKeys];
-      pendingKeys.clear();
-      clientCache.invalidate(keys);
-    }
+    flushInvalidations();
     analysisChannel.flush();
   }, 50);
 }
@@ -281,7 +283,7 @@ async function stream(signal: AbortSignal) {
     if (!signal.aborted) await wait(retryDelay(attempt++), signal);
   }
 }
-function connect() {
+export function connectLive() {
   users++;
   if (!controller) {
     controller = new AbortController();
@@ -294,7 +296,7 @@ function connect() {
       disconnectProcessGraphs();
       clearTimeout(updateTimer);
       updateTimer = undefined;
-      pendingKeys.clear();
+      flushInvalidations();
     }
   };
 }
@@ -307,7 +309,7 @@ export function useInvalidation(tags: string[], reload: () => void, clear: () =>
       if (reset) callbacks.current.clear();
       callbacks.current.reload();
     });
-    const disconnect = connect();
+    const disconnect = connectLive();
     return () => {
       stop();
       disconnect();
@@ -358,7 +360,7 @@ export function useProcessGraphProgress(
     const listeners = processGraphListeners.get(projectId) ?? new Set<ProcessGraphListener>();
     processGraphListeners.set(projectId, listeners);
     listeners.add(listener);
-    const disconnect = connect();
+    const disconnect = connectLive();
     return () => {
       listeners.delete(listener);
       if (!listeners.size) processGraphListeners.delete(projectId);

@@ -652,6 +652,8 @@ GraphQL responses contain `extensions.cacheTags`; `cache.invalidate` events send
 workspace-level dependency. Each workspace has its own event stream. The client
 cache tracks invalidation generations and repeats a read if an event arrives while
 a request is in flight; repeated event IDs are safe.
+If the last subscriber disconnects during the 50 ms notification window, the client
+marks affected retained lists stale so they refresh when reopened.
 
 History is limited to the latest 1000 events. `Last-Event-ID` is an opaque cursor;
 unknown, foreign, or deleted cursors cause `cache.reset`. The first connection also

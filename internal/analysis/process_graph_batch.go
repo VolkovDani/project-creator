@@ -12,15 +12,25 @@ import (
 var _ processgraph.BatchGenerator = (*chatSummary)(nil)
 
 func (s *chatSummary) PlanProcessGraph(req processgraph.Request) (processgraph.BatchPlan, error) {
+	return s.planProcessGraphConservatively(req, 0)
+}
+
+func (s *chatSummary) planProcessGraphConservatively(req processgraph.Request, promptTokens int) (processgraph.BatchPlan, error) {
 	output, err := s.processGraphOutput(req.Mode)
 	if err != nil {
 		return processgraph.BatchPlan{}, err
 	}
 	matchGlossary := processGraphGlossaryMatches(req)
 	return planProcessGraph(req, func(batch processgraph.Request) (bool, error) {
-		_, err := s.prepareProcessGraphBatch(batch, matchGlossary, output)
+		input, err := s.prepareProcessGraphBatch(batch, matchGlossary, output)
 		if errors.Is(err, processgraph.ErrBatchTooLarge) {
 			return false, nil
+		}
+		if err == nil {
+			err = checkEstimatedPrompt(input.messages, output.schema, promptTokens)
+			if errors.Is(err, errChatPromptLimit) {
+				return false, nil
+			}
 		}
 		return err == nil, err
 	})
@@ -124,7 +134,7 @@ func (s *chatSummary) generateProcessGraphBatch(ctx context.Context, req process
 	}
 	content, err := s.complete(ctx, input.messages, output.schema)
 	npuInputRejected := s.managedNPU && errors.Is(err, npuFailure("NPU_UNAVAILABLE"))
-	if ctx.Err() == nil && (npuInputRejected || errors.Is(err, errChatOutputLimit)) {
+	if ctx.Err() == nil && (npuInputRejected || errors.Is(err, errChatOutputLimit) || errors.Is(err, errChatPromptLimit)) {
 		return processgraph.Suggestion{}, processgraph.ErrBatchTooLarge
 	}
 	if err != nil {

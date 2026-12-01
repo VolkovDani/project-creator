@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VolkovDani/project-creator/contracts"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 )
 
@@ -63,6 +64,12 @@ type chatSummary struct {
 	prompt              string
 	languages           SummaryLanguagePolicy
 	managedNPU          bool
+}
+
+func (s *SummaryOllama) ChatModel() chatlimit.Model { return s.runtime.ChatModel() }
+
+func (s *SummaryOllama) SetChatLimits(lookup func(context.Context, string) (chatlimit.Limits, error)) {
+	s.runtime.SetChatLimits(lookup)
 }
 
 func summaryResponseSchema(pattern string) map[string]any {
@@ -244,6 +251,9 @@ func (s *chatSummary) SummarizeWithGlossary(ctx context.Context, src Source, hin
 		}
 		content, err := s.complete(ctx, messages, schema)
 		if err != nil {
+			if errors.Is(err, errChatPromptLimit) {
+				err = errors.Join(ErrSummaryInputTooLong, err)
+			}
 			if orderedConstraint != nil {
 				return "", errors.Join(lastValidationErr, err)
 			}

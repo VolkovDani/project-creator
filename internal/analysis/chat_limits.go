@@ -1,0 +1,172 @@
+package analysis
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
+	"github.com/VolkovDani/project-creator/internal/oaicompat"
+)
+
+var errChatPromptLimit = errors.New("complete chat prompt exceeds its token limit")
+var errChatBudgetUnavailable = errors.New("chat provider token budget unavailable")
+
+type chatModelLimits struct {
+	model  chatlimit.Model
+	limits func(context.Context, string) (chatlimit.Limits, error)
+}
+
+func newChatModelLimits(name, counting, identity string) chatModelLimits {
+	hash := sha256.Sum256([]byte(identity))
+	return chatModelLimits{model: chatlimit.Model{ID: hex.EncodeToString(hash[:]), Name: name, Counting: counting}}
+}
+
+func (m chatModelLimits) ChatModel() chatlimit.Model { return m.model }
+
+// SetChatLimits installs the lookup during adapter setup, before serving requests.
+func (m *chatModelLimits) SetChatLimits(lookup func(context.Context, string) (chatlimit.Limits, error)) {
+	m.limits = lookup
+}
+
+func (m chatModelLimits) read(ctx context.Context) (chatlimit.Limits, error) {
+	if m.limits == nil {
+		return chatlimit.Limits{}, nil
+	}
+	return m.limits(ctx, m.model.ID)
+}
+
+func capTokens(ceiling, override int) int {
+	if override <= 0 {
+		return ceiling
+	}
+	if ceiling <= 0 {
+		return override
+	}
+	return min(ceiling, override)
+}
+
+func checkEstimatedPrompt(messages []map[string]string, schema map[string]any, ceiling int) error {
+	if ceiling <= 0 {
+		return nil
+	}
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return errors.New("invalid chat response schema")
+	}
+	// Count every UTF-8 byte in the messages and schema, plus allowances for
+	// the provider's chat template and message delimiters. This is an estimate.
+	const templateAllowance, messageAllowance = 256, 32
+	estimate := templateAllowance + len(raw)
+	for _, message := range messages {
+		estimate += len(message["role"]) + len(message["content"]) + messageAllowance
+	}
+	if estimate > ceiling {
+		return errChatPromptLimit
+	}
+	return nil
+}
+
+type compatibleChatLimits struct {
+	chatModelLimits
+	managedNPU, managedOllama bool
+}
+
+func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *compatibleChatLimits {
+	model := client.Model()
+	npu := localManagedChat && managedNPUModelID.MatchString(model)
+	counting := "estimated"
+	if npu {
+		counting = "exact"
+	}
+	return &compatibleChatLimits{
+		chatModelLimits: newChatModelLimits(model, counting, "compatible\n"+client.Identity()),
+		managedNPU:      npu, managedOllama: localManagedChat && strings.HasPrefix(model, "ollama."),
+	}
+}
+
+func chatBudgetUnsupported(err error) bool {
+	var status oaicompat.HTTPStatusError
+	return errors.As(err, &status) && (status == http.StatusNotFound ||
+		status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented)
+}
+
+func chatBudgetTooLarge(err error) bool {
+	var status oaicompat.HTTPStatusError
+	return errors.Is(err, errChatPromptLimit) || errors.As(err, &status) && status == http.StatusRequestEntityTooLarge
+}
+
+func (l *compatibleChatLimits) complete(ctx context.Context, client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) (string, error) {
+	body := compatibleChatBody(client, messages, name, schema)
+	limits, err := l.read(ctx)
+	if err != nil {
+		return "", err
+	}
+	if limits != (chatlimit.Limits{}) {
+		if err := l.prepare(ctx, client, &body, limits, false); err != nil {
+			return "", err
+		}
+	}
+	return completeCompatibleChat(ctx, client, body)
+}
+
+func (l *compatibleChatLimits) prepare(ctx context.Context, client *oaicompat.Client, body *compatibleChatRequest, limits chatlimit.Limits, requireProviderBudget bool) error {
+	defaultResponse := body.MaxCompletionTokens
+	response := capTokens(defaultResponse, limits.ResponseTokens)
+	if l.managedNPU || l.managedOllama {
+		// The existing manager API rejects any cap above its protocol limit.
+		const managerMaxResponseTokens = 16384
+		response = min(response, managerMaxResponseTokens)
+	}
+	prompt := limits.PromptTokens
+	if l.managedOllama {
+		// The manager's Ollama adapter treats max_completion_tokens as an
+		// override. Read its profile without it before choosing the lower limit.
+		profileRequest := *body
+		profileRequest.MaxCompletionTokens = 0
+		budget, err := readCompatibleChatBudget(ctx, client, profileRequest)
+		switch {
+		case err == nil:
+			response = capTokens(budget.MaxCompletionTokens, response)
+			if defaultResponse != 0 || limits.ResponseTokens != 0 {
+				body.MaxCompletionTokens = response
+			}
+			if budget.InputTokens-budget.MaxInputTokens > budget.MaxCompletionTokens-response ||
+				(prompt > 0 && budget.InputTokens > prompt) {
+				return errChatPromptLimit
+			}
+			return nil
+		case chatBudgetTooLarge(err):
+			return errChatPromptLimit
+		case !chatBudgetUnsupported(err):
+			return err
+		case requireProviderBudget:
+			return errChatBudgetUnavailable
+		case defaultResponse == 0 && limits.ResponseTokens > 0:
+			// A guessed override could raise an assessment profile's existing cap.
+			return errChatBudgetUnavailable
+		}
+	}
+	body.MaxCompletionTokens = response
+	if !l.managedNPU {
+		return checkEstimatedPrompt(body.Messages, body.ResponseFormat.JSONSchema.Schema, prompt)
+	}
+	budget, err := readCompatibleChatBudget(ctx, client, *body)
+	if chatBudgetTooLarge(err) {
+		return errChatPromptLimit
+	}
+	if err != nil {
+		return err
+	}
+	if !*budget.Exact {
+		return errChatBudgetUnavailable
+	}
+	if budget.InputTokens > capTokens(budget.MaxInputTokens, prompt) {
+		return errChatPromptLimit
+	}
+	return nil
+}

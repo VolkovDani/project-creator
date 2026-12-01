@@ -96,7 +96,7 @@ func main() {
 	}
 	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
 		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
-		SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
+		InstallationOwnerWorkspace: "default", SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
 	})
 	if err != nil {
 		log.Fatal(err)

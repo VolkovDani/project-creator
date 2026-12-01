@@ -1,0 +1,211 @@
+'use client';
+import { type FormEvent, useCallback, useId, useState } from 'react';
+import constraints from '../../../../../contracts/chat-model-limits.json';
+import { query } from '../../../../lib/client';
+import {
+  type ChatModelLimitFieldsFragment,
+  type ChatModelLimitInput,
+  ChatModelLimitsDocument,
+  SetChatModelLimitDocument,
+  type SetChatModelLimitMutation,
+} from '../../../../lib/generated';
+import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
+import { useResource } from '../../../../lib/useResource';
+import ResourceState from '../../../components/ResourceState';
+import styles from './ChatModelLimits.module.css';
+
+const limitsTag = 'chat-model-limits';
+const fields = ['promptTokens', 'responseTokens'] as const;
+const roles = new Set(['analysis', 'summaries']);
+type Field = (typeof fields)[number];
+type FieldError = SetChatModelLimitMutation['setChatModelLimit']['fieldErrors'][number];
+
+export function ChatModelLimits({ projectId, locale }: { projectId: string; locale: Locale }) {
+  const projectTag = `project:${projectId}`;
+  const load = useCallback(
+    () => query(ChatModelLimitsDocument, { projectId }, { tags: [limitsTag, projectTag] }),
+    [projectId, projectTag],
+  );
+  const { data, loading, error, reload } = useResource(load, [limitsTag, projectTag]);
+  const limits = error ? undefined : data?.chatModelLimits;
+  return (
+    <section className={styles.limits} aria-labelledby="chat-model-limits-heading">
+      <h3 id="chat-model-limits-heading">{t(locale, 'chatLimits.title')}</h3>
+      <ResourceState
+        locale={locale}
+        loading={loading}
+        error={error}
+        hasData={limits !== undefined}
+        retry={() => void reload()}
+      />
+      {limits &&
+        (limits.canEdit ? (
+          limits.models.length > 0 ? (
+            <>
+              <p>{t(locale, 'chatLimits.help')}</p>
+              <div className={styles.models}>
+                {limits.models.map((model) => (
+                  <ModelForm
+                    key={model.id}
+                    locale={locale}
+                    model={model}
+                    projectId={projectId}
+                    reload={reload}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <p>{t(locale, 'chatLimits.empty')}</p>
+          )
+        ) : (
+          <p>{t(locale, 'chatLimits.ownerOnly')}</p>
+        ))}
+    </section>
+  );
+}
+
+function ModelForm({
+  locale,
+  model,
+  projectId,
+  reload,
+}: {
+  locale: Locale;
+  model: ChatModelLimitFieldsFragment;
+  projectId: string;
+  reload: () => Promise<void>;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
+  const [errors, setErrors] = useState<FieldError[]>([]);
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const counting = model.counting === 'exact' ? 'exact' : 'estimated';
+  const modelRoles = model.roles.filter((role) => roles.has(role));
+  const savedValue = (field: Field) => String(model[field] ?? '');
+  const value = (field: Field) => draft[field] ?? savedValue(field);
+  const changed = fields.some((field) => value(field) !== savedValue(field));
+
+  async function save(input: ChatModelLimitInput) {
+    setStatus('saving');
+    setErrors([]);
+    try {
+      const { setChatModelLimit: result } = await query(
+        SetChatModelLimitDocument,
+        { projectId, modelId: model.id, input },
+        { tags: [limitsTag], notify: false },
+      );
+      if (result.fieldErrors.length > 0) {
+        setErrors(result.fieldErrors);
+        setStatus('idle');
+      } else if (result.model) {
+        await reload();
+        setDraft({});
+        setStatus('saved');
+      } else {
+        setStatus('failed');
+      }
+    } catch {
+      setStatus('failed');
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const input: ChatModelLimitInput = {};
+    const invalid: FieldError[] = [];
+    for (const field of fields) {
+      const control = event.currentTarget.elements.namedItem(field);
+      if (!(control instanceof HTMLInputElement)) return;
+      if (!control.validity.valid) {
+        invalid.push({
+          path: ['input', field],
+          code: 'INVALID_RANGE',
+          messageKey: 'chatLimits.invalidTokens',
+          params: [
+            { key: 'min', value: constraints.minTokens },
+            { key: 'max', value: constraints.maxTokens },
+          ],
+        });
+      } else {
+        input[field] = control.value === '' ? null : control.valueAsNumber;
+      }
+    }
+    if (invalid.length) {
+      setErrors(invalid);
+    } else {
+      void save(input);
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={submit}>
+      <fieldset className={styles.model} disabled={status === 'saving'}>
+        <legend>{model.name}</legend>
+        <p className="muted">
+          {modelRoles.length > 0 && (
+            <>
+              {modelRoles.map((role) => t(locale, `chatLimits.role.${role}`)).join(' · ')}
+              {' · '}
+            </>
+          )}
+          {t(locale, `chatLimits.counting.${counting}`)}
+        </p>
+        <div className={styles.fields}>
+          {fields.map((field) => {
+            const fieldErrors = errors.filter((error) => error.path.at(-1) === field);
+            const errorId = `${id}-${field}-error`;
+            return (
+              <div key={field}>
+                <label>
+                  {t(locale, `chatLimits.${field}`)}
+                  <input
+                    name={field}
+                    type="number"
+                    min={constraints.minTokens}
+                    max={constraints.maxTokens}
+                    step={1}
+                    placeholder={t(locale, 'chatLimits.default')}
+                    value={value(field)}
+                    aria-invalid={fieldErrors.length > 0 || undefined}
+                    aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
+                    onChange={(event) => {
+                      setDraft({ ...draft, [field]: event.currentTarget.value });
+                      setErrors(errors.filter((error) => error.path.at(-1) !== field));
+                      setStatus('idle');
+                    }}
+                  />
+                </label>
+                {fieldErrors.length > 0 && (
+                  <p id={errorId} className="error" role="alert">
+                    {fieldErrors.map((error) => fieldErrorMessage(locale, error)).join(' ')}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className={styles.actions}>
+          <button type="submit" disabled={!changed}>
+            {t(locale, 'requirements.save')}
+          </button>
+          <button
+            type="button"
+            disabled={fields.every((field) => value(field) === '' && model[field] == null)}
+            onClick={() => void save({ promptTokens: null, responseTokens: null })}
+          >
+            {t(locale, 'chatLimits.restore')}
+          </button>
+        </div>
+        {status === 'saving' && <p role="status">{t(locale, 'app.loading')}</p>}
+        {status === 'saved' && <p role="status">{t(locale, 'chatLimits.saved')}</p>}
+        {(status === 'failed' ||
+          errors.some((error) => !fields.some((field) => error.path.at(-1) === field))) && (
+          <p className="error" role="alert">
+            {t(locale, 'chatLimits.saveError')}
+          </p>
+        )}
+      </fieldset>
+    </form>
+  );
+}

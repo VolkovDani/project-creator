@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/VolkovDani/project-creator/internal/analysis"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
 	"github.com/VolkovDani/project-creator/internal/glossary"
@@ -40,6 +41,7 @@ func WithWorkspace(ctx context.Context, workspace string) context.Context {
 func workspace(ctx context.Context) string { v, _ := ctx.Value(workspaceKey{}).(string); return v }
 
 type Resolver struct {
+	ChatLimits       *chatlimit.Store
 	BackgroundGraphs *processgraph.BackgroundRuns
 	ProcessGraphRuns *processgraph.RunStore
 	ProcessGraphs    processgraph.Generator

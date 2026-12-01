@@ -331,6 +331,18 @@ class RuntimeLifecycleTests(unittest.TestCase):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_request_caps_preserve_profile_ceilings_and_reject_before_generation(self):
+        requests = [dict(request(), max_prompt_tokens=9),
+                    dict(request(), max_prompt_tokens=10, max_new_tokens=50),
+                    dict(request(), max_prompt_tokens=9999, max_new_tokens=9999)]
+        connection, pipeline, tokenizer, _, _ = self.run_worker('stop', requests=requests)
+        self.assertEqual(connection.sent[1], {'error': 'INPUT_TOKEN_LIMIT'})
+        self.assertEqual(connection.sent[2]['finding'], finding())
+        self.assertEqual(connection.sent[3]['finding'], finding())
+        self.assertEqual(tokenizer.encode.call_count, 3)
+        self.assertEqual([call.kwargs['max_new_tokens'] for call in pipeline.generate.call_args_list],
+                         [50, 512])
+
     def run_worker(self, finish, *, schema_error=None, generation_error=None, text=None,
                    requests=None, output=None, stderr=None):
         encoded = SimpleNamespace(input_ids=SimpleNamespace(shape=(1, 10)))

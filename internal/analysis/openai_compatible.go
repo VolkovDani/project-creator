@@ -10,11 +10,11 @@ import (
 	"regexp"
 
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
-	"github.com/VolkovDani/project-creator/internal/processgraph"
 )
 
 // OpenAICompatible compares requirements using the configured Chat Completions endpoint.
 type OpenAICompatible struct {
+	*compatibleChatLimits
 	client              *oaicompat.Client
 	schema              map[string]any
 	profile, provenance string
@@ -55,6 +55,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 		return nil, err
 	}
 	localManagedChat := localModelManagerURL(baseURL) && managedChatModelID.MatchString(model)
+	limits := newCompatibleChatLimits(client, localManagedChat)
 	if managedNPUModelID.MatchString(model) {
 		client = client.WithErrorCodes(func(status int, code string) error {
 			if npuFailureStatus(code) == status {
@@ -66,7 +67,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 		spec.Parameters["userMessageEncoding"] = "python-json-ensure-ascii-false-v1"
 		provenance, profile := npuPairProvenance(spec)
 		return &OpenAICompatible{
-			client: client, profile: profile, provenance: provenance,
+			compatibleChatLimits: limits, client: client, profile: profile, provenance: provenance,
 			managedNPU: true, localManagedChat: localManagedChat,
 		}, nil
 	}
@@ -74,7 +75,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	spec.ResponseSchema = compatibleSchema(findingSchema())
 	spec.SystemPrompt = systemPrompt
 	provenance, profile := encodePairProvenance(spec, alphabetRetryInstruction)
-	return &OpenAICompatible{client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance, localManagedChat: localManagedChat}, nil
+	return &OpenAICompatible{compatibleChatLimits: limits, client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance, localManagedChat: localManagedChat}, nil
 }
 
 func localModelManagerURL(base string) bool {
@@ -116,16 +117,21 @@ func (g *OpenAICompatible) generateNPUFinding(ctx context.Context, aliases Pair,
 
 func (g *OpenAICompatible) generateFinding(ctx context.Context, pair Pair, prompt, user string, schema map[string]any) (Finding, error) {
 	messages := []map[string]string{{"role": "system", "content": prompt}, {"role": "user", "content": user}}
-	content, err := compatibleChat(ctx, g.client, messages, "requirement_finding", schema)
+	content, err := g.chat(ctx, messages, "requirement_finding", schema)
 	if err != nil {
 		return Finding{}, err
 	}
 	return decodeFinding(content, pair)
 }
 
+func (g *OpenAICompatible) chat(ctx context.Context, messages []map[string]string, name string, schema map[string]any) (string, error) {
+	return g.compatibleChatLimits.complete(ctx, g.client, messages, name, schema)
+}
+
 // SummaryOpenAICompatible generates scoped previews using Chat Completions.
 type SummaryOpenAICompatible struct {
 	*chatSummary
+	*compatibleChatLimits
 	budget *oaicompat.Client
 }
 
@@ -136,11 +142,13 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 	}
 	spec := compatibleProvenance(client, "openai-compatible-summary-v1")
 	managedNPU := managedNPUModelID.MatchString(model)
+	localManagedChat := localModelManagerURL(baseURL) && managedChatModelID.MatchString(model)
+	limits := newCompatibleChatLimits(client, localManagedChat)
 	var budgetClient *oaicompat.Client
-	if localModelManagerURL(baseURL) && managedChatModelID.MatchString(model) {
+	if localManagedChat {
 		budgetClient = client.WithErrorCodes(func(status int, code string) error {
 			if status == 413 && code == "TOKEN_COUNT_REQUEST_TOO_LARGE" {
-				return processgraph.ErrBatchTooLarge
+				return errChatPromptLimit
 			}
 			return nil
 		})
@@ -168,7 +176,7 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 		return schema
 	}
 	summary, err := newChatSummary(allowedLanguages, spec, schemaFor, context.Context.Err, func(ctx context.Context, messages []map[string]string, schema map[string]any) (string, error) {
-		return compatibleChat(ctx, client, messages, summaryChatSchemaName, schema)
+		return limits.complete(ctx, client, messages, summaryChatSchemaName, schema)
 	})
 	if err != nil {
 		return nil, err
@@ -177,15 +185,36 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 		summary.managedNPU = true
 		summary.outputValidation += "+managed-npu-language-repair-exactly-one-property+ordered-source-number-retry-v1"
 	}
-	return &SummaryOpenAICompatible{chatSummary: summary, budget: budgetClient}, nil
+	return &SummaryOpenAICompatible{chatSummary: summary, compatibleChatLimits: limits, budget: budgetClient}, nil
 }
 
 const summaryChatSchemaName = "requirement_summary"
 
-func compatibleChatBody(client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) map[string]any {
-	return map[string]any{
-		"model": client.Model(), "messages": messages, "stream": false, "max_completion_tokens": chatCompletionTokens,
-		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": name, "strict": true, "schema": schema}},
+type compatibleChatRequest struct {
+	Model               string              `json:"model"`
+	Messages            []map[string]string `json:"messages"`
+	Stream              bool                `json:"stream"`
+	MaxCompletionTokens int                 `json:"max_completion_tokens,omitempty"`
+	ResponseFormat      compatibleFormat    `json:"response_format"`
+}
+
+type compatibleFormat struct {
+	Type       string               `json:"type"`
+	JSONSchema compatibleJSONSchema `json:"json_schema"`
+}
+
+type compatibleJSONSchema struct {
+	Name   string         `json:"name"`
+	Strict bool           `json:"strict"`
+	Schema map[string]any `json:"schema"`
+}
+
+func compatibleChatBody(client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) compatibleChatRequest {
+	return compatibleChatRequest{
+		Model: client.Model(), Messages: messages, MaxCompletionTokens: chatCompletionTokens,
+		ResponseFormat: compatibleFormat{
+			Type: "json_schema", JSONSchema: compatibleJSONSchema{Name: name, Strict: true, Schema: schema},
+		},
 	}
 }
 
@@ -197,7 +226,7 @@ type compatibleChatBudget struct {
 	Exact               *bool  `json:"exact"`
 }
 
-func readCompatibleChatBudget(ctx context.Context, client *oaicompat.Client, body map[string]any) (compatibleChatBudget, error) {
+func readCompatibleChatBudget(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest) (compatibleChatBudget, error) {
 	var budget compatibleChatBudget
 	if err := client.Post(ctx, "/chat/token-count", body, &budget); err != nil {
 		return compatibleChatBudget{}, err
@@ -206,17 +235,13 @@ func readCompatibleChatBudget(ctx context.Context, client *oaicompat.Client, bod
 		budget.MaxCompletionTokens < 1 || budget.Exact == nil {
 		return compatibleChatBudget{}, errors.New("invalid chat token budget")
 	}
-	if cap, ok := body["max_completion_tokens"].(int); ok && budget.MaxCompletionTokens > cap {
+	if body.MaxCompletionTokens > 0 && budget.MaxCompletionTokens > body.MaxCompletionTokens {
 		return compatibleChatBudget{}, errors.New("invalid chat completion budget")
 	}
 	return budget, nil
 }
 
-func compatibleChat(ctx context.Context, client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) (string, error) {
-	return completeCompatibleChat(ctx, client, compatibleChatBody(client, messages, name, schema))
-}
-
-func completeCompatibleChat(ctx context.Context, client *oaicompat.Client, body map[string]any) (string, error) {
+func completeCompatibleChat(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest) (string, error) {
 	var response struct {
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`

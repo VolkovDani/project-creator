@@ -16,6 +16,7 @@ import (
 // OpenVINO talks only to an explicitly selected local Unix socket. The runtime
 // independently pins model artifacts and refuses unavailable NPU execution.
 type OpenVINO struct {
+	chatModelLimits
 	pinnedProfile, profile, provenance string
 	client                             *http.Client
 }
@@ -28,7 +29,8 @@ func NewOpenVINO(socket, profile string) (*OpenVINO, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
 	provenance, key := npuPairProvenance(generationProvenance{Adapter: "openvino-npu-unix-v1", RuntimeProfile: profile})
-	return &OpenVINO{pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
+	limits := newChatModelLimits("OpenVINO NPU", "exact", "legacy-npu\n"+socket+"\n"+profile)
+	return &OpenVINO{chatModelLimits: limits, pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
 }
 
 func (o *OpenVINO) Profile() string    { return o.profile }
@@ -53,8 +55,13 @@ func (o *OpenVINO) request(ctx context.Context, method, path string, body []byte
 			Code string `json:"code"`
 		}
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
-		if readErr == nil && len(data) <= 4096 && json.Unmarshal(data, &failure) == nil && knownNPUFailure(failure.Code) {
-			return npuFailure(failure.Code)
+		if readErr == nil && len(data) <= 4096 && json.Unmarshal(data, &failure) == nil {
+			if response.StatusCode == http.StatusRequestEntityTooLarge && failure.Code == "INPUT_TOKEN_LIMIT" {
+				return errChatPromptLimit
+			}
+			if knownNPUFailure(failure.Code) {
+				return npuFailure(failure.Code)
+			}
 		}
 		return errors.New("local NPU runtime rejected request; inspect runtime diagnostics")
 	}
@@ -125,7 +132,18 @@ func (o *OpenVINO) Compare(ctx context.Context, pair Pair) (Finding, error) {
 }
 
 func (o *OpenVINO) generateFinding(ctx context.Context, aliases Pair, prompt string, schema map[string]any) (Finding, error) {
-	body, err := json.Marshal(map[string]any{"profile": o.pinnedProfile, "system": prompt, "pair": aliases, "schema": schema})
+	limits, err := o.read(ctx)
+	if err != nil {
+		return Finding{}, err
+	}
+	request := map[string]any{"profile": o.pinnedProfile, "system": prompt, "pair": aliases, "schema": schema}
+	if limits.PromptTokens > 0 {
+		request["max_prompt_tokens"] = limits.PromptTokens
+	}
+	if limits.ResponseTokens > 0 {
+		request["max_new_tokens"] = limits.ResponseTokens
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return Finding{}, errors.New("invalid NPU comparison request")
 	}

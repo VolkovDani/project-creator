@@ -76,6 +76,14 @@ def finding(**overrides):
 
 
 class ContractTests(unittest.TestCase):
+    def test_compare_accepts_only_positive_integer_request_caps(self):
+        profile = 'a'*64
+        npu.validate_request(dict(request(), max_prompt_tokens=1, max_new_tokens=4000), profile)
+        for field in ('max_prompt_tokens', 'max_new_tokens'):
+            for value in (0, -1, True, 1.5, None):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    npu.validate_request(dict(request(), **{field: value}), profile)
+
     def test_source_limit_is_independent_of_revision_reason_limit(self):
         path = Path(npu.__file__).resolve().parents[2] / 'contracts' / 'requirement.json'
         contract = json.loads(path.read_text(encoding='utf-8'))

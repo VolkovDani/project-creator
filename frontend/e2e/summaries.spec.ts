@@ -18,6 +18,7 @@ async function fixture(
   page: Page,
   options?: {
     usesOriginal?: boolean;
+    hideSummary?: boolean;
     markdown?: string;
     formattedSummary?: string;
     matchedSpelling?: string;
@@ -182,6 +183,9 @@ async function fixture(
                 id: 'req-1',
                 projectId: project.id,
                 text: sourceText,
+                ...(query.includes('hideSummary') && {
+                  hideSummary: options?.hideSummary ?? false,
+                }),
                 version: sourceVersion,
                 createdAt: 'now',
                 updatedAt: 'now',
@@ -250,6 +254,22 @@ test('requirement details show the original and load provenance only on disclosu
   await expect(card.getByText(provenance, { exact: true })).toBeVisible();
   await expect(card.getByText('2026-11-06T12:00:00Z')).toBeVisible();
   expect(api.provenanceReads).toEqual([{ projectId: project.id, requirementIds: ['req-1'] }]);
+});
+
+test('short requirement details omit the summary and its provenance', async ({ page }) => {
+  const api = await fixture(page, {
+    hideSummary: true,
+    usesOriginal: true,
+    formattedSummary: original,
+  });
+  await page.goto('/projects/summary-project/requirements');
+  const card = page.locator('#requirement-req-1');
+  const source = card.getByRole('region', { name: 'Полный исходный текст требования' });
+  await expect(source.getByText(original, { exact: true })).toBeVisible();
+  await expect(card.getByText(summaryTitle, { exact: true })).toHaveCount(0);
+  await expect(card.getByText(provenanceTitle, { exact: true })).toHaveCount(0);
+  expect(api.summaryReads()).toBe(0);
+  expect(api.provenanceReads).toHaveLength(0);
 });
 
 test('reused requirement preview identifies its original source', async ({ page }) => {

@@ -147,13 +147,14 @@ type CreateProjectPayload struct {
 	FieldErrors []*FieldError
 }
 type Requirement struct {
-	ArchivedAt *string
-	ID         graphql.ID
-	ProjectId  graphql.ID
-	Text       string
-	Version    int32
-	CreatedAt  string
-	UpdatedAt  string
+	HideSummary bool
+	ArchivedAt  *string
+	ID          graphql.ID
+	ProjectId   graphql.ID
+	Text        string
+	Version     int32
+	CreatedAt   string
+	UpdatedAt   string
 }
 type CreateRequirementInput struct {
 	ProjectId graphql.ID

@@ -24,7 +24,7 @@ input ProjectInput { name: String! goal: String! description: String! }
 type FieldError { path: [String!]! code: String! messageKey: String! params: [ErrorParam!]! }
 type ErrorParam { key: String! value: Int! }
 type CreateProjectPayload { project: Project fieldErrors: [FieldError!]! }
-type Requirement { archivedAt: String id: ID! projectId: ID! text: String! version: Int! createdAt: String! updatedAt: String! }
+type Requirement { hideSummary: Boolean! archivedAt: String id: ID! projectId: ID! text: String! version: Int! createdAt: String! updatedAt: String! }
 input CreateRequirementInput { projectId: ID! text: String! }
 input UpdateRequirementInput { id: ID! projectId: ID! version: Int! text: String! changeReason: String }
 type RequirementTextRevision { version: Int! text: String! previousText: String changeReason: String author: String createdAt: String! }

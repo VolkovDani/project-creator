@@ -326,6 +326,11 @@ func (s *Service) canReuseSource(src analysis.Source) bool {
 	return ok && contracts.ValidSummary(src.Text) && validator.ValidateSummaryForSource(src, src.Text) == nil
 }
 
+// UsesShortSource reports whether the active preview policy reuses the source below the cutoff.
+func (s *Service) UsesShortSource(src analysis.Source) bool {
+	return s.threshold > 0 && utf8.RuneCountInString(src.Text) < s.threshold && s.canReuseSource(src)
+}
+
 func (s *Service) sourceProvenance(reason string) string {
 	data, _ := json.Marshal(struct {
 		Kind      string `json:"kind"`
@@ -361,7 +366,7 @@ func (s *Service) process(j *job) {
 	if g, ok := s.generator.(interface{ ResultProvenance() string }); ok {
 		provenance = g.ResultProvenance()
 	}
-	if utf8.RuneCountInString(j.source.Text) < s.threshold && s.canReuseSource(j.source) {
+	if s.UsesShortSource(j.source) {
 		text = j.source.Text
 		provenance = s.sourceProvenance("below_threshold")
 	} else if len(j.hints) == 0 {

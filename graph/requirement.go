@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/project"
 	"github.com/VolkovDani/project-creator/internal/requirement"
 	graphql "github.com/graph-gophers/graphql-go"
@@ -24,6 +25,12 @@ func fieldErrors(in []project.FieldError) []*FieldError {
 	}
 	return out
 }
+func (r *Resolver) setSummaryVisibility(p *Requirement) {
+	if r.Summaries != nil {
+		p.HideSummary = r.Summaries.UsesShortSource(analysis.Source{ID: string(p.ID), Version: int(p.Version), Text: p.Text})
+	}
+}
+
 func (r *Resolver) Requirements(ctx context.Context, args RequirementsArgs) ([]*Requirement, error) {
 	if err := consume(ctx); err != nil {
 		return nil, err
@@ -42,6 +49,7 @@ func (r *Resolver) Requirements(ctx context.Context, args RequirementsArgs) ([]*
 		if err := rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, errors.New("storage failure")
 		}
+		r.setSummaryVisibility(p)
 		out = append(out, p)
 	}
 	if rows.Err() != nil {
@@ -74,6 +82,7 @@ func (r *Resolver) CreateRequirement(ctx context.Context, args CreateRequirement
 	if _, err := r.DB.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now); err != nil {
 		return nil, errors.New("storage failure")
 	}
+	r.setSummaryVisibility(p)
 	payload.Requirement = p
 	return payload, nil
 }
@@ -108,6 +117,7 @@ func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirement
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}
+	r.setSummaryVisibility(p)
 	payload.Requirement = p
 	return payload, nil
 }

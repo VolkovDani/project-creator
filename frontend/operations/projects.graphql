@@ -7,7 +7,7 @@ mutation EditRequirement($input: UpdateRequirementInput!) { updateRequirement(in
 mutation RemoveRequirement($id: ID!, $projectId: ID!, $version: Int!, $archivedAt: String!) { deleteRequirement(id:$id, projectId:$projectId, version:$version, archivedAt:$archivedAt, confirmed:true) { deleted } }
 
 query ProjectConnection($first: Int!, $after: String) { projectsConnection(first: $first, after: $after) { edges { cursor node { id name goal description createdAt updatedAt } } pageInfo { endCursor hasNextPage } totalCount } }
-query RequirementConnection($projectId: ID!, $first: Int!, $after: String) { requirementsConnection(projectId: $projectId, first: $first, after: $after) { edges { cursor node { id projectId text version createdAt updatedAt } } pageInfo { endCursor hasNextPage } totalCount } }
+query RequirementConnection($projectId: ID!, $first: Int!, $after: String) { requirementsConnection(projectId: $projectId, first: $first, after: $after) { edges { cursor node { id projectId text hideSummary version createdAt updatedAt } } pageInfo { endCursor hasNextPage } totalCount } }
 
 query RequirementRevisionHistory($projectId: ID!, $requirementId: ID!, $first: Int!, $beforeVersion: Int) {
   requirementRevisionHistory(projectId: $projectId, requirementId: $requirementId, first: $first, beforeVersion: $beforeVersion) {

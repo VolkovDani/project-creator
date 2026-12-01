@@ -189,6 +189,7 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	}
 	conn := &RequirementConnection{Edges: []*RequirementEdge{}, PageInfo: &PageInfo{HasNextPage: hasNext}, TotalCount: total}
 	for _, p := range items {
+		r.setSummaryVisibility(p)
 		c := encodeConnectionCursor(kind, scope, p.CreatedAt, string(p.ID))
 		conn.Edges = append(conn.Edges, &RequirementEdge{Cursor: c, Node: p})
 		conn.PageInfo.EndCursor = &c

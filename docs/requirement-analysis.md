@@ -543,7 +543,7 @@ A failed preview shows the reason in the interface. `INVALID_FORMAT` identifies 
 
 If any summaries failed, the Requirements page shows **Retry all failed summaries** with a count for the whole project, including interrupted generations (`INTERRUPTED`). Click it to queue those summaries again for the current requirement versions and active profile. To retry just one summary, use the action on its requirement card.
 
-The details of the selected requirement always show its full original text. Open **Short summary** below the original to see the preview.
+The details of the selected requirement always show its full original text. When the current source falls below the configured cutoff and qualifies for reuse, the card hides **Short summary** and its provenance, even if a generated preview was saved earlier. The saved preview stays in storage. At or above the cutoff, when translation is required, or when the cutoff is zero, the summary section remains available.
 
 With `PROJECT_CREATOR_SUMMARY_MODEL` and a full `PROJECT_CREATOR_SUMMARY_DIGEST`
 explicitly set, requirements automatically enter a local background queue after

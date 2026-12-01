@@ -572,6 +572,14 @@ Run `./project-creator clear-process-graph-cache` to preview how many cached dra
 - Use native `details` and `summary` for expandable sections. The shared stylesheet supplies their frame, spacing and summary styling. Keep the native disclosure marker and keyboard interaction.
 - Give keyboard focus a visible outline in both themes. A focused navigation link must remain distinguishable from the current page.
 
+## Test cases
+
+Open **Test cases** from the project menu to create or edit a case manually. Enter the product role, initial state and preconditions. For each action, state the expected outcome. Record separate pass criteria. Editing uses the saved case revision to detect concurrent updates.
+
+From a confirmed business requirement, create a case or attach a saved case. You can link the whole requirement or a selected passage. The case and the requirement both show the coverage link. For each expected outcome, attach evidence separately by selecting a passage in a saved original.
+
+Use the source reader to designate a confirmed, eligible revision as effective. A new draft leaves the existing effective revision in place. If no revision has been designated, the reader shows its status as unknown. Each citation opens the exact saved revision and highlights its Unicode character range. The reader also provides a link to the current effective revision. Archiving preserves the saved source. Permanent deletion makes the source unavailable to existing links.
+
 ## Requirements
 
 Use **Add requirement** to open the create dialog. In **Search requirements**, submit an ID or text with Enter or **Search**. One submission shows case-insensitive ID and text matches from active and archived requirements, plus separate semantic results from the project's index. ID and text matches are available independently of the embedding provider. Text results mark the matching passage in its original casing and show the surrounding context. A matching ID is highlighted beside the requirement text. Open a result to see its details. The previous search URL redirects to this form.

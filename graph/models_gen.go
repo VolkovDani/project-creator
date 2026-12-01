@@ -364,8 +364,151 @@ type SimilarRequirementPairPage struct {
 	EmbeddingProfile    string
 	MissingRequirements int32
 }
+type TestCaseEvidence struct {
+	RequirementId graphql.ID
+	Version       int32
+	Start         int32
+	End           int32
+}
+type TestCaseEvidenceInput struct {
+	RequirementId graphql.ID
+	Version       int32
+	Start         int32
+	End           int32
+}
+type TestCaseCoverage struct {
+	RequirementId graphql.ID
+	Version       *int32
+	Start         *int32
+	End           *int32
+}
+type TestCaseCoverageInput struct {
+	RequirementId graphql.ID
+	Version       *int32
+	Start         *int32
+	End           *int32
+}
+type TestCaseStep struct {
+	ID              graphql.ID
+	Action          string
+	ExpectedOutcome string
+	Evidence        []*TestCaseEvidence
+}
+type TestCaseStepInput struct {
+	ID              graphql.ID
+	Action          string
+	ExpectedOutcome string
+	Evidence        []TestCaseEvidenceInput
+}
+type TestCaseCriterion struct {
+	ID   graphql.ID
+	Text string
+}
+type TestCaseCriterionInput struct {
+	ID   graphql.ID
+	Text string
+}
+type TestCase struct {
+	ID            graphql.ID
+	ProjectId     graphql.ID
+	Revision      int32
+	Title         string
+	ProductRole   string
+	InitialState  string
+	Preconditions string
+	Steps         []*TestCaseStep
+	PassCriteria  []*TestCaseCriterion
+	Coverage      []*TestCaseCoverage
+}
+type TestCaseItem struct {
+	ID       graphql.ID
+	Title    string
+	Revision int32
+}
+type TestCasePage struct {
+	Items    []*TestCaseItem
+	PageInfo *PageInfo
+}
+type TestCasePayload struct {
+	TestCase    *TestCase
+	FieldErrors []*FieldError
+}
+type SaveTestCaseInput struct {
+	ProjectId     graphql.ID
+	ID            *graphql.ID
+	Revision      *int32
+	Title         string
+	ProductRole   string
+	InitialState  string
+	Preconditions string
+	Steps         []TestCaseStepInput
+	PassCriteria  []TestCaseCriterionInput
+	Coverage      []TestCaseCoverageInput
+}
+type AttachTestCaseInput struct {
+	ProjectId graphql.ID
+	ID        graphql.ID
+	Revision  int32
+	Coverage  TestCaseCoverageInput
+}
+type TestCaseSourceRevision struct {
+	Version                int32
+	Text                   string
+	ClassificationRevision *int32
+	SemanticType           *string
+	RepresentationType     *string
+}
+type TestCaseSource struct {
+	RequirementId      graphql.ID
+	CurrentVersion     int32
+	Archived           bool
+	ActivationRevision int32
+	Effective          *TestCaseSourceRevision
+	Revision           *TestCaseSourceRevision
+}
+type TestCaseSourceItem struct {
+	RequirementId graphql.ID
+	Revision      *TestCaseSourceRevision
+}
+type TestCaseSourcePage struct {
+	Items    []*TestCaseSourceItem
+	PageInfo *PageInfo
+}
+type SetEffectiveRequirementRevisionInput struct {
+	ProjectId                      graphql.ID
+	RequirementId                  graphql.ID
+	Version                        int32
+	ClassificationRevision         int32
+	ExpectedClassificationRevision int32
+	ExpectedActivationRevision     int32
+}
+type EffectiveRequirementRevisionPayload struct {
+	Source      *TestCaseSource
+	FieldErrors []*FieldError
+}
 type ChatModelLimitsArgs struct {
 	ProjectId graphql.ID
+}
+type TestCasesArgs struct {
+	ProjectId     graphql.ID
+	RequirementId *graphql.ID
+	First         *int32
+	After         *string
+}
+type TestCaseArgs struct {
+	ProjectId graphql.ID
+	ID        graphql.ID
+}
+type TestCaseSourceArgs struct {
+	ProjectId     graphql.ID
+	RequirementId graphql.ID
+	Version       *int32
+}
+type TestCaseSourcesArgs struct {
+	ProjectId graphql.ID
+	Purpose   TestCaseSourcePurpose
+	First     *int32
+	After     *string
 }
 type LatestProcessGraphRunArgs struct {
 	ProjectId graphql.ID
@@ -553,6 +696,15 @@ type SetChatModelLimitArgs struct {
 	ProjectId graphql.ID
 	ModelId   graphql.ID
 	Input     ChatModelLimitInput
+}
+type SaveTestCaseArgs struct {
+	Input SaveTestCaseInput
+}
+type AttachTestCaseArgs struct {
+	Input AttachTestCaseInput
+}
+type SetEffectiveRequirementRevisionArgs struct {
+	Input SetEffectiveRequirementRevisionInput
 }
 type BuildProcessGraphArgs struct {
 	Input BuildProcessGraphInput

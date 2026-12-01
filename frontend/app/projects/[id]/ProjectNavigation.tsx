@@ -20,6 +20,7 @@ export const sections = [
   'overview',
   'requirements',
   'classification',
+  'test-cases',
   'glossary',
   'process-graphs',
   'analysis',
@@ -218,7 +219,8 @@ export function ProjectNavigation({
                       section,
                       pathname === href
                         ? 'page'
-                        : section === 'analysis' && externalProposals
+                        : (section === 'analysis' && externalProposals) ||
+                            (section === 'test-cases' && pathname.startsWith(`${href}/`))
                           ? 'location'
                           : undefined,
                     )}

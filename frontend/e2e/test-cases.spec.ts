@@ -1,0 +1,304 @@
+import { expect, type Page, test } from '@playwright/test';
+import { openProjectMenu } from './layout-assertions';
+
+const base = '/projects/demo';
+const requirementId = 'requirement-1';
+const caseId = 'case-1';
+const historicalText = '😀 A confirmed login rule.';
+const effectiveText = 'The current confirmed login rule.';
+const revision = (version: number, text: string) => ({
+  version,
+  text,
+  classificationRevision: version,
+  semanticType: 'business_requirement',
+  representationType: 'acceptance_criterion',
+});
+
+async function fixture(page: Page, initialCase: Record<string, unknown> | null = null) {
+  const writes: unknown[] = [];
+  let stored = initialCase;
+  let effective = revision(2, effectiveText);
+  let failNext = false;
+  await page.route('**/api/events', (route) =>
+    route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
+  );
+  await page.route('**/api/graphql', (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    let data: unknown;
+    switch (operationName) {
+      case 'ProjectDetail':
+        data = { project: { id: 'demo', name: 'Проект', description: '', goal: '' } };
+        break;
+      case 'ProjectTestCases': {
+        expect(variables.projectId).toBe('demo');
+        const coverage = stored?.coverage as { requirementId: string }[] | undefined;
+        const matches =
+          !variables.requirementId ||
+          coverage?.some((ref) => ref.requirementId === variables.requirementId);
+        data = { testCases: { items: stored && matches ? [stored] : [], pageInfo } };
+        break;
+      }
+      case 'RequirementConnection':
+        data = {
+          requirementsConnection: {
+            edges: [
+              {
+                cursor: requirementId,
+                node: {
+                  id: requirementId,
+                  projectId: 'demo',
+                  text: historicalText,
+                  version: 3,
+                  createdAt: '2026-01-01',
+                  updatedAt: '2026-01-02',
+                },
+              },
+            ],
+            pageInfo,
+            totalCount: 1,
+          },
+        };
+        break;
+      case 'RequirementGlossary':
+        data = { requirementGlossary: { matches: [] } };
+        break;
+      case 'ProjectTestCase':
+        expect(variables.projectId).toBe('demo');
+        expect(variables.id).toBe(caseId);
+        data = { testCase: stored };
+        break;
+      case 'SaveProjectTestCase':
+        expect(variables.input.projectId).toBe('demo');
+        writes.push(variables.input);
+        if (failNext) {
+          failNext = false;
+          data = {
+            saveTestCase: {
+              testCase: null,
+              fieldErrors: [
+                {
+                  path: ['input', 'revision'],
+                  code: 'CONFLICT',
+                  messageKey: 'testCases.conflict',
+                  params: [],
+                },
+              ],
+            },
+          };
+          break;
+        }
+        stored = { ...variables.input, id: caseId, revision: stored ? 2 : 1 };
+        data = { saveTestCase: { testCase: stored, fieldErrors: [] } };
+        break;
+      case 'AttachProjectTestCase':
+        expect(variables.input).toMatchObject({ projectId: 'demo', id: caseId, revision: 1 });
+        writes.push(variables.input);
+        stored = { ...stored, revision: 2, coverage: [variables.input.coverage] };
+        data = { attachTestCase: { testCase: stored, fieldErrors: [] } };
+        break;
+      case 'TestCaseSources':
+        expect(variables).toMatchObject({ projectId: 'demo', purpose: 'EVIDENCE' });
+        data = {
+          testCaseSources: {
+            items: [{ requirementId, revision: revision(1, historicalText) }],
+            pageInfo,
+          },
+        };
+        break;
+      case 'TestCaseSource':
+        expect(variables.projectId).toBe('demo');
+        expect(variables.requirementId).toBe(requirementId);
+        data = {
+          testCaseSource: {
+            requirementId,
+            currentVersion: 3,
+            archived: false,
+            activationRevision: 1,
+            effective,
+            revision:
+              variables.version === 2
+                ? revision(2, effectiveText)
+                : revision(variables.version ?? 3, historicalText),
+          },
+        };
+        break;
+      case 'SetEffectiveRequirement':
+        expect(variables.input).toMatchObject({
+          requirementId,
+          version: 1,
+          classificationRevision: 1,
+          expectedClassificationRevision: 2,
+          expectedActivationRevision: 1,
+        });
+        effective = revision(1, historicalText);
+        data = {
+          setEffectiveRequirementRevision: {
+            source: {
+              requirementId,
+              currentVersion: 3,
+              archived: false,
+              activationRevision: 2,
+              effective,
+              revision: effective,
+            },
+            fieldErrors: [],
+          },
+        };
+        break;
+      default:
+        data = {};
+    }
+    return route.fulfill({ json: { data } });
+  });
+  return {
+    writes,
+    conflict: () => {
+      failNext = true;
+    },
+  };
+}
+
+async function fillCase(page: Page) {
+  await page.getByLabel('Название').fill('Проверка входа');
+  await page.getByLabel('Роль в продукте').fill('Оператор');
+  await page.getByLabel('Начальное состояние').fill('Пользователь не вошёл.');
+  await page.getByLabel('Предусловия').fill('У пользователя есть аккаунт.');
+  await page.getByLabel('Действие', { exact: true }).fill('Войти');
+  await page.getByLabel('Ожидаемый результат', { exact: true }).fill('Открылась рабочая область.');
+  await page.getByLabel('Критерий прохождения', { exact: true }).fill('Рабочая область доступна.');
+}
+
+test('creates a manual test case, opens its details, and saves an edit with its revision', async ({
+  page,
+}) => {
+  const { writes, conflict } = await fixture(page);
+  await page.goto(base);
+  await openProjectMenu(page);
+  await page
+    .getByRole('navigation', { name: 'Разделы проекта' })
+    .getByRole('link', {
+      name: 'Тест-кейсы',
+    })
+    .click();
+  await page.getByRole('link', { name: 'Создать тест-кейс' }).click();
+  await fillCase(page);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Проверка входа' })).toBeVisible();
+  await expect(page.getByText('Рабочая область доступна.')).toBeVisible();
+  await page.getByRole('link', { name: 'Изменить тест-кейс' }).click();
+  await page.getByLabel('Название').fill('Вход оператора');
+  conflict();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Запись изменилась');
+  await expect(page.getByLabel('Название')).toHaveValue('Вход оператора');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вход оператора' })).toBeVisible();
+  expect(writes).toMatchObject([
+    { title: 'Проверка входа', steps: [{ action: 'Войти' }] },
+    { id: caseId, revision: 1, title: 'Вход оператора' },
+    { id: caseId, revision: 1, title: 'Вход оператора' },
+  ]);
+});
+
+test('shows a historical Unicode range and opens the actual effective revision', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto(
+    `${base}/test-cases/source?requirement=${requirementId}&version=1&start=2&end=13`,
+  );
+  await expect(page.locator('mark')).toHaveText('A confirmed');
+  await page.getByRole('link', { name: 'Действующая версия' }).click();
+  await expect(page.getByText(effectiveText)).toBeVisible();
+  await expect(page.locator('mark')).toHaveCount(0);
+  await page.goBack();
+  await page.getByRole('button', { name: 'Назначить действующей версией' }).click();
+  await expect(page.getByRole('link', { name: 'Действующая версия' })).toHaveCount(0);
+  await expect(page.getByText('Действующая версия · 1')).toBeVisible();
+});
+
+test('creates coverage from a selected passage and navigates to the requirement and back', async ({
+  page,
+}) => {
+  const { writes } = await fixture(page);
+  await page.goto(`${base}/requirements?requirement=${requirementId}`);
+  const original = page.getByRole('region', { name: 'Полный исходный текст требования' });
+  const text = original.locator('[data-glossary-text]');
+  await expect(text).toHaveText(historicalText);
+  await text.evaluate((block) => {
+    const node = block.firstChild;
+    if (!node) throw Error('missing original text');
+    const range = document.createRange();
+    range.setStart(node, 3);
+    range.setEnd(node, 14);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  await page.getByRole('link', { name: 'Создать тест-кейс' }).click();
+  await fillCase(page);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  expect(writes).toMatchObject([{ coverage: [{ requirementId, version: 3, start: 2, end: 13 }] }]);
+  await page.getByRole('link', { name: `Требование ${requirementId}, версия 3` }).click();
+  await expect(page.locator('mark')).toHaveText('A confirmed');
+  await page.getByRole('link', { name: 'Открыть карточку требования' }).click();
+  const cases = page.locator(`#requirement-${requirementId}`).locator('summary').filter({
+    hasText: 'Тест-кейсы',
+  });
+  await cases.click();
+  await page.getByRole('link', { name: 'Проверка входа' }).click();
+  await expect(page.getByRole('heading', { name: 'Проверка входа' })).toBeVisible();
+});
+
+test('attaches an existing case from a requirement card', async ({ page }) => {
+  const { writes } = await fixture(page, {
+    id: caseId,
+    projectId: 'demo',
+    revision: 1,
+    title: 'Проверка входа',
+    productRole: 'Оператор',
+    initialState: 'Пользователь не вошёл.',
+    preconditions: '',
+    steps: [],
+    passCriteria: [],
+    coverage: [],
+  });
+  await page.goto(`${base}/requirements?requirement=${requirementId}`);
+  const cases = page.locator(`#requirement-${requirementId}`).locator('summary').filter({
+    hasText: 'Тест-кейсы',
+  });
+  await cases.click();
+  await page.getByRole('link', { name: 'Привязать существующий тест-кейс' }).click();
+  await expect(page).toHaveURL(/\/test-cases\?mode=attach/);
+  await page.getByRole('link', { name: 'Проверка входа' }).click();
+  await page.getByRole('button', { name: 'Привязать тест-кейс' }).click();
+  await expect(page.getByRole('heading', { name: 'Покрытие требований' })).toBeVisible();
+  expect(writes).toMatchObject([{ coverage: { requirementId } }]);
+});
+
+test('saves expectation evidence separately from case coverage', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto(`${base}/test-cases?mode=create`);
+  await fillCase(page);
+  await page.getByRole('button', { name: 'Добавить цитату' }).click();
+  await page.getByText(`Требование ${requirementId}, версия 1`).click();
+  await page.getByText(historicalText).evaluate((paragraph) => {
+    const node = paragraph.firstChild;
+    if (!node) throw Error('missing source text');
+    const range = document.createRange();
+    range.setStart(node, 3);
+    range.setEnd(node, 14);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  await page.getByRole('button', { name: 'Добавить выделенный фрагмент' }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Основания ожидаемого результата' }),
+  ).toBeVisible();
+  expect(writes).toMatchObject([
+    { coverage: [], steps: [{ evidence: [{ requirementId, version: 1, start: 2, end: 13 }] }] },
+  ]);
+});

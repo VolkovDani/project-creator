@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/VolkovDani/project-creator/contracts"
+	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
 )
 
@@ -33,7 +34,7 @@ func (g *testCaseAssistantStub) GenerateTestCaseAssistance(_ context.Context, in
 }
 
 func TestAssistantUsesEffectiveSourceAfterNewerDraft(t *testing.T) {
-	provider := &testCaseAssistantStub{}
+	provider := &testCaseAssistantStub{apiSummaryGenerator: apiSummaryGenerator{text: func(source analysis.Source) string { return source.Text }}}
 	server, err := NewConfigured(testDatabase(t), map[string]string{"token-a": "a", "token-b": "b"}, Config{
 		Summarizer: provider, DefaultAnalysisThreshold: contracts.AnalysisConstraints().DefaultThreshold,
 	})

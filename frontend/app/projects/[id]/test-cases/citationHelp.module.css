@@ -1,0 +1,18 @@
+.help {
+  position: relative;
+}
+
+.tip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  padding: var(--space-3);
+  border: var(--line) solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}

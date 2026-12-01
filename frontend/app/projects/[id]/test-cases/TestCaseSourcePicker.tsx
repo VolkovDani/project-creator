@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
 import {
   type TestCaseCoverageInput,
@@ -11,6 +11,7 @@ import { type Locale, t } from '../../../../lib/i18n';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
+import styles from './citationHelp.module.css';
 import { sourceSelection, sourceTags } from './testCaseResources';
 
 export function TestCaseSourcePicker({
@@ -61,7 +62,7 @@ export function TestCaseSourcePicker({
       <button type="button" onClick={onClose}>
         {t(locale, 'requirements.cancel')}
       </button>
-      {choosePassage && <p>{t(locale, 'testCases.selectionHelp')}</p>}
+      {choosePassage && <CitationHelp locale={locale} />}
       <ResourceState
         locale={locale}
         loading={list.loading}
@@ -70,7 +71,21 @@ export function TestCaseSourcePicker({
         retry={() => void list.retry().catch(() => {})}
       />
       {list.loaded && !list.error && list.rows.length === 0 && (
-        <p>{t(locale, 'testCases.noSources')}</p>
+        <p>
+          {t(locale, choosePassage ? 'testCases.noCitationSources' : 'testCases.noSources')}
+          {choosePassage && (
+            <>
+              {' '}
+              <a
+                href={`/projects/${encodeURIComponent(projectId)}/requirements`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t(locale, 'testCases.openRequirements')}
+              </a>
+            </>
+          )}
+        </p>
       )}
       {!list.error &&
         list.rows.map(({ requirementId, revision }) => (
@@ -116,6 +131,44 @@ export function TestCaseSourcePicker({
         ))}
       <LoadMore locale={locale} {...list} observe loadMore={loadMore} />
     </fieldset>
+  );
+}
+
+function CitationHelp({ locale }: { locale: Locale }) {
+  const hintId = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <p>{t(locale, 'testCases.selectionHelp')}</p>
+      <div
+        className={styles.help}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== 'touch') setOpen(true);
+        }}
+        onPointerLeave={(event) => {
+          if (!event.currentTarget.matches(':focus-within')) setOpen(false);
+        }}
+      >
+        <button
+          type="button"
+          onBlur={() => setOpen(false)}
+          aria-describedby={hintId}
+          onClick={() => setOpen(true)}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
+        >
+          {t(locale, 'testCases.citationHelpTitle')}
+        </button>
+        <span role="tooltip" id={hintId} hidden={!open} className={styles.tip}>
+          {t(locale, 'testCases.citationEligibility')} {t(locale, 'testCases.citationVersion')}
+        </span>
+      </div>
+    </div>
   );
 }
 

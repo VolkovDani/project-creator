@@ -324,6 +324,32 @@ test('attaches an existing case from a requirement card', async ({ page }) => {
   expect(writes).toMatchObject([{ coverage: { requirementId } }]);
 });
 
+test('explains how to prepare citation sources in an empty picker', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName !== 'TestCaseSources') return route.fallback();
+    await route.fulfill({
+      json: {
+        data: { testCaseSources: { items: [], pageInfo: { endCursor: null, hasNextPage: false } } },
+      },
+    });
+  });
+  await page.goto(`${base}/test-cases?mode=create`);
+  await page.getByRole('button', { name: 'Добавить цитату' }).click();
+  const help = page.getByRole('button', { name: 'Какие требования можно цитировать?' });
+  await help.focus();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('Критерий приёмки');
+  await expect(tip).toContainText('последнюю версию');
+  await help.press('Escape');
+  await expect(tip).toBeHidden();
+  await help.click();
+  await expect(tip).toBeVisible();
+  const link = page.getByRole('link', { name: 'Открыть требования в новой вкладке' });
+  await expect(link).toHaveAttribute('href', `${base}/requirements`);
+  await expect(link).toHaveAttribute('target', '_blank');
+});
+
 test('saves expectation evidence separately from case coverage', async ({ page }) => {
   const { writes } = await fixture(page);
   await page.goto(`${base}/test-cases?mode=create`);

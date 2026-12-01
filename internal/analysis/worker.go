@@ -64,7 +64,7 @@ func (s *Service) workOnce() bool {
 	return true
 }
 func (s *Service) reap() {
-	rows, err := s.db.QueryContext(s.ctx, `SELECT workspace,project_id FROM analysis_runs WHERE status='running' AND ((worker_id<>'' AND lease_until<=clock_timestamp()) OR (worker_id='' AND (generator_profile<>$1 OR (mode='related' AND embedding_profile<>$2))))`, s.generatorProfile(), s.embeddingProfile)
+	rows, err := s.db.QueryContext(s.ctx, `SELECT workspace,project_id FROM analysis_runs WHERE workspace=ANY($3::text[]) AND status='running' AND ((worker_id<>'' AND lease_until<=clock_timestamp()) OR (worker_id='' AND (generator_profile<>$1 OR (mode='related' AND embedding_profile<>$2))))`, s.generatorProfile(), s.embeddingProfile, s.workspaces)
 	if err != nil {
 		return
 	}
@@ -106,7 +106,7 @@ func (s *Service) claim(conn *sql.Conn) (string, *Run, error) {
 		return "", nil, nil
 	}
 	var workspace, id string
-	err = tx.QueryRowContext(s.ctx, `SELECT workspace,id FROM analysis_runs WHERE status='running' AND worker_id='' AND generator_profile=$1 AND (mode='all' OR embedding_profile=$2) ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED`, s.generatorProfile(), s.embeddingProfile).Scan(&workspace, &id)
+	err = tx.QueryRowContext(s.ctx, `SELECT workspace,id FROM analysis_runs WHERE workspace=ANY($3::text[]) AND status='running' AND worker_id='' AND generator_profile=$1 AND (mode='all' OR embedding_profile=$2) ORDER BY seq LIMIT 1 FOR UPDATE SKIP LOCKED`, s.generatorProfile(), s.embeddingProfile, s.workspaces).Scan(&workspace, &id)
 	if err == sql.ErrNoRows {
 		return "", nil, nil
 	}

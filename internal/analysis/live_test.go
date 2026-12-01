@@ -7,7 +7,7 @@ import (
 
 func TestSummaryReturnsRevisionAndOmitsDetails(t *testing.T) {
 	db, retriever, _ := analysisDB(t)
-	service := New(db, retriever, nil, "embed-a")
+	service := New(db, []string{"a", "b"}, retriever, nil, "embed-a")
 	defer service.Close()
 	run, err := service.Start(context.Background(), "a", "p")
 	if err != nil {

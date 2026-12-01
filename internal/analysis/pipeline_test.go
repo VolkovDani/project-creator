@@ -55,7 +55,7 @@ func TestPipelineCommitsLayaBeforeLLMAndOverlapsNextPair(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	if _, err := s.Start(context.Background(), "a", "p"); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestPipelineFailureIsPerPairAndRetryRetainsLaya(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -129,7 +129,7 @@ func TestPipelineWaitReplacementPreservesInFlightLLM(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -179,7 +179,7 @@ func TestPipelineLayaFailureStillRunsFinalLLMOnFullSource(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -215,7 +215,7 @@ func TestPipelineSkipsUnavailableLayaButRunsEveryFinalPair(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -254,7 +254,7 @@ func TestPipelineRetryAfterFinalFailureRetainsLayaFailure(t *testing.T) {
 		}
 		return findingFor(p), nil
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -286,7 +286,7 @@ func TestPipelineRestartRetainsCommittedLaya(t *testing.T) {
 		<-ctx.Done()
 		return Finding{}, ctx.Err()
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
 		s.Close()
@@ -294,7 +294,7 @@ func TestPipelineRestartRetainsCommittedLaya(t *testing.T) {
 	}
 	waitSignal(t, entered)
 	s.Close()
-	restored := New(db, nil, generatorFunc(func(_ context.Context, p Pair) (Finding, error) {
+	restored := New(db, []string{"a", "b"}, nil, generatorFunc(func(_ context.Context, p Pair) (Finding, error) {
 		if p.Preclassification == nil {
 			t.Error("lost Laya snapshot")
 		}
@@ -320,7 +320,7 @@ func TestPipelineCancelFencesLateClassification(t *testing.T) {
 	})
 	var generated atomic.Int32
 	generator := generatorFunc(func(_ context.Context, p Pair) (Finding, error) { generated.Add(1); return findingFor(p), nil })
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -348,7 +348,7 @@ func TestPipelineExactDuplicateKeepsDeterministicVerdict(t *testing.T) {
 	classifier := classifierFunc(func(context.Context, Pair) (Preclassification, error) { return relatedClassification(), nil })
 	var calls atomic.Int32
 	generator := generatorFunc(func(_ context.Context, p Pair) (Finding, error) { calls.Add(1); return findingFor(p), nil })
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -378,7 +378,7 @@ func TestPipelineCancellationCountsBothActiveStages(t *testing.T) {
 		<-ctx.Done()
 		return Finding{}, ctx.Err()
 	})
-	s := New(db, nil, generator, "", classifier)
+	s := New(db, []string{"a", "b"}, nil, generator, "", classifier)
 	t.Cleanup(s.Close)
 	initial, err := s.Start(context.Background(), "a", "p")
 	if err != nil {
@@ -413,7 +413,7 @@ func TestPipelineSearchDoesNotWaitForEitherModel(t *testing.T) {
 		<-ctx.Done()
 		return Finding{}, ctx.Err()
 	})
-	s := New(db, retriever, generator, "embed-a", classifier)
+	s := New(db, []string{"a", "b"}, retriever, generator, "embed-a", classifier)
 	t.Cleanup(s.Close)
 	if _, err := s.Start(context.Background(), "a", "p"); err != nil {
 		t.Fatal(err)

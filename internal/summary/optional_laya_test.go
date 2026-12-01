@@ -32,7 +32,7 @@ func TestLongPreviewIsSavedAndSkipsOnlyLaya(t *testing.T) {
 	}
 	classifier := &captureClassifier{}
 	final := &optionalFinalGenerator{}
-	analyzer := analysis.New(db, nil, final, "", s.Classifier(classifier))
+	analyzer := analysis.New(db, []string{"a"}, nil, final, "", s.Classifier(classifier))
 	defer analyzer.Close()
 	r, err := analyzer.StartWithOptions(context.Background(), "a", "p", analysis.Options{Mode: "all"})
 	if err != nil {

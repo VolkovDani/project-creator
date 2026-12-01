@@ -144,3 +144,42 @@ func TestPurgeExpiredPreservesOtherRunAndCopiedResults(t *testing.T) {
 		t.Fatalf("deleted run has %d child rows: %v", children, err)
 	}
 }
+
+func TestPurgeExpiredRespectsEnabledWorkspaces(t *testing.T) {
+	db, _, _ := analysisDB(t)
+	ctx := t.Context()
+	setup := &Service{db: db, workspaces: []string{"a", "b"}}
+	for _, scope := range [][2]string{{"a", "p"}, {"b", "secret"}} {
+		run, err := setup.Start(ctx, scope[0], scope[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := setup.Cancel(ctx, scope[0], scope[1], run.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := setup.ScheduleDeletion(ctx, scope[0], scope[1], run.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE analysis_runs SET deletion_scheduled_for=now()-interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+
+	sweeper := &Service{db: db}
+	if err := sweeper.PurgeExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM analysis_runs`).Scan(&remaining); err != nil || remaining != 2 {
+		t.Fatalf("sweeping with no enabled workspaces left %d runs, want 2: %v", remaining, err)
+	}
+
+	sweeper = &Service{db: db, workspaces: []string{"a"}}
+	if err := sweeper.PurgeExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var enabled, excluded int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE workspace='a'), count(*) FILTER (WHERE workspace='b') FROM analysis_runs`).Scan(&enabled, &excluded); err != nil || enabled != 0 || excluded != 1 {
+		t.Fatalf("after sweeping workspace a, remaining runs: enabled=%d excluded=%d, want 0 and 1: %v", enabled, excluded, err)
+	}
+}

@@ -749,5 +749,20 @@
   "testCases.noSources": "No eligible effective requirement revisions.",
   "testCases.saveError": "Could not save your changes. Try again.",
   "testCases.sourceLink": "Requirement {id}",
-  "testCases.sourceLinkVersion": "Requirement {id}, revision {version}"
+  "testCases.sourceLinkVersion": "Requirement {id}, revision {version}",
+  "testAssistant.draft": "Draft with the assistant",
+  "testAssistant.review": "Review with the assistant",
+  "testAssistant.behavior": "Behavior to test",
+  "testAssistant.generate": "Generate draft",
+  "testAssistant.runReview": "Review saved test case",
+  "testAssistant.useDraft": "Use draft in editor",
+  "testAssistant.noFindings": "No findings were returned.",
+  "testAssistant.failed": "The assistant could not complete the request.",
+  "testAssistant.stale": "The case or an effective rule changed. Run the assistant again.",
+  "testAssistant.supported": "Supported by a rule",
+  "testAssistant.discrepancy": "Discrepancy",
+  "testAssistant.missingEvidence": "Missing evidence",
+  "testAssistant.unknownCurrency": "Effective revision unknown",
+  "testAssistant.conflictingEvidence": "Conflicting effective rules",
+  "testAssistant.provenance": "Model and prompt version"
 }

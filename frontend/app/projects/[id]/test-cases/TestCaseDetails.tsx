@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/generated';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import type { TestCaseError } from '../../../../lib/testCaseValidation';
+import { TestCaseAssistant } from './TestCaseAssistant';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
 
 export function TestCaseDetails({
@@ -110,6 +111,13 @@ export function TestCaseDetails({
           <SourceList projectId={projectId} locale={locale} sources={model.coverage} />
         </>
       )}
+      <TestCaseAssistant
+        key={JSON.stringify([projectId, id, revision, locale])}
+        projectId={projectId}
+        locale={locale}
+        caseId={id}
+        citationHref={(citation) => sourceHref(projectId, citation)}
+      />
     </article>
   );
 }

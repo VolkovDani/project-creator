@@ -3,6 +3,55 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type TestCaseAssistanceInput struct {
+	ProjectId     graphql.ID
+	Mode          TestCaseAssistanceMode
+	CaseId        *graphql.ID
+	RequirementId *graphql.ID
+	Behavior      *string
+	Locale        string
+}
+type TestCaseAssistanceCitation struct {
+	RequirementId graphql.ID
+	Version       int32
+	Start         int32
+	End           int32
+	Quote         string
+}
+type TestCaseDraftStep struct {
+	Action      string
+	Expectation string
+	Question    string
+	Citations   []*TestCaseAssistanceCitation
+}
+type TestCaseDraft struct {
+	Title         string
+	Role          string
+	InitialState  string
+	Preconditions string
+	Steps         []*TestCaseDraftStep
+	PassCriteria  []string
+}
+type TestCaseAssistanceFinding struct {
+	Status          string
+	FieldId         string
+	FieldQuote      string
+	OtherFieldId    string
+	OtherFieldQuote string
+	Role            string
+	State           string
+	Preconditions   string
+	Reason          string
+	Proposal        string
+	Question        string
+	Citations       []*TestCaseAssistanceCitation
+}
+type TestCaseAssistancePayload struct {
+	Status     string
+	Provenance string
+	Draft      *TestCaseDraft
+	Findings   []*TestCaseAssistanceFinding
+}
 type ChatModelLimit struct {
 	ID             graphql.ID
 	Name           string
@@ -691,6 +740,9 @@ type ProjectsArgs struct {
 type ProjectsConnectionArgs struct {
 	First *int32
 	After *string
+}
+type RequestTestCaseAssistanceArgs struct {
+	Input TestCaseAssistanceInput
 }
 type SetChatModelLimitArgs struct {
 	ProjectId graphql.ID

@@ -1,0 +1,16 @@
+fragment TestCaseAssistanceCitationFields on TestCaseAssistanceCitation {
+  requirementId version start end quote
+}
+mutation RequestTestCaseAssistance($input: TestCaseAssistanceInput!) {
+  requestTestCaseAssistance(input: $input) {
+    status provenance
+    draft {
+      title role initialState preconditions passCriteria
+      steps { action expectation question citations { ...TestCaseAssistanceCitationFields } }
+    }
+    findings {
+      status fieldId fieldQuote otherFieldId otherFieldQuote role state preconditions reason proposal question
+      citations { ...TestCaseAssistanceCitationFields }
+    }
+  }
+}

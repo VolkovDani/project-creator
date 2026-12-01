@@ -363,3 +363,27 @@ test('a generated test case stays editable and unsaved until accepted', async ({
   await page.getByLabel('Название').fill('Редактируемый черновик');
   expect(writes).toHaveLength(0);
 });
+
+test('assistant review shows both case fragments and opens the cited revision', async ({
+  page,
+}) => {
+  const { writes } = await fixture(page);
+  await page.goto(`${base}/test-cases?mode=create`);
+  await fillCase(page);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.getByText('Проверка с помощником', { exact: true }).click();
+  await page.getByRole('button', { name: 'Проверить сохранённый тест-кейс' }).click();
+  const finding = page
+    .locator('section')
+    .filter({
+      has: page.getByRole('heading', { name: 'Расхождение', exact: true }),
+    })
+    .last();
+  await expect(finding.getByText('Рабочая область доступна.', { exact: true })).toBeVisible();
+  await expect(
+    finding.getByText('Открылась рабочая область.', { exact: true }).first(),
+  ).toBeVisible();
+  expect(writes).toHaveLength(1);
+  await finding.getByRole('link', { name: 'Бета', exact: true }).click();
+  await expect(page).toHaveURL(/\/test-cases\/source\?.*version=1.*start=2.*end=6/);
+});

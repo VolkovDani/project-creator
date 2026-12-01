@@ -759,7 +759,7 @@
   "testAssistant.noFindings": "Помощник не вернул замечаний.",
   "testAssistant.failed": "Помощнику не удалось выполнить запрос.",
   "testAssistant.stale": "Тест-кейс или действующее правило изменились. Запустите проверку снова.",
-  "testAssistant.supported": "Подтверждено правилом",
+  "testAssistant.supported": "Помощник нашёл подтверждающий источник",
   "testAssistant.discrepancy": "Расхождение",
   "testAssistant.missingEvidence": "Нет подтверждающего источника",
   "testAssistant.unknownCurrency": "Действующая редакция неизвестна",

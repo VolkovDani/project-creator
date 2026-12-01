@@ -759,7 +759,7 @@
   "testAssistant.noFindings": "No findings were returned.",
   "testAssistant.failed": "The assistant could not complete the request.",
   "testAssistant.stale": "The case or an effective rule changed. Run the assistant again.",
-  "testAssistant.supported": "Supported by a rule",
+  "testAssistant.supported": "The assistant found supporting evidence",
   "testAssistant.discrepancy": "Discrepancy",
   "testAssistant.missingEvidence": "Missing evidence",
   "testAssistant.unknownCurrency": "Effective revision unknown",

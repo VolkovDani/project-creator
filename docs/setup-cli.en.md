@@ -197,8 +197,10 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | `--section classification-meaning` | Classification assessments of meaning |
 | `--section classification-form` | Classification assessments of form |
 | `--section process-graphs` | Process graph drafts |
+| `--section test-case-assistant` | Validated test case drafts and reviews |
 | `--group classification` | Both classification assessments |
 | `--group diagrams` | Process graph drafts |
+| `--group test-cases` | Test case assistant results |
 | `--all` | All sections listed above |
 
 The command previews the number of entries across the installation by default. Use `--project-id` with the ID from `/projects/<id>` to limit the scope. Add `--yes` to delete the selected entries.

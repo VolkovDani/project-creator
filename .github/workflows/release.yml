@@ -80,7 +80,9 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           NOTES_SHA: ${{ inputs.notes_sha }}
-        run: bash scripts/prepare-release-notes.sh
+        run: |
+          bash scripts/prepare-release-notes.sh
+          cp scripts/save-release-draft.sh "$RUNNER_TEMP/save-release-draft.sh"
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source_sha }}
@@ -124,9 +126,9 @@ jobs:
           docker build -f frontend/Dockerfile -t project-creator-release-frontend:"$SOURCE_SHA" .
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-      - name: Create draft prerelease
+      - name: Save draft prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           SOURCE_SHA: ${{ inputs.source_sha }}
-        run: gh release create "$RELEASE_TAG" --draft --prerelease --verify-tag --target "$SOURCE_SHA" --title "Source + Compose $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes-draft.md"
+        run: bash "$RUNNER_TEMP/save-release-draft.sh"

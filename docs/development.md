@@ -373,14 +373,14 @@ semantic version tag and full source SHA, verifies that the tag points exactly t
 that SHA and the SHA is contained in `main`, and checks that a successful CI run
 on `main` (push or manual run) completed on that same SHA. Use `v0.1.0` for the
 initial prerelease of the local single-user MVP. The workflow repeats checks and
-builds on the source SHA and creates a prerelease draft. A maintainer separately
+builds on the source SHA, then creates or updates the prerelease draft for the tag. A maintainer separately
 publishes it after reviewing the candidate and release notes and confirming there
 is no known critical issue. Hardware reports are collected and reviewed separately
 and do not block publication. Documentation and installation fixes can be included
 in patch releases.
 
 Pass a full Wiki commit as `notes_sha`. Before building, the workflow
-reads the English and Russian release notes for the tag at that commit.
+reads both release notes for the tag at that commit and places Russian first.
 The draft records both the source and Wiki commits.
 
 Detailed instructions are available [in Russian](release-acceptance.ru.md)

@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useState } from 'react';
 import type { TestCaseCoverageInput } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import ResourceState from '../../../components/ResourceState';
+import { impactHref } from './impact/impactHref';
 import { TestCaseList } from './TestCaseList';
 import { caseHref, sourceHref, sourceSelection, useCaseSource } from './testCaseResources';
 
@@ -100,6 +101,13 @@ export function RequirementTestCases({
               {t(locale, 'testCases.current')}
             </Link>
           </p>
+          {!source.archived && source.effective && source.activationRevision > 1 && (
+            <p>
+              <Link href={impactHref(projectId, requirementId)}>
+                {t(locale, 'caseImpact.title')}
+              </Link>
+            </p>
+          )}
           {!source.archived &&
             (source.effective ?? source.revision)?.semanticType === 'business_requirement' && (
               <CaseActions locale={locale} projectId={projectId} coverage={{ requirementId }} />

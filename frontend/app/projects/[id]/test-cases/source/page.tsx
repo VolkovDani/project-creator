@@ -12,6 +12,7 @@ import type { TestCaseError } from '../../../../../lib/testCaseValidation';
 import ResourceState from '../../../../components/ResourceState';
 import { MatchedText } from '../../MatchedText';
 import { useProject } from '../../ProjectShell';
+import { impactHref } from '../impact/impactHref';
 import { CaseErrors } from '../TestCaseDetails';
 import {
   caseHref,
@@ -152,6 +153,16 @@ function RequirementSource({
               </Link>
             </p>
           )}
+          {!source.archived &&
+            source.activationRevision > 1 &&
+            source.effective &&
+            source.effective.version === revision?.version && (
+              <p>
+                <Link href={impactHref(projectId, requirementId)}>
+                  {t(locale, 'caseImpact.title')}
+                </Link>
+              </p>
+            )}
           {revision ? (
             <>
               <h3>{t(locale, 'testCases.sourceRevision', { version: revision.version })}</h3>

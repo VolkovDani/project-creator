@@ -11,9 +11,11 @@ import {
   type TestCaseImpactReportFieldsFragment,
 } from '../../../../../lib/generated';
 import { type Locale, t } from '../../../../../lib/i18n';
+import { requirementURL } from '../../../../../lib/rag';
 import { useResource } from '../../../../../lib/useResource';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
+import { caseHref, casesTag, sourceHref } from '../testCaseResources';
 import styles from './impact.module.css';
 import { caseFieldAnchor, impactHref } from './impactHref';
 
@@ -37,7 +39,7 @@ const decisionStatuses: ReadonlySet<string> = new Set([
 const impactTag = (projectId: string) => `project:${projectId}:test-case-impact`;
 const reportTags = (projectId: string) => [
   impactTag(projectId),
-  `project:${projectId}:test-cases`,
+  casesTag(projectId),
   `project:${projectId}:requirements`,
   `project:${projectId}`,
 ];
@@ -52,13 +54,20 @@ export default function TestCaseImpactPage() {
       <h2 id="test-case-impact-heading">{t(locale, 'caseImpact.title')}</h2>
       <p>{t(locale, 'caseImpact.help')}</p>
       {requirementId ? (
-        <ImpactReview
-          key={requirementId}
-          projectId={project.id}
-          requirementId={requirementId}
-          reportId={reportId}
-          locale={locale}
-        />
+        <>
+          <p>
+            <Link href={requirementURL(project.id, requirementId)}>
+              {t(locale, 'testCases.requirement')}
+            </Link>
+          </p>
+          <ImpactReview
+            key={requirementId}
+            projectId={project.id}
+            requirementId={requirementId}
+            reportId={reportId}
+            locale={locale}
+          />
+        </>
       ) : (
         <p>{t(locale, 'caseImpact.missingRequirement')}</p>
       )}
@@ -205,20 +214,6 @@ function ImpactReport({
   );
 }
 
-function testCaseHref(projectId: string, id: string) {
-  return `/projects/${encodeURIComponent(projectId)}/test-cases?case=${encodeURIComponent(id)}`;
-}
-
-function citationHref(projectId: string, citation: Edit['citations'][number]) {
-  const search = new URLSearchParams({
-    requirement: citation.requirementId,
-    version: String(citation.version),
-    start: String(citation.start),
-    end: String(citation.end),
-  });
-  return `/projects/${encodeURIComponent(projectId)}/test-cases/source?${search}`;
-}
-
 function CaseList({
   title,
   rows,
@@ -237,7 +232,7 @@ function CaseList({
         <ul>
           {rows.map((row) => (
             <li key={row.id}>
-              <Link href={testCaseHref(projectId, row.id)}>{row.title}</Link>
+              <Link href={caseHref(projectId, { id: row.id })}>{row.title}</Link>
             </li>
           ))}
         </ul>
@@ -284,7 +279,7 @@ function ImpactEdit({
       const outcome = decideTestCaseImpactEdit.status;
       setResult(decisionStatuses.has(outcome) ? (outcome as DecisionStatus) : 'failed');
       if (outcome === 'applied' || outcome === 'rejected' || outcome === 'already_decided')
-        clientCache.invalidate([impactTag(projectId), `project:${projectId}:test-cases`]);
+        clientCache.invalidate([impactTag(projectId), casesTag(projectId)]);
     } catch {
       setResult('failed');
     } finally {
@@ -296,7 +291,7 @@ function ImpactEdit({
     <article aria-labelledby={label} className="card">
       <h4 id={label}>
         <Link
-          href={`${testCaseHref(projectId, edit.caseId)}#${encodeURIComponent(caseFieldAnchor(edit.fieldId))}`}
+          href={`${caseHref(projectId, { id: edit.caseId })}#${encodeURIComponent(caseFieldAnchor(edit.fieldId))}`}
         >
           {edit.caseTitle}
         </Link>
@@ -315,7 +310,7 @@ function ImpactEdit({
           <h5>{t(locale, 'caseImpact.sources')}</h5>
           <ul>
             {edit.citations.map((citation) => {
-              const href = citationHref(projectId, citation);
+              const href = sourceHref(projectId, citation);
               return (
                 <li key={href}>
                   <Link href={href}>{citation.quote}</Link>

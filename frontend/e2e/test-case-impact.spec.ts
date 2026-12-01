@@ -7,7 +7,16 @@ test('starts impact review explicitly and decides each suggested edit independen
   const requirementId = 'release';
   const reportId = 'impact-1';
   const runUrl = `/projects/${projectId}/test-cases/impact?requirement=${requirementId}`;
+  const sourceUrl = `/projects/${projectId}/test-cases/source?requirement=${requirementId}&version=3`;
   const citation = { requirementId, version: 3, start: 5, end: 15, quote: 'supervisor' };
+  const previous = {
+    version: 2,
+    text: 'Release the item immediately.',
+    classificationRevision: 2,
+    semanticType: 'business_rule',
+    representationType: 'acceptance_criterion',
+  };
+  const effective = { ...previous, version: 3, text: 'Need supervisor approval.' };
   const decisions: unknown[] = [];
   let starts = 0;
   const edit = {
@@ -49,6 +58,43 @@ test('starts impact review explicitly and decides each suggested edit independen
       case 'ProjectDetail':
         data = { project: { id: projectId, name: 'Проект', description: '', goal: '' } };
         break;
+      case 'TestCaseSource':
+        expect(variables).toMatchObject({ projectId, requirementId });
+        data = {
+          testCaseSource: {
+            requirementId,
+            currentVersion: 3,
+            archived: false,
+            activationRevision: 2,
+            effective,
+            revision: variables.version === 2 ? previous : effective,
+          },
+        };
+        break;
+      case 'ProjectTestCase':
+        expect(variables).toEqual({ projectId, id: 'linked' });
+        data = {
+          testCase: {
+            id: 'linked',
+            projectId,
+            revision: 2,
+            title: 'Operator release',
+            productRole: edit.role,
+            initialState: edit.state,
+            preconditions: edit.preconditions,
+            coverage: [],
+            passCriteria: [],
+            steps: [
+              {
+                id: 'release',
+                action: 'Submit the item.',
+                expectedOutcome: edit.after,
+                evidence: [],
+              },
+            ],
+          },
+        };
+        break;
       case 'StartTestCaseImpact':
         expect(variables).toEqual({ projectId, requirementId, locale: 'ru' });
         starts++;
@@ -80,7 +126,9 @@ test('starts impact review explicitly and decides each suggested edit independen
     }
     return route.fulfill({ json: { data } });
   });
-  await page.goto(runUrl);
+  await page.goto(sourceUrl);
+  await page.getByRole('main').getByRole('link', { name: 'Влияние на тест-кейсы' }).click();
+  await expect(page).toHaveURL(runUrl);
   const review = page.getByRole('region', { name: 'Влияние на тест-кейсы' });
   const start = review.getByRole('button', { name: 'Проверить влияние изменения' });
   await expect(start).toBeVisible();
@@ -122,4 +170,11 @@ test('starts impact review explicitly and decides each suggested edit independen
     'APPROVE',
     'APPROVE',
   ]);
+  await approve.getByRole('link', { name: 'Operator release' }).click();
+  await expect(page.locator('[id="test-case-field-expectation:release"]')).toHaveText(edit.after);
+  await page.goBack();
+  await approve.getByRole('link', { name: 'Release', exact: true }).click();
+  await expect(page.locator('mark')).toHaveText('Release');
+  await page.getByRole('link', { name: 'Действующая версия' }).click();
+  await expect(page.getByText(effective.text)).toBeVisible();
 });

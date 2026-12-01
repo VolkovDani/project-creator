@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ import (
 
 const impactEmbeddingBatchSize = 32
 const maxImpactEmbeddingChunks = 2048
+const maxImpactRulePassages = 64
 
 type CaseForEmbedding struct {
 	CaseID string
@@ -85,6 +87,8 @@ func (s *EmbeddingSearch) Rank(ctx context.Context, scope Scope, previous, effec
 	inputs := embeddingInputs{byKey: make(map[string]string)}
 	beforeKeys := inputs.add(previous)
 	afterKeys := inputs.add(effective)
+	beforeKeys = append(beforeKeys, inputs.addRulePassages(previous)...)
+	afterKeys = append(afterKeys, inputs.addRulePassages(effective)...)
 	caseKeys := make([][]string, len(cases))
 	for i, entry := range cases {
 		if entry.Linked {
@@ -133,6 +137,28 @@ func (in *embeddingInputs) add(text string) []string {
 			in.keys = append(in.keys, key)
 		}
 		keys = append(keys, key)
+	}
+	return keys
+}
+
+// Compare against the complete rules and their separately written passages.
+// A short obsolete behavior can otherwise be diluted by neighboring rules.
+func (in *embeddingInputs) addRulePassages(text string) []string {
+	if !strings.ContainsRune(text, '\n') {
+		return nil
+	}
+	var keys []string
+	count := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if count == maxImpactRulePassages {
+			in.partial = true
+			break
+		}
+		keys = append(keys, in.add(line)...)
+		count++
 	}
 	return keys
 }

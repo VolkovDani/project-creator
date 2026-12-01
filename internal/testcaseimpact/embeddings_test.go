@@ -12,10 +12,11 @@ import (
 )
 
 type fakeImpactEmbedder struct {
-	profile   string
-	scope     Scope
-	calls     [][]string
-	failBatch int
+	profile    string
+	scope      Scope
+	calls      [][]string
+	failBatch  int
+	dimensions map[string]int
 }
 
 func (f *fakeImpactEmbedder) ScopedEmbeddingProfile(_ context.Context, workspace, project string) (string, error) {
@@ -37,6 +38,8 @@ func (f *fakeImpactEmbedder) EmbedProject(_ context.Context, workspace, project,
 	for i, text := range texts {
 		vector := make([]float32, rag.Dimensions)
 		switch {
+		case f.dimensions != nil:
+			vector[f.dimensions[text]] = 1
 		case strings.Contains(text, "obsolete"):
 			vector[0] = 1
 		case strings.Contains(text, "current"):
@@ -150,5 +153,20 @@ func TestImpactEmbeddingsChunkAndBoundBatches(t *testing.T) {
 				t.Fatalf("too-large chunk: %d code points", len([]rune(chunk)))
 			}
 		}
+	}
+}
+
+func TestImpactEmbeddingsUseIndividualRulePassagesForParaphrases(t *testing.T) {
+	provider := &fakeImpactEmbedder{profile: "embedding-v1", dimensions: map[string]int{
+		"Rules\nOld release policy.": 1,
+		"Rules\nNew release policy.": 2,
+		"Old release policy.":        3,
+		"The recipient can see it.":  3,
+	}}
+	search := newEmbeddingSearch(provider, &memoryEmbeddingCache{})
+	cases := []CaseForEmbedding{{CaseID: "paraphrase", Fields: []string{"The recipient can see it."}}}
+	ids, partial, err := search.Rank(t.Context(), Scope{"ws", "p"}, "Rules\nOld release policy.", "Rules\nNew release policy.", cases, 0.6, 12)
+	if err != nil || partial || !slices.Equal(ids, []string{"paraphrase"}) {
+		t.Fatalf("the old rule passage should ground the retrieval: %v partial=%v err=%v", ids, partial, err)
 	}
 }

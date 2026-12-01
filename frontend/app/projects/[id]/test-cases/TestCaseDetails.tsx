@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { clientCache, query } from '../../../../lib/client';
 import {
   AttachProjectTestCaseDocument,
@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/generated';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import type { TestCaseError } from '../../../../lib/testCaseValidation';
+import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
 
@@ -27,6 +28,17 @@ export function TestCaseDetails({
   const [failed, setFailed] = useState(false);
   const [errors, setErrors] = useState<TestCaseError[]>([]);
   const { projectId, id, revision, title, productRole, initialState, preconditions } = model;
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash.startsWith(caseFieldAnchor(''))) return;
+    try {
+      const field = document.getElementById(decodeURIComponent(hash));
+      field?.scrollIntoView();
+      field?.focus({ preventScroll: true });
+    } catch {
+      // Ignore malformed anchors in shared links.
+    }
+  }, []);
   async function saveAttachment() {
     if (!attach) return;
     setSaving(true);
@@ -81,11 +93,23 @@ export function TestCaseDetails({
             <dl>
               <div>
                 <dt>{t(locale, 'testCases.action')}</dt>
-                <dd className="user-content">{step.action}</dd>
+                <dd
+                  className="user-content"
+                  id={caseFieldAnchor(`action:${step.id}`)}
+                  tabIndex={-1}
+                >
+                  {step.action}
+                </dd>
               </div>
               <div>
                 <dt>{t(locale, 'testCases.expectedOutcome')}</dt>
-                <dd className="user-content">{step.expectedOutcome}</dd>
+                <dd
+                  className="user-content"
+                  id={caseFieldAnchor(`expectation:${step.id}`)}
+                  tabIndex={-1}
+                >
+                  {step.expectedOutcome}
+                </dd>
               </div>
             </dl>
             {step.evidence.length > 0 && (
@@ -100,7 +124,12 @@ export function TestCaseDetails({
       <h4>{t(locale, 'testCases.passCriteria')}</h4>
       <ul>
         {model.passCriteria.map((criterion) => (
-          <li className="user-content" key={criterion.id}>
+          <li
+            className="user-content"
+            id={caseFieldAnchor(`criterion:${criterion.id}`)}
+            key={criterion.id}
+            tabIndex={-1}
+          >
             {criterion.text}
           </li>
         ))}

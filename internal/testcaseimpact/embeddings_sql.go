@@ -71,17 +71,3 @@ func (c *sqlEmbeddingCache) save(ctx context.Context, scope Scope, profile strin
 	`, scope.Workspace, scope.ProjectID, profile, keys, values)
 	return err
 }
-
-func CountEmbeddings(ctx context.Context, db *sql.DB, projectID string) (int64, error) {
-	var count int64
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM test_case_impact_embeddings WHERE $1='' OR project_id=$1`, projectID).Scan(&count)
-	return count, err
-}
-
-func ClearEmbeddings(ctx context.Context, db *sql.DB, projectID string) (int64, error) {
-	result, err := db.ExecContext(ctx, `DELETE FROM test_case_impact_embeddings WHERE $1='' OR project_id=$1`, projectID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}

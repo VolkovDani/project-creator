@@ -89,15 +89,15 @@ func validatedEdit(input CaseScanInput, item ModelEdit) (Edit, error) {
 		}
 		switch c.Version {
 		case input.Activation.PreviousVersion:
-			old = quotedRange(input.Previous, c)
-			if !old {
+			if !quotedRange(input.Previous, c) {
 				return Edit{}, ErrInvalidProposal
 			}
+			old = old || !strings.Contains(input.Effective, c.Quote)
 		case input.Activation.EffectiveVersion:
-			new = quotedRange(input.Effective, c)
-			if !new {
+			if !quotedRange(input.Effective, c) {
 				return Edit{}, ErrInvalidProposal
 			}
+			new = new || !strings.Contains(input.Previous, c.Quote)
 		default:
 			return Edit{}, ErrInvalidProposal
 		}

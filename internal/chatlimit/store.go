@@ -12,6 +12,19 @@ import (
 type Model struct {
 	ID, Name, Counting string
 	Roles              []string
+	ReadBudget         func(context.Context) Budget
+}
+
+// Budget contains independently usable ceilings. Zero denotes an unknown limit.
+type Budget struct {
+	MaxPromptTokens, MaxResponseTokens, ContextTokens int
+}
+
+func (m Model) Budget(ctx context.Context) Budget {
+	if m.ReadBudget == nil {
+		return Budget{}
+	}
+	return m.ReadBudget(ctx)
 }
 
 type Limits struct {
@@ -50,28 +63,53 @@ func (s *Store) Lookup(ctx context.Context, id string) (Limits, error) {
 	return limits, err
 }
 
-func ValidOverride(tokens int) bool {
-	rules := contracts.ChatModelLimitRules()
-	return tokens >= rules.MinTokens && tokens <= rules.MaxTokens
+type RangeError struct {
+	Field    string
+	Min, Max int
 }
 
-func (s *Store) Set(ctx context.Context, workspace, id string, limits Limits) error {
+type Settings struct {
+	Model       Model
+	Limits      Limits
+	Budget      Budget
+	RangeErrors []RangeError
+}
+
+func (s *Store) Set(ctx context.Context, workspace, id string, prompt, response *int32) (Settings, error) {
 	if !s.CanEdit(workspace) {
-		return ErrUnavailable
+		return Settings{}, ErrUnavailable
 	}
 	for _, model := range s.models {
-		if model.ID == id {
-			return s.save(ctx, workspace, id, limits)
+		if model.ID != id {
+			continue
 		}
+		result := Settings{Model: model, Budget: model.Budget(ctx)}
+		result.Limits.PromptTokens = result.override("promptTokens", prompt, result.Budget.MaxPromptTokens)
+		result.Limits.ResponseTokens = result.override("responseTokens", response, result.Budget.MaxResponseTokens)
+		if len(result.RangeErrors) > 0 {
+			return result, nil
+		}
+		return result, s.save(ctx, workspace, id, result.Limits)
 	}
-	return ErrUnavailable
+	return Settings{}, ErrUnavailable
+}
+
+func (s *Settings) override(field string, value *int32, ceiling int) int {
+	if value == nil {
+		return 0
+	}
+	rules := contracts.ChatModelLimitRules()
+	maximum := rules.MaxTokens
+	if ceiling > 0 {
+		maximum = min(maximum, ceiling)
+	}
+	if int(*value) < rules.MinTokens || int(*value) > maximum {
+		s.RangeErrors = append(s.RangeErrors, RangeError{Field: field, Min: rules.MinTokens, Max: maximum})
+	}
+	return int(*value)
 }
 
 func (s *Store) save(ctx context.Context, workspace, id string, limits Limits) error {
-	if (limits.PromptTokens != 0 && !ValidOverride(limits.PromptTokens)) ||
-		(limits.ResponseTokens != 0 && !ValidOverride(limits.ResponseTokens)) {
-		return ErrUnavailable
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

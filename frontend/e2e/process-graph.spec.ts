@@ -153,6 +153,9 @@ test('a graph continues in the background and restores progress and cited result
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
+      case 'RequirementIdentifiers':
+        data = { requirementIdentifiers: [] };
+        break;
       case 'ProjectDetail':
         data = {
           project: { id: 'demo', name: 'Заявки', goal: '', description: '' },
@@ -540,6 +543,9 @@ test('a requirement diagram restores its mode, cites versions, and exports its t
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
+      case 'RequirementIdentifiers':
+        data = { requirementIdentifiers: [{ id: 'req-1', identifier: 'BR-7' }] };
+        break;
       case 'ProjectDetail':
         data = { project: { id: 'demo', name: 'Заявки', goal: '', description: '' } };
         break;
@@ -590,19 +596,19 @@ test('a requirement diagram restores its mode, cites versions, and exports its t
   const evidencePath =
     '/projects/demo/requirements?requirement=req-1&version=2&start=24&end=61#requirement-req-1';
   await expect(
-    page.locator('details').getByRole('link', { name: 'Требование req-1 · Версия 2' }),
+    page.locator('details').getByRole('link', { name: 'Требование BR-7 · Версия 2' }),
   ).toHaveAttribute('href', evidencePath);
   const diagramNode = page
     .getByRole('region', { name: 'Схема связей требований' })
     .getByRole('link', {
-      name: 'Принятие заявки "Создано" · Требование req-1 · Версия 2',
+      name: 'Принятие заявки "Создано" · Требование BR-7 · Версия 2',
     });
   await expect(diagramNode).toHaveAttribute('href', evidencePath);
 
   await page.getByText('Просмотр Mermaid', { exact: true }).click();
   const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
   const mermaidNode = viewer.getByRole('button', {
-    name: 'Принятие заявки "Создано" · Требование req-1 · Версия 2',
+    name: 'Принятие заявки "Создано" · Требование BR-7 · Версия 2',
   });
   await expect(mermaidNode).toBeVisible();
   await viewer.getByRole('button', { name: 'Увеличить' }).click();
@@ -653,6 +659,7 @@ async function mockSavedGraph(
     const { operationName } = route.request().postDataJSON();
     const data: Record<string, unknown> = {
       ProjectDetail: { project: { id: 'demo', name: 'Заявки', goal: '', description: '' } },
+      RequirementIdentifiers: { requirementIdentifiers: [] },
       LatestProcessGraphRun: {
         latestProcessGraphRun: {
           status: 'suggested',

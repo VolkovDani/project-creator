@@ -15,6 +15,11 @@ func Validate(text string) (string, []project.FieldError) {
 	return text, validateField("text", text, text == "")
 }
 
+func ValidateIdentifier(identifier string) (string, []project.FieldError) {
+	identifier = strings.TrimSpace(identifier)
+	return identifier, validateField("identifier", identifier, identifier == "")
+}
+
 func ValidateChangeReason(reason *string) []project.FieldError {
 	value := ""
 	if reason != nil {

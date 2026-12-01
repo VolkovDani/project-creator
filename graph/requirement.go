@@ -12,6 +12,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/project"
 	"github.com/VolkovDani/project-creator/internal/requirement"
 	graphql "github.com/graph-gophers/graphql-go"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func fieldErrors(in []project.FieldError) []*FieldError {
@@ -25,6 +26,59 @@ func fieldErrors(in []project.FieldError) []*FieldError {
 	}
 	return out
 }
+
+func validateRequirementIdentifier(input *string) (*string, []project.FieldError) {
+	if input == nil {
+		return nil, nil
+	}
+	value, errs := requirement.ValidateIdentifier(*input)
+	if value == "" {
+		return nil, errs
+	}
+	return &value, errs
+}
+
+func requirementWriteError(err error) (*RequirementPayload, error) {
+	var dbError *pgconn.PgError
+	if errors.As(err, &dbError) && dbError.Code == "23505" && dbError.ConstraintName == "requirement_project_identifier" {
+		return &RequirementPayload{FieldErrors: []*FieldError{{Path: []string{"input", "identifier"}, Code: "DUPLICATE", MessageKey: "validation.requirementIdentifierTaken", Params: []*ErrorParam{}}}}, nil
+	}
+	return nil, errors.New("storage failure")
+}
+
+func (r *Resolver) RequirementIdentifiers(ctx context.Context, args RequirementIdentifiersArgs) ([]*RequirementIdentifier, error) {
+	if err := consume(ctx); err != nil {
+		return nil, err
+	}
+	if len(args.Ids) < 1 || len(args.Ids) > 100 {
+		return nil, errors.New("invalid requirement selection")
+	}
+	ids := make([]string, len(args.Ids))
+	for i, id := range args.Ids {
+		ids[i] = string(id)
+	}
+	rows, err := r.DB.QueryContext(ctx, `SELECT id,identifier FROM requirements WHERE workspace=$1 AND project_id=$2 AND id=ANY($3::text[]) ORDER BY id`, workspace(ctx), args.ProjectId, ids)
+	if err != nil {
+		return nil, errors.New("storage failure")
+	}
+	defer rows.Close()
+	result := []*RequirementIdentifier{}
+	for rows.Next() {
+		var label RequirementIdentifier
+		if err := rows.Scan(&label.ID, &label.Identifier); err != nil {
+			return nil, errors.New("storage failure")
+		}
+		result = append(result, &label)
+	}
+	if rows.Err() != nil {
+		return nil, errors.New("storage failure")
+	}
+	if len(result) > 0 {
+		addCacheDependency(ctx, "project:"+string(args.ProjectId)+":requirements")
+	}
+	return result, nil
+}
+
 func (r *Resolver) setSummaryVisibility(p *Requirement) {
 	if r.Summaries != nil {
 		p.HideSummary = r.Summaries.UsesShortSource(analysis.Source{ID: string(p.ID), Version: int(p.Version), Text: p.Text})
@@ -38,7 +92,7 @@ func (r *Resolver) Requirements(ctx context.Context, args RequirementsArgs) ([]*
 	if args.Limit < 1 || args.Limit > 100 || args.Offset < 0 {
 		return nil, errors.New("invalid pagination")
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id,project_id,text,version,created_at,updated_at FROM active_requirements WHERE workspace=$1 AND project_id=$2 ORDER BY created_at,id LIMIT $3 OFFSET $4`, workspace(ctx), args.ProjectId, args.Limit, args.Offset)
+	rows, err := r.DB.QueryContext(ctx, `SELECT id,project_id,text,version,created_at,updated_at,identifier FROM active_requirements WHERE workspace=$1 AND project_id=$2 ORDER BY created_at,id LIMIT $3 OFFSET $4`, workspace(ctx), args.ProjectId, args.Limit, args.Offset)
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}
@@ -46,7 +100,7 @@ func (r *Resolver) Requirements(ctx context.Context, args RequirementsArgs) ([]*
 	out := []*Requirement{}
 	for rows.Next() {
 		p := &Requirement{}
-		if err := rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.Identifier); err != nil {
 			return nil, errors.New("storage failure")
 		}
 		r.setSummaryVisibility(p)
@@ -62,6 +116,8 @@ func (r *Resolver) CreateRequirement(ctx context.Context, args CreateRequirement
 		return nil, err
 	}
 	value, validation := requirement.Validate(args.Input.Text)
+	identifier, identifierErrors := validateRequirementIdentifier(args.Input.Identifier)
+	validation = append(validation, identifierErrors...)
 	payload := &RequirementPayload{FieldErrors: fieldErrors(validation)}
 	if len(validation) > 0 {
 		return payload, nil
@@ -78,10 +134,11 @@ func (r *Resolver) CreateRequirement(ctx context.Context, args CreateRequirement
 		return nil, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	p := &Requirement{ID: graphql.ID(hex.EncodeToString(id)), ProjectId: args.Input.ProjectId, Text: value, Version: 1, CreatedAt: now, UpdatedAt: now}
-	if _, err := r.DB.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now); err != nil {
-		return nil, errors.New("storage failure")
+	p := &Requirement{ID: graphql.ID(hex.EncodeToString(id)), ProjectId: args.Input.ProjectId, Text: value, Version: 1, CreatedAt: now, UpdatedAt: now, Identifier: identifier}
+	if _, err := r.DB.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at,identifier) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now, identifier); err != nil {
+		return requirementWriteError(err)
 	}
+	addCacheDependency(ctx, "project:"+string(p.ProjectId)+":requirements")
 	r.setSummaryVisibility(p)
 	payload.Requirement = p
 	return payload, nil
@@ -92,6 +149,8 @@ func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirement
 	}
 	value, validation := requirement.Validate(args.Input.Text)
 	validation = append(validation, requirement.ValidateChangeReason(args.Input.ChangeReason)...)
+	identifier, identifierErrors := validateRequirementIdentifier(args.Input.Identifier)
+	validation = append(validation, identifierErrors...)
 	payload := &RequirementPayload{FieldErrors: fieldErrors(validation)}
 	if len(validation) > 0 {
 		return payload, nil
@@ -100,23 +159,58 @@ func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirement
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	err := r.DB.QueryRowContext(ctx, `
 		WITH edited AS (
-			UPDATE requirements SET text=$1,version=version+1,updated_at=$2
+			UPDATE requirements SET text=$1,version=version+1,updated_at=$2,
+			    identifier=CASE WHEN $8 THEN $9 ELSE identifier END
 			WHERE id=$3 AND project_id=$4 AND workspace=$5 AND version=$6 AND archived_at IS NULL
-			RETURNING id,project_id,text,version,created_at,updated_at
+			  AND (NOT $8 OR identifier IS NOT DISTINCT FROM $10)
+			RETURNING id,project_id,text,version,created_at,updated_at,identifier
 		), saved AS (
 			INSERT INTO requirement_text_revisions(requirement_id,version,text,change_reason,created_at)
 			SELECT id,version,text,$7,updated_at FROM edited
 			RETURNING requirement_id
 		)
-		SELECT id,project_id,text,version,created_at,updated_at
-		FROM edited JOIN saved ON saved.requirement_id=edited.id`, value, now, args.Input.ID, args.Input.ProjectId, workspace(ctx), args.Input.Version, args.Input.ChangeReason).Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt)
+		SELECT id,project_id,text,version,created_at,updated_at,identifier
+		FROM edited JOIN saved ON saved.requirement_id=edited.id`, value, now, args.Input.ID, args.Input.ProjectId, workspace(ctx), args.Input.Version, args.Input.ChangeReason, args.Input.Identifier != nil, identifier, args.Input.ExpectedIdentifier).Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.Identifier)
 	if err == sql.ErrNoRows {
 		payload.FieldErrors = append(payload.FieldErrors, &FieldError{Path: []string{"input", "text"}, Code: "CONFLICT", MessageKey: "validation.conflict", Params: []*ErrorParam{}})
 		return payload, nil
 	}
 	if err != nil {
-		return nil, errors.New("storage failure")
+		return requirementWriteError(err)
 	}
+	addCacheDependency(ctx, "project:"+string(p.ProjectId)+":requirements")
+	r.setSummaryVisibility(p)
+	payload.Requirement = p
+	return payload, nil
+}
+
+// SetRequirementIdentifier edits project metadata without advancing the source text version.
+func (r *Resolver) SetRequirementIdentifier(ctx context.Context, args SetRequirementIdentifierArgs) (*RequirementPayload, error) {
+	if err := consume(ctx); err != nil {
+		return nil, err
+	}
+	input := args.Input
+	value, validation := validateRequirementIdentifier(&input.Identifier)
+	payload := &RequirementPayload{FieldErrors: fieldErrors(validation)}
+	if len(validation) > 0 {
+		return payload, nil
+	}
+	p := &Requirement{}
+	err := r.DB.QueryRowContext(ctx, `
+		UPDATE requirements SET identifier=$1, updated_at=$2
+		WHERE workspace=$3 AND project_id=$4 AND id=$5 AND version=$6 AND archived_at IS NULL
+		  AND identifier IS NOT DISTINCT FROM $7
+		RETURNING id,project_id,text,version,created_at,updated_at,identifier`,
+		value, time.Now().UTC().Format(time.RFC3339Nano), workspace(ctx), input.ProjectId, input.ID, input.Version, input.ExpectedIdentifier).
+		Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.Identifier)
+	if errors.Is(err, sql.ErrNoRows) {
+		payload.FieldErrors = append(payload.FieldErrors, &FieldError{Path: []string{"input", "identifier"}, Code: "CONFLICT", MessageKey: "validation.conflict", Params: []*ErrorParam{}})
+		return payload, nil
+	}
+	if err != nil {
+		return requirementWriteError(err)
+	}
+	addCacheDependency(ctx, "project:"+string(p.ProjectId)+":requirements")
 	r.setSummaryVisibility(p)
 	payload.Requirement = p
 	return payload, nil

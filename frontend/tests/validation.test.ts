@@ -48,3 +48,18 @@ test('unsupported revision reason rules are rejected', async () => {
   contract.fields.changeReason.required = 'yes';
   assert.throws(() => validateChangeReason(contract, 'reason'), /Unsupported requirement contract/);
 });
+
+test('shared optional requirement identifier fixtures', async () => {
+  const { validateRequirementIdentifier } = await import('../lib/requirementValidation.ts');
+  const contract = JSON.parse(readFileSync('../contracts/requirement.json', 'utf8'));
+  const cases = JSON.parse(
+    readFileSync('../contracts/requirement-identifier.fixtures.json', 'utf8'),
+  );
+  for (const c of cases) {
+    assert.deepEqual(
+      validateRequirementIdentifier(contract, c.input),
+      { normalized: c.normalized, errors: c.errors },
+      c.name,
+    );
+  }
+});

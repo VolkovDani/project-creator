@@ -176,3 +176,19 @@ test('exports versioned requirement nodes and supported directed relationships w
     /javascript:|\/projects\//,
   );
 });
+
+test('exports assigned identifiers while source links keep the internal requirement ID', () => {
+  const graph = draft(
+    [{ ...actor, kind: 'requirement', requirementId: 'internal', version: 3 }],
+    [],
+  );
+  const diagram = requirementGraphMermaid(
+    graph,
+    'p',
+    origin,
+    'Draft',
+    new Map([['internal', 'BR-7']]),
+  );
+  assert.match(diagram, /id: "BR-7 · v3"/);
+  assert.match(diagram, /requirement=internal&version=3/);
+});

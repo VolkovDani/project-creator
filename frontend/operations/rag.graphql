@@ -1,7 +1,7 @@
 query RequirementIndexList($projectId: ID!, $limit: Int!, $offset: Int!) { requirementIndex(projectId:$projectId,limit:$limit,offset:$offset) { requirementId version status profile errorCode } }
 query RequirementMatches($projectId: ID!, $match: String!, $first: Int!, $after: String) {
   requirementsConnection(projectId: $projectId, match: $match, first: $first, after: $after) {
-    edges { cursor node { id text version archivedAt } }
+    edges { cursor node { id identifier text version archivedAt } }
     pageInfo { endCursor hasNextPage }
     totalCount
   }

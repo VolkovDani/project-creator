@@ -457,3 +457,33 @@ test('an abbreviation candidate becomes a glossary term only after confirmation'
   await expect(original.getByRole('button', { name: 'Генподрядчик', exact: true })).toBeVisible();
   await expect(original).toHaveText(before ?? '');
 });
+
+test('a saved business identifier is searchable and opens the same requirement after reload', async ({
+  page,
+}) => {
+  await page.goto('/projects/new');
+  await page.getByLabel('Название').fill('Идентификаторы требований');
+  await page.getByLabel('Цель').fill('Найти требование по своему обозначению');
+  await page.getByRole('button', { name: 'Создать проект' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Требования', exact: true }).click();
+  await page.locator('#requirement-entry').click();
+  const dialog = page.getByRole('dialog', { name: 'Добавить требование' });
+  await dialog.getByLabel('Текст требования').fill('Отправлять чек покупателю');
+  await dialog.getByRole('textbox', { name: /идентификатор/i }).fill('ОПЛАТА-01');
+  await dialog.getByRole('button', { name: 'Добавить требование' }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  const search = page.getByRole('searchbox', { name: 'Поисковый запрос' });
+  await search.fill('ОПЛАТА-01');
+  await search.press('Enter');
+  const matches = page.getByRole('region', { name: 'Совпадения по ID и тексту' });
+  await expect(matches.getByText('ОПЛАТА-01', { exact: true })).toBeVisible();
+  await matches.getByRole('link', { name: 'Перейти к требованию' }).click();
+  const details = page.locator('article[id^="requirement-"]');
+  await expect(details).toBeFocused();
+  await expect(details).toContainText('ОПЛАТА-01');
+  const anchor = (await details.getAttribute('id')) ?? '';
+  expect(anchor).toMatch(/^requirement-[0-9a-f]{32}$/);
+  await expect(matches).not.toContainText(anchor.slice('requirement-'.length));
+  await expect(details).not.toContainText(anchor.slice('requirement-'.length));
+});

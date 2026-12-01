@@ -6,7 +6,11 @@ type RequirementContract = {
   version: number;
   lengthUnit: string;
   trim: string;
-  fields: { text: StringRule; changeReason: StringRule & { blank: string } };
+  fields: {
+    text: StringRule;
+    identifier: StringRule & { trim: string };
+    changeReason: StringRule & { blank: string };
+  };
 };
 
 function validateContract(c: RequirementContract) {
@@ -16,13 +20,17 @@ function validateContract(c: RequirementContract) {
     c.version !== 1 ||
     c.lengthUnit !== 'unicode-code-points' ||
     c.trim !== 'ascii-space-tab-lf-cr' ||
-    Object.keys(c.fields).sort().join() !== 'changeReason,text' ||
+    Object.keys(c.fields).sort().join() !== 'changeReason,identifier,text' ||
     Object.keys(c.fields.text).sort().join() !== 'maxLength,required' ||
+    Object.keys(c.fields.identifier).sort().join() !== 'maxLength,required,trim' ||
+    c.fields.identifier.trim !== 'unicode-white-space' ||
+    c.fields.identifier.required !== false ||
     Object.keys(c.fields.changeReason).sort().join() !== 'blank,maxLength,required' ||
     c.fields.changeReason.blank !== 'unicode-white-space' ||
+    c.fields.text.required !== true ||
+    c.fields.changeReason.required !== true ||
     Object.values(c.fields).some(
-      (rule) =>
-        rule.required !== true || !Number.isSafeInteger(rule.maxLength) || rule.maxLength <= 0,
+      (rule) => !Number.isSafeInteger(rule.maxLength) || rule.maxLength <= 0,
     )
   )
     throw Error('Unsupported requirement contract');
@@ -65,4 +73,10 @@ export function validateChangeReason(c: RequirementContract, input?: string | nu
     /^\p{White_Space}*$/u.test(value),
     c.fields.changeReason,
   );
+}
+
+export function validateRequirementIdentifier(c: RequirementContract, input: string) {
+  validateContract(c);
+  const normalized = input.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+  return { normalized, errors: fieldErrors('identifier', normalized, false, c.fields.identifier) };
 }

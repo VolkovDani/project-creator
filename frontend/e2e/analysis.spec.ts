@@ -152,7 +152,8 @@ async function fixture(
   await page.route('**/api/graphql', async (route) => {
     const { query, variables } = route.request().postDataJSON();
     let data: unknown;
-    if (query.includes('replaceProjectAnalysis(')) {
+    if (query.includes('requirementIdentifiers(')) data = { requirementIdentifiers: [] };
+    else if (query.includes('replaceProjectAnalysis(')) {
       latest = (onReplace ? onReplace(variables) : complete()) as ReturnType<typeof complete>;
       data = { replaceProjectAnalysis: latest };
     } else if (query.includes('startProjectAnalysis(')) {

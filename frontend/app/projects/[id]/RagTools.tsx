@@ -17,6 +17,7 @@ import { LoadMore } from '../../components/ListControls';
 import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { GlossaryText } from './GlossaryActions';
+import { RequirementLabel } from './RequirementIdentifiers';
 import styles from './requirements/requirements.module.css';
 
 type Index = RequirementIndexByIdsQuery['requirementIndexByIds'][number];
@@ -138,7 +139,8 @@ function LiteralResults({
             {highlightLiteral(hit.text, pattern)}
           </GlossaryText>
           <p className="muted">
-            {t(locale, 'requirements.metaId')} <code>{highlightLiteral(hit.id, pattern)}</code> ·{' '}
+            {t(locale, 'requirements.metaId')}{' '}
+            <code>{highlightLiteral(hit.identifier || hit.id, pattern)}</code> ·{' '}
             {t(locale, 'requirements.version', { version: hit.version })}
             {hit.archivedAt && <> · {t(locale, 'requirements.statusArchived')}</>}
           </p>
@@ -279,6 +281,12 @@ export default function ProjectSearch({
                     {hit.text}
                   </GlossaryText>
                   <p className="muted">
+                    <RequirementLabel
+                      projectId={projectId}
+                      id={hit.requirementId}
+                      assignedOnly
+                      format={(id) => `${id} · `}
+                    />
                     {t(locale, 'requirements.version', { version: hit.version })}
                   </p>
                   <Link

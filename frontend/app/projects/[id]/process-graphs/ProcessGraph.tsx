@@ -5,6 +5,8 @@ import type { ProcessGraphMode } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import { requirementURL } from '../../../../lib/rag';
 import { MermaidViewer } from '../../../components/MermaidViewer';
+import ResourceState from '../../../components/ResourceState';
+import { useRequirementIdentifiers } from '../RequirementIdentifiers';
 import { ProcessGraphDiagram } from './ProcessGraphDiagram';
 import styles from './process-graphs.module.css';
 import {
@@ -37,6 +39,11 @@ export function ProcessGraph({
   locale: Locale;
   projectId: string;
 }) {
+  const lookup = useRequirementIdentifiers(projectId, [
+    ...draft.nodes.flatMap((node) => (node.requirementId ? [node.requirementId] : [])),
+    ...draft.edges.flatMap((edge) => edge.evidence.map((source) => source.requirementId)),
+  ]);
+  const { labels: identifiers, displayId } = lookup;
   const heading = useId();
   const router = useRouter();
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -48,7 +55,10 @@ export function ProcessGraph({
   const partial = draft.partial ? t(locale, 'processGraph.partial') : undefined;
   const relation = (kind: string) => t(locale, `processGraph.edge.${kind}`);
 
-  const preview = previewOpen && requirements ? requirementGraphPreview(draft, projectId) : null;
+  const preview =
+    previewOpen && requirements && identifiers
+      ? requirementGraphPreview(draft, projectId, identifiers)
+      : null;
   const previewSource = previewOpen
     ? (preview?.source ?? processGraphMermaid(draft, projectId, '', relation))
     : '';
@@ -57,7 +67,7 @@ export function ProcessGraph({
         preview.nodes.map(({ alias, label, requirementId, version, href }) => [
           alias,
           {
-            label: `${label} · ${t(locale, 'processGraph.requirement', { id: requirementId, version })}`,
+            label: `${label} · ${t(locale, 'processGraph.requirement', { id: displayId(requirementId), version })}`,
             onSelect: () => router.push(href),
           },
         ]),
@@ -67,19 +77,28 @@ export function ProcessGraph({
   function downloadMermaid() {
     const origin = window.location.origin;
     if (requirements) {
-      download(requirementGraphMermaid(draft, projectId, origin, title), 'requirement-diagram.mmd');
+      download(
+        requirementGraphMermaid(draft, projectId, origin, title, identifiers),
+        'requirement-diagram.mmd',
+      );
     } else {
       download(processGraphMermaid(draft, projectId, origin, relation), 'process-graph.mmd');
     }
   }
 
   function downloadMarkdown() {
-    const text = requirementGraphMarkdown(draft, projectId, window.location.origin, {
-      heading: title,
-      connections,
-      relation,
-      partial,
-    });
+    const text = requirementGraphMarkdown(
+      draft,
+      projectId,
+      window.location.origin,
+      {
+        heading: title,
+        connections,
+        relation,
+        partial,
+      },
+      identifiers,
+    );
     download(text, 'requirement-diagram.md', 'text/markdown');
   }
 
@@ -89,15 +108,26 @@ export function ProcessGraph({
       <p>{t(locale, 'processGraph.sourceCount', { count: draft.sourceCount })}</p>
       {partial && <p className={styles.partial}>{partial}</p>}
       <div className={styles.downloads}>
-        <button type="button" onClick={downloadMermaid}>
+        <button
+          type="button"
+          onClick={downloadMermaid}
+          disabled={requirements && (lookup.loading || lookup.error)}
+        >
           {t(locale, 'processGraph.downloadMermaid')}
         </button>
         {requirements && (
-          <button type="button" onClick={downloadMarkdown}>
+          <button
+            type="button"
+            onClick={downloadMarkdown}
+            disabled={lookup.loading || lookup.error}
+          >
             {t(locale, 'processGraph.downloadMarkdown')}
           </button>
         )}
       </div>
+      {lookup.error && (
+        <ResourceState locale={locale} loading={false} error hasData={false} retry={lookup.retry} />
+      )}
       {kinds.length > 0 && (
         <ul className={styles.legend} aria-label={t(locale, 'processGraph.legend')}>
           {kinds.map((kind) => (
@@ -108,10 +138,17 @@ export function ProcessGraph({
           ))}
         </ul>
       )}
-      <ProcessGraphDiagram draft={draft} locale={locale} mode={mode} projectId={projectId} />
+      <ProcessGraphDiagram
+        identifiers={identifiers}
+        displayId={displayId}
+        draft={draft}
+        locale={locale}
+        mode={mode}
+        projectId={projectId}
+      />
       <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary>{t(locale, 'mermaid.open')}</summary>
-        {previewOpen && (
+        {previewOpen && (!requirements || (!!identifiers && !lookup.error)) && (
           <MermaidViewer
             diagramId={diagramId}
             source={previewSource}
@@ -124,7 +161,7 @@ export function ProcessGraph({
       <ul className={styles.graph}>
         {groups.map(({ from, branches }) => (
           <li className={styles.group} key={from.id}>
-            <Node node={from} locale={locale} projectId={projectId} />
+            <Node displayId={displayId} node={from} locale={locale} projectId={projectId} />
             <ul className={styles.branches}>
               {branches.map(({ edge, to }) => (
                 <li
@@ -135,7 +172,7 @@ export function ProcessGraph({
                     <span>{relation(edge.kind)}</span>
                     {edge.label && <strong>{edge.label}</strong>}
                   </div>
-                  <Node node={to} locale={locale} projectId={projectId} />
+                  <Node displayId={displayId} node={to} locale={locale} projectId={projectId} />
                   <details className={styles.evidence}>
                     <summary>{t(locale, 'processGraph.evidence')}</summary>
                     <ul>
@@ -157,7 +194,7 @@ export function ProcessGraph({
                             })}
                           >
                             {t(locale, 'processGraph.requirement', {
-                              id: source.requirementId,
+                              id: displayId(source.requirementId),
                               version: source.version,
                             })}
                           </Link>
@@ -172,7 +209,7 @@ export function ProcessGraph({
         ))}
         {isolated.map((node) => (
           <li key={node.id}>
-            <Node node={node} locale={locale} projectId={projectId} />
+            <Node displayId={displayId} node={node} locale={locale} projectId={projectId} />
           </li>
         ))}
       </ul>
@@ -180,13 +217,23 @@ export function ProcessGraph({
   );
 }
 
-function Node({ node, locale, projectId }: { node: GraphNode; locale: Locale; projectId: string }) {
+function Node({
+  node,
+  locale,
+  projectId,
+  displayId,
+}: {
+  displayId: (id: string) => string;
+  node: GraphNode;
+  locale: Locale;
+  projectId: string;
+}) {
   const { requirementId, version } = node;
   return (
     <div className={`${styles.node} ${styles.kind}`} data-kind={node.kind}>
       {requirementId && version ? (
         <Link href={requirementURL(projectId, requirementId, { sourceVersion: version })}>
-          {t(locale, 'processGraph.requirement', { id: requirementId, version })}
+          {t(locale, 'processGraph.requirement', { id: displayId(requirementId), version })}
         </Link>
       ) : (
         <span>{t(locale, `processGraph.node.${node.kind}`)}</span>

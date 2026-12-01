@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/generated';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import type { TestCaseError } from '../../../../lib/testCaseValidation';
+import { RequirementLabel } from '../RequirementIdentifiers';
 import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
@@ -163,7 +164,11 @@ export function SourceLink({
   const key = source.version == null ? 'testCases.sourceLink' : 'testCases.sourceLinkVersion';
   return (
     <Link href={sourceHref(projectId, source)}>
-      {t(locale, key, { id: source.requirementId, version: source.version ?? '' })}
+      <RequirementLabel
+        projectId={projectId}
+        id={String(source.requirementId)}
+        format={(id) => t(locale, key, { id, version: source.version ?? '' })}
+      />
     </Link>
   );
 }
@@ -189,7 +194,11 @@ export function SourceList({
             <>
               {' '}
               <button type="button" onClick={() => remove(index)}>
-                {t(locale, 'testCases.removeSource', { id: source.requirementId })}
+                <RequirementLabel
+                  projectId={projectId}
+                  id={String(source.requirementId)}
+                  format={(id) => t(locale, 'testCases.removeSource', { id })}
+                />
               </button>
             </>
           )}

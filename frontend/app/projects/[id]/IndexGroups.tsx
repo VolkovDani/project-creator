@@ -39,7 +39,10 @@ export default function IndexGroups({
         <GlossaryText sourceId={row.id} version={row.version}>
           {row.text}
         </GlossaryText>
-        <p className="muted">{t(locale, 'requirements.version', { version: row.version })}</p>
+        <p className="muted">
+          {row.identifier && `${row.identifier} · `}
+          {t(locale, 'requirements.version', { version: row.version })}
+        </p>
         <Link href={requirementURL(projectId, row.id)}>{t(locale, 'rag.source')}</Link>
         <RequirementIndexAction
           entry={row.entry}

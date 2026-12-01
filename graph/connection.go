@@ -154,14 +154,14 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	tableScope := ` FROM requirements WHERE workspace=$1 AND project_id=$2` + archived
 	values := []any{workspaceID, args.ProjectId}
 	if match != "" {
-		tableScope += ` AND (strpos(lower(text), lower($3)) > 0 OR strpos(lower(id), lower($3)) > 0)`
+		tableScope += ` AND (strpos(lower(text), lower($3)) > 0 OR strpos(lower(id), lower($3)) > 0 OR strpos(lower(identifier), lower($3)) > 0)`
 		values = append(values, match)
 	}
 	var total int32
 	if err = tx.QueryRowContext(ctx, `SELECT count(*)`+tableScope, values...).Scan(&total); err != nil {
 		return nil, errors.New("storage failure")
 	}
-	query := `SELECT id,project_id,text,version,created_at,updated_at,archived_at` + tableScope
+	query := `SELECT id,project_id,text,version,created_at,updated_at,archived_at,identifier` + tableScope
 	if args.After != nil {
 		query += fmt.Sprintf(` AND (created_at,id)>($%d,$%d)`, len(values)+1, len(values)+2)
 		values = append(values, key, id)
@@ -175,7 +175,7 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	items := []*Requirement{}
 	for rows.Next() {
 		p := &Requirement{}
-		if err = rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt); err != nil {
+		if err = rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt, &p.Identifier); err != nil {
 			return nil, errors.New("storage failure")
 		}
 		items = append(items, p)

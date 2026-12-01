@@ -65,6 +65,12 @@ async function fixture(page: Page, configured = true, olderDecisions = 0) {
         project: { id: 'demo', name: 'Демонстрация', goal: '', description: '' },
         analysisDefaultThreshold: 0.72,
       };
+    else if (name === 'RequirementIdentifiers')
+      data = {
+        requirementIdentifiers: records
+          .filter((record) => v.ids.includes(record.requirementId))
+          .map(({ requirementId: id }) => ({ id, identifier: id === '2' ? 'ПРАВИЛО-2' : null })),
+      };
     else if (name === 'ClassificationProgress')
       data = {
         classificationProgress: {
@@ -398,7 +404,7 @@ test('confirms only explicitly selected current model suggestions and reports a 
   await expect(
     page.getByText('Подтверждено: 1. Требуют повторной проверки: 1. Ошибки: 0.', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText('2 · Предложение изменилось', { exact: true })).toBeVisible();
+  await expect(page.getByText('ПРАВИЛО-2 · Предложение изменилось', { exact: true })).toBeVisible();
   expect(saves).toMatchObject([
     {
       requirementId: '1',

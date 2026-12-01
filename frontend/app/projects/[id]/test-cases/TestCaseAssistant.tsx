@@ -9,6 +9,7 @@ import {
   type TestCaseAssistanceCitationFieldsFragment,
 } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
+import { RequirementLabel } from '../RequirementIdentifiers';
 
 type Assistance = RequestTestCaseAssistanceMutation['requestTestCaseAssistance'];
 export type SuggestedCase = NonNullable<Assistance['draft']>;
@@ -105,7 +106,7 @@ export function TestCaseAssistant({
                 <p>{step.action}</p>
                 <p>{step.expectation}</p>
                 {step.question && <p>{step.question}</p>}
-                <Citations citations={step.citations} href={citationHref} />
+                <Citations projectId={projectId} citations={step.citations} href={citationHref} />
               </li>
             ))}
           </ol>
@@ -136,7 +137,7 @@ export function TestCaseAssistant({
               ) : finding.question ? (
                 <p>{finding.question}</p>
               ) : null}
-              <Citations citations={finding.citations} href={citationHref} />
+              <Citations projectId={projectId} citations={finding.citations} href={citationHref} />
             </section>
           ))}
         </>
@@ -166,9 +167,11 @@ function findingLabel(locale: Locale, status: string) {
 }
 
 function Citations({
+  projectId,
   citations,
   href,
 }: {
+  projectId: string;
   citations: TestCaseAssistanceCitationFieldsFragment[];
   href: Props['citationHref'];
 }) {
@@ -178,6 +181,12 @@ function Citations({
       {citations.map((cite) => (
         <li key={JSON.stringify([cite.requirementId, cite.version, cite.start, cite.end])}>
           <Link href={href(cite)}>{cite.quote}</Link>
+          <RequirementLabel
+            projectId={projectId}
+            id={cite.requirementId}
+            assignedOnly
+            format={(id) => ` · ${id}`}
+          />
         </li>
       ))}
     </ul>

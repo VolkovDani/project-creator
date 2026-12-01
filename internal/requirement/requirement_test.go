@@ -11,7 +11,20 @@ import (
 )
 
 func TestSharedFixtures(t *testing.T) {
-	data, err := os.ReadFile("../../contracts/requirement.fixtures.json")
+	for _, test := range []struct {
+		file     string
+		validate func(string) (string, []project.FieldError)
+	}{
+		{"requirement.fixtures.json", Validate},
+		{"requirement-identifier.fixtures.json", ValidateIdentifier},
+	} {
+		t.Run(test.file, func(t *testing.T) { checkStringFixtures(t, test.file, test.validate) })
+	}
+}
+
+func checkStringFixtures(t *testing.T, file string, validate func(string) (string, []project.FieldError)) {
+	t.Helper()
+	data, err := os.ReadFile("../../contracts/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +39,7 @@ func TestSharedFixtures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			out, errs := Validate(tc.Input)
+			out, errs := validate(tc.Input)
 			if out != tc.Normalized || !reflect.DeepEqual(errs, tc.Errors) {
 				t.Errorf("unexpected validation result: %q %+v", out, errs)
 			}

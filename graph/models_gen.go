@@ -146,8 +146,13 @@ type CreateProjectPayload struct {
 	Project     *Project
 	FieldErrors []*FieldError
 }
+type RequirementIdentifier struct {
+	ID         graphql.ID
+	Identifier *string
+}
 type Requirement struct {
 	HideSummary bool
+	Identifier  *string
 	ArchivedAt  *string
 	ID          graphql.ID
 	ProjectId   graphql.ID
@@ -157,15 +162,25 @@ type Requirement struct {
 	UpdatedAt   string
 }
 type CreateRequirementInput struct {
-	ProjectId graphql.ID
-	Text      string
+	Identifier *string
+	ProjectId  graphql.ID
+	Text       string
+}
+type SetRequirementIdentifierInput struct {
+	ID                 graphql.ID
+	ProjectId          graphql.ID
+	Version            int32
+	ExpectedIdentifier *string
+	Identifier         string
 }
 type UpdateRequirementInput struct {
-	ID           graphql.ID
-	ProjectId    graphql.ID
-	Version      int32
-	Text         string
-	ChangeReason *string
+	ExpectedIdentifier *string
+	Identifier         *string
+	ID                 graphql.ID
+	ProjectId          graphql.ID
+	Version            int32
+	Text               string
+	ChangeReason       *string
 }
 type RequirementTextRevision struct {
 	Version      int32
@@ -583,6 +598,10 @@ type EffectiveRequirementRevisionPayload struct {
 	Source      *TestCaseSource
 	FieldErrors []*FieldError
 }
+type RequirementIdentifiersArgs struct {
+	ProjectId graphql.ID
+	Ids       []graphql.ID
+}
 type TestCaseImpactArgs struct {
 	ProjectId graphql.ID
 	ID        graphql.ID
@@ -792,6 +811,9 @@ type ProjectsArgs struct {
 type ProjectsConnectionArgs struct {
 	First *int32
 	After *string
+}
+type SetRequirementIdentifierArgs struct {
+	Input SetRequirementIdentifierInput
 }
 type StartTestCaseImpactArgs struct {
 	ProjectId     graphql.ID

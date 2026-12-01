@@ -15,6 +15,7 @@ import { requirementURL } from '../../../../../lib/rag';
 import { useResource } from '../../../../../lib/useResource';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
+import { RequirementLabel } from '../../RequirementIdentifiers';
 import { caseHref, casesTag, sourceHref } from '../testCaseResources';
 import styles from './impact.module.css';
 import { caseFieldAnchor, impactHref } from './impactHref';
@@ -315,6 +316,12 @@ function ImpactEdit({
                 <li key={href}>
                   <Link href={href}>{citation.quote}</Link>
                   {' · '}
+                  <RequirementLabel
+                    projectId={projectId}
+                    id={citation.requirementId}
+                    assignedOnly
+                    format={(id) => `${id} · `}
+                  />
                   {t(locale, 'caseImpact.source', { version: citation.version })}
                 </li>
               );

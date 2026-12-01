@@ -3,6 +3,7 @@ package testcaseassistant
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +76,26 @@ func TestAssistantChecksAccessAndEffectiveBasisBeforeServingCachedOrNewResults(t
 	}
 	if _, err := s.Run(ctx, target); !errors.Is(err, ErrBasisChanged) || len(cache) != 1 {
 		t.Fatalf("changed basis: cache size=%d, error=%v", len(cache), err)
+	}
+}
+
+func TestReviewReportsUnknownEffectiveRevisionWithoutInference(t *testing.T) {
+	reader := &stubBasis{basis: Basis{
+		Fields: map[string]string{
+			"action:one":      "Submit",
+			"expectation:one": "Released",
+		},
+		Unresolved: []SourceRevision{{RequirementID: "rule", Version: 2}},
+	}}
+	model := &stubModel{generate: func() Result { t.Fatal("called model without effective evidence"); return Result{} }}
+	service := New(reader, model, stubCache{})
+	result, err := service.Run(t.Context(), Request{Workspace: "w", ProjectID: "p", CaseID: "case", Locale: "en", Mode: ReviewMode})
+	if err != nil || result.Review == nil || len(result.Review.Findings) != 1 {
+		t.Fatalf("review: %+v, %v", result, err)
+	}
+	finding := result.Review.Findings[0]
+	if finding.Status != UnknownCurrency || finding.FieldID != "expectation:one" ||
+		finding.QuestionKey != "testAssistant.ownerCurrencyQuestion" || !strings.Contains(finding.QuestionDetails, "rule (v2)") || len(finding.Citations) != 0 {
+		t.Fatalf("unexpected finding: %+v", finding)
 	}
 }

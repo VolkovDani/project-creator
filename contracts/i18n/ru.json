@@ -764,5 +764,7 @@
   "testAssistant.missingEvidence": "Нет подтверждающего источника",
   "testAssistant.unknownCurrency": "Действующая редакция неизвестна",
   "testAssistant.conflictingEvidence": "Действующие правила противоречат друг другу",
-  "testAssistant.provenance": "Версия модели и инструкции"
+  "testAssistant.provenance": "Версия модели и инструкции",
+  "testAssistant.ownerEvidenceQuestion": "Какое сохранённое правило описывает это ожидаемое поведение?",
+  "testAssistant.ownerCurrencyQuestion": "Какая сохранённая редакция действует для этого поведения? Возможные редакции: {candidates}"
 }

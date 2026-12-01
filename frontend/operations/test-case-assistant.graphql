@@ -9,7 +9,7 @@ mutation RequestTestCaseAssistance($input: TestCaseAssistanceInput!) {
       steps { action expectation question citations { ...TestCaseAssistanceCitationFields } }
     }
     findings {
-      status fieldId fieldQuote otherFieldId otherFieldQuote role state preconditions reason proposal question
+      status fieldId fieldQuote otherFieldId otherFieldQuote role state preconditions reason proposal question questionKey questionDetails
       citations { ...TestCaseAssistanceCitationFields }
     }
   }

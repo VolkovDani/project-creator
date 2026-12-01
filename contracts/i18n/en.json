@@ -764,5 +764,7 @@
   "testAssistant.missingEvidence": "Missing evidence",
   "testAssistant.unknownCurrency": "Effective revision unknown",
   "testAssistant.conflictingEvidence": "Conflicting effective rules",
-  "testAssistant.provenance": "Model and prompt version"
+  "testAssistant.provenance": "Model and prompt version",
+  "testAssistant.ownerEvidenceQuestion": "Which saved rule supports this expected behavior?",
+  "testAssistant.ownerCurrencyQuestion": "Which saved revision applies to this behavior? Candidates: {candidates}"
 }

@@ -44,6 +44,8 @@ type TestCaseAssistanceFinding struct {
 	Reason          string
 	Proposal        string
 	Question        string
+	QuestionKey     string
+	QuestionDetails string
 	Citations       []*TestCaseAssistanceCitation
 }
 type TestCaseAssistancePayload struct {

@@ -78,6 +78,9 @@ func (s *Service) Run(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if request.Mode == ReviewMode && len(basis.Sources) == 0 {
+		return reviewWithoutEffectiveSources(basis), nil
+	}
 	profile := s.model.TestCaseAssistantProfile()
 	key := cacheKey(request, basis, profile)
 	scope := Scope{request.Workspace, request.ProjectID}

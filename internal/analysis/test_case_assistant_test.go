@@ -16,7 +16,7 @@ import (
 func TestTestCaseAssistantUsesChatAdaptersAndResolvesReferences(t *testing.T) {
 	const document = "Notes 📋\n  Operators submit draft requests.\nSupervisors may release them."
 	const quote = "Operators submit draft requests."
-	const output = `{"title":"Submit a draft","role":"operator","initialState":"draft","preconditions":"A draft is open.","steps":[{"action":"Submit","expectation":"The draft enters approval.","question":"","refs":[2]}],"passCriteria":[]}`
+	const output = `{"title":"Submit a draft","role":"operator","initialState":"draft","preconditions":"A draft is open.","steps":[{"action":"Submit","expectation":"The draft enters approval.","question":"","refs":[2]}]}`
 	for _, provider := range []string{"ollama", "compatible"} {
 		t.Run(provider, func(t *testing.T) {
 			var calls int
@@ -89,7 +89,7 @@ func TestTestCaseAssistantUsesChatAdaptersAndResolvesReferences(t *testing.T) {
 			}
 			actual := result.Draft.Steps[0].Citations
 			want := testcaseassistant.Citation{RequirementID: "req-3", Version: 2, Start: 10, End: 10 + len(quote), Quote: quote}
-			if len(actual) != 1 || actual[0] != want {
+			if len(actual) != 1 || actual[0] != want || !slices.Equal(result.Draft.PassCriteria, []string{"The draft enters approval."}) {
 				t.Fatalf("citations = %+v, want %+v", actual, want)
 			}
 		})
@@ -98,18 +98,21 @@ func TestTestCaseAssistantUsesChatAdaptersAndResolvesReferences(t *testing.T) {
 
 func TestTestCaseAssistantValidatesReviewReferencesAndCaseFragments(t *testing.T) {
 	const document = "Operators must submit a draft for approval."
-	const output = `{"findings":[{"status":"discrepancy","fieldId":"criterion-9","fieldQuote":"Release immediately.","otherFieldId":"step-7","otherFieldQuote":"Wait for approval.","role":"operator","state":"draft","preconditions":"","reason":"The pass criterion contradicts the expected approval step.","proposal":"Wait for approval.","question":"","refs":[1]}]}`
+	const output = `{"findings":{"criterion:9":{"status":"discrepancy","otherFieldId":"expectation:7","role":"operator","state":"draft","preconditions":"","reason":"The pass criterion contradicts the expected approval step.","proposal":"Wait for approval.","question":"","refs":[1]},"expectation:7":{"status":"supported","otherFieldId":"","role":"operator","state":"draft","preconditions":"","reason":"The rule requires approval.","proposal":"","question":"","refs":[1]}}}`
 	scope := testcaseassistant.Basis{
 		Sources:    []testcaseassistant.Snapshot{{RequirementID: "real", Version: 2, Text: document}},
-		Fields:     map[string]string{"step-7": "Wait for approval.", "criterion-9": "Release immediately."},
+		Fields:     map[string]string{"expectation:7": "Wait for approval.", "criterion:9": "Release immediately.", "action:7": "Submit request."},
 		Unresolved: []testcaseassistant.SourceRevision{{RequirementID: "pending", Version: 3}},
 		Case:       &testcaseassistant.CaseContext{Revision: 7, Role: "operator", State: "draft"},
 	}
 	for name, content := range map[string]string{
-		"grounded":              output,
-		"unknown ref":           strings.Replace(output, `"refs":[1]`, `"refs":[2]`, 1),
-		"forged original range": strings.Replace(output, `"refs":[1]`, `"refs":[1],"citations":[{"requirementId":"real","version":2,"start":5}]`, 1),
-		"forged case fragment":  strings.Replace(output, `"otherFieldQuote":"Wait for approval."`, `"otherFieldQuote":"Release immediately."`, 1),
+		"grounded":                output,
+		"action as contradiction": strings.Replace(output, `"otherFieldId":"expectation:7"`, `"otherFieldId":"action:7"`, 1),
+		"missing finding":         strings.Replace(output, `,"expectation:7":{"status":"supported","otherFieldId":"","role":"operator","state":"draft","preconditions":"","reason":"The rule requires approval.","proposal":"","question":"","refs":[1]}`, "", 1),
+		"unresolved discrepancy":  strings.Replace(output, `"question":""`, `"question":"Which rule applies?"`, 1),
+		"unknown ref":             strings.Replace(output, `"refs":[1]`, `"refs":[2]`, 1),
+		"forged original range":   strings.Replace(output, `"refs":[1]`, `"refs":[1],"citations":[{"requirementId":"real","version":2,"start":5}]`, 1),
+		"forged case fragment":    strings.Replace(output, `"otherFieldId":"expectation:7"`, `"otherFieldId":"expectation:7","otherFieldQuote":"Release immediately."`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &chatSummary{
@@ -133,12 +136,13 @@ func TestTestCaseAssistantValidatesReviewReferencesAndCaseFragments(t *testing.T
 				}
 				return
 			}
-			if err != nil || result.Review == nil || len(result.Review.Findings) != 1 {
+			if err != nil || result.Review == nil || len(result.Review.Findings) != 2 {
 				t.Fatalf("unexpected review: %+v, %v", result, err)
 			}
 			finding := result.Review.Findings[0]
 			want := testcaseassistant.Citation{RequirementID: "real", Version: 2, Start: 0, End: len(document), Quote: document}
-			if finding.OtherFieldID != "step-7" || len(finding.Citations) != 1 || finding.Citations[0] != want {
+			if finding.OtherFieldID != "expectation:7" || finding.OtherFieldQuote != "Wait for approval." ||
+				finding.FieldQuote != "Release immediately." || len(finding.Citations) != 1 || finding.Citations[0] != want {
 				t.Fatalf("finding did not retain both field references and the cited rule: %+v", finding)
 			}
 		})
@@ -169,17 +173,18 @@ func TestTestCaseReviewSchemaRestrictsFieldIDsAndImpossibleStatuses(t *testing.T
 	s := &chatSummary{
 		verify: context.Context.Err,
 		complete: func(_ context.Context, _ []map[string]string, schema map[string]any) (string, error) {
-			finding := schema["properties"].(map[string]any)["findings"].(map[string]any)["items"].(map[string]any)
-			fields := finding["properties"].(map[string]any)
-			fieldIDs, _ := fields["fieldId"].(map[string]any)["enum"].([]string)
+			findings := schema["properties"].(map[string]any)["findings"].(map[string]any)
+			fieldIDs := findings["required"].([]string)
 			if !slices.Equal(fieldIDs, []string{"expectation:1"}) {
 				t.Errorf("unexpected field IDs: %v", fieldIDs)
 			}
+			finding := findings["properties"].(map[string]any)["expectation:1"].(map[string]any)
+			fields := finding["properties"].(map[string]any)
 			statuses, _ := fields["status"].(map[string]any)["enum"].([]testcaseassistant.Status)
 			if !slices.Equal(statuses, []testcaseassistant.Status{testcaseassistant.Supported, testcaseassistant.Discrepancy, testcaseassistant.MissingEvidence}) {
 				t.Errorf("unexpected statuses: %v", statuses)
 			}
-			return `{"findings":[]}`, nil
+			return `{"findings":{"expectation:1":{"status":"supported","otherFieldId":"","refs":[1]}}}`, nil
 		},
 	}
 	_, _ = s.GenerateTestCaseAssistance(t.Context(), testcaseassistant.ModelInput{

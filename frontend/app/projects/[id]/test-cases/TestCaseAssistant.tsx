@@ -129,7 +129,13 @@ export function TestCaseAssistant({
               {finding.otherFieldQuote && <blockquote>{finding.otherFieldQuote}</blockquote>}
               {finding.reason && <p>{finding.reason}</p>}
               {finding.proposal && <p>{finding.proposal}</p>}
-              {finding.question && <p>{finding.question}</p>}
+              {finding.questionKey === 'testAssistant.ownerCurrencyQuestion' ? (
+                <p>{t(locale, finding.questionKey, { candidates: finding.questionDetails })}</p>
+              ) : finding.questionKey === 'testAssistant.ownerEvidenceQuestion' ? (
+                <p>{t(locale, finding.questionKey)}</p>
+              ) : finding.question ? (
+                <p>{finding.question}</p>
+              ) : null}
               <Citations citations={finding.citations} href={citationHref} />
             </section>
           ))}

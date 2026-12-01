@@ -3,7 +3,7 @@ input TestCaseAssistanceInput { projectId: ID! mode: TestCaseAssistanceMode! cas
 type TestCaseAssistanceCitation { requirementId: ID! version: Int! start: Int! end: Int! quote: String! }
 type TestCaseDraftStep { action: String! expectation: String! question: String! citations: [TestCaseAssistanceCitation!]! }
 type TestCaseDraft { title: String! role: String! initialState: String! preconditions: String! steps: [TestCaseDraftStep!]! passCriteria: [String!]! }
-type TestCaseAssistanceFinding { status: String! fieldId: String! fieldQuote: String! otherFieldId: String! otherFieldQuote: String! role: String! state: String! preconditions: String! reason: String! proposal: String! question: String! citations: [TestCaseAssistanceCitation!]! }
+type TestCaseAssistanceFinding { status: String! fieldId: String! fieldQuote: String! otherFieldId: String! otherFieldQuote: String! role: String! state: String! preconditions: String! reason: String! proposal: String! question: String! questionKey: String! questionDetails: String! citations: [TestCaseAssistanceCitation!]! }
 type TestCaseAssistancePayload { status: String! provenance: String! draft: TestCaseDraft findings: [TestCaseAssistanceFinding!]! }
 
 type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int }

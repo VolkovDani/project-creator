@@ -39,18 +39,19 @@ const (
 )
 
 type Finding struct {
-	Status          Status     `json:"status"`
-	FieldID         string     `json:"fieldId"`
-	FieldQuote      string     `json:"fieldQuote"`
-	OtherFieldID    string     `json:"otherFieldId"`
-	OtherFieldQuote string     `json:"otherFieldQuote"`
-	Role            string     `json:"role"`
-	State           string     `json:"state"`
-	Preconditions   string     `json:"preconditions"`
-	Reason          string     `json:"reason"`
-	Proposal        string     `json:"proposal"`
-	Question        string     `json:"question"`
-	Citations       []Citation `json:"citations"`
+	Status                       Status     `json:"status"`
+	FieldID                      string     `json:"fieldId"`
+	FieldQuote                   string     `json:"fieldQuote"`
+	OtherFieldID                 string     `json:"otherFieldId"`
+	OtherFieldQuote              string     `json:"otherFieldQuote"`
+	Role                         string     `json:"role"`
+	State                        string     `json:"state"`
+	Preconditions                string     `json:"preconditions"`
+	Reason                       string     `json:"reason"`
+	Proposal                     string     `json:"proposal"`
+	Question                     string     `json:"question"`
+	Citations                    []Citation `json:"citations"`
+	QuestionKey, QuestionDetails string     `json:"-"`
 }
 
 type Report struct {

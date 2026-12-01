@@ -586,6 +586,8 @@ In the new-case editor, describe the behavior or open the editor from a selected
 
 Retrieval prioritizes linked rules and keyword matches within the current project. Only explicitly effective versions are sent as source text. The server verifies exact citations and case fragments against the saved basis and rejects results if the case or active evidence changed during generation. A citation verifies that a passage exists. Its relevance to a proposed outcome still needs review. Validated responses may be reused from the persistent AI cache.
 
+On the six-case synthetic assistant fixture, local Qwen2.5 7B (Ollama digest prefix `845dbda0ea48`, assistant profile `1b4ca3d86336`) passed two scenarios. It handled missing SMS evidence and unknown currency. The operator draft lacked a supporting citation, the criterion review failed validation, the model misclassified the affected operator branch, and it missed the conflict between effective rules. It proposed no edits to the unaffected branches in that run. Production reviews with no effective source now report the unresolved or missing evidence directly.
+
 ## Requirements
 
 Use **Add requirement** to open the create dialog. In **Search requirements**, submit an ID or text with Enter or **Search**. One submission shows case-insensitive ID and text matches from active and archived requirements, plus separate semantic results from the project's index. ID and text matches are available independently of the embedding provider. Text results mark the matching passage in its original casing and show the surrounding context. A matching ID is highlighted beside the requirement text. Open a result to see its details. The previous search URL redirects to this form.

@@ -82,7 +82,11 @@ func TestTestCaseAssistantLocalEvaluation(t *testing.T) {
 				if condition, ok := scenario.Conditions[id]; ok {
 					field = fmt.Sprintf("Role: %s. Object state: %s. %s", condition.Role, condition.State, field)
 				}
-				basis.Fields[id] = field
+				kind := "expectation:"
+				if strings.HasSuffix(id, "-criterion") {
+					kind = "criterion:"
+				}
+				basis.Fields[kind+id] = field
 			}
 			for _, source := range scenario.Unresolved {
 				basis.Unresolved = append(basis.Unresolved, testcaseassistant.SourceRevision{RequirementID: source.ID, Version: source.Version})
@@ -116,6 +120,11 @@ func TestTestCaseAssistantLocalEvaluation(t *testing.T) {
 			if result.Draft != nil {
 				evaluateTestCaseDraft(t, scenario, result.Draft, passages)
 			} else {
+				for i := range result.Review.Findings {
+					finding := &result.Review.Findings[i]
+					finding.FieldID = strings.TrimPrefix(strings.TrimPrefix(finding.FieldID, "expectation:"), "criterion:")
+					finding.OtherFieldID = strings.TrimPrefix(finding.OtherFieldID, "expectation:")
+				}
 				evaluateTestCaseReview(t, scenario, result.Review, passages)
 			}
 		})

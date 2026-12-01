@@ -63,6 +63,7 @@ func (r *Resolver) RequestTestCaseAssistance(ctx context.Context, args RequestTe
 					OtherFieldId: finding.OtherFieldID, OtherFieldQuote: finding.OtherFieldQuote,
 					Role: finding.Role, State: finding.State, Preconditions: finding.Preconditions,
 					Reason: finding.Reason, Proposal: finding.Proposal, Question: finding.Question,
+					QuestionKey: finding.QuestionKey, QuestionDetails: finding.QuestionDetails,
 					Citations: testCaseAssistanceCitations(finding.Citations),
 				})
 			}

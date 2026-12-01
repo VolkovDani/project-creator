@@ -84,6 +84,9 @@ test('screenshots: desktop projects and requirements', async ({ page }, testInfo
   ).toBeVisible();
   await page.getByRole('link', { name: 'Все проекты', exact: true }).click();
   const link = page.getByRole('link', { name: 'Контроль бизнес-требований', exact: true });
+  const projectList = page.getByRole('region', { name: 'Проекты', exact: true });
+  await expect(projectList).toHaveAttribute('aria-busy', 'false');
+  if (!(await link.isVisible())) await page.keyboard.press('End');
   await expect(link).toBeVisible();
   const directory = resolve('screenshots');
   await mkdir(directory, { recursive: true });
@@ -95,19 +98,22 @@ test('screenshots: desktop projects and requirements', async ({ page }, testInfo
     page.getByRole('heading', { name: 'Контроль бизнес-требований', exact: true }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'Требования', exact: true }).first().click();
-  for (const text of [
+  const list = page.locator('#requirements-list');
+  const samples = [
     'Менеджер может создавать проекты и описывать их цели.',
     'Требования сохраняются между перезапусками приложения.',
     'При одновременном редактировании система предотвращает потерю изменений.',
-  ]) {
-    await page.getByLabel('Текст требования').fill(text);
-    await page.getByRole('button', { name: 'Добавить требование' }).click();
-    const card = page
-      .locator('article.card')
-      .filter({ has: page.getByText(text, { exact: true }) });
-    await card.getByText('Полный исходный текст требования', { exact: true }).click();
-    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  ];
+  for (const text of samples) {
+    await page.getByRole('button', { name: 'Добавить требование', exact: true }).click();
+    const create = page.getByRole('dialog', { name: 'Добавить требование', exact: true });
+    await create.getByLabel('Текст требования').fill(text);
+    await create.getByRole('button', { name: 'Добавить требование', exact: true }).click();
+    await expect(create).toBeHidden();
+    await expect(list.getByRole('button', { name: text, exact: true })).toBeVisible();
   }
+  await list.getByRole('button', { name: samples[0], exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Сведения о требовании' })).toBeVisible();
   const requirements = resolve(directory, 'project-requirements-desktop.png');
   await page.screenshot({ path: requirements, fullPage: false });
   await testInfo.attach('Project requirements — 1920×1080', {

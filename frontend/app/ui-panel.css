@@ -1,0 +1,77 @@
+/*! Adapted brand palette and shadow from Untitled UI React.
+MIT License
+
+Copyright (c) 2025 Untitled UI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+
+.ui-panel h2 {
+  margin-top: 0;
+}
+.ui-panel fieldset {
+  margin-block: var(--space-4);
+  padding: var(--space-3);
+}
+.ui-panel [role="status"] {
+  padding: var(--space-1) var(--space-control);
+  border-inline-start: 3px solid var(--control-border);
+}
+.ui-panel .classification-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-control) var(--space-group);
+  margin-block: var(--space-group);
+}
+.ui-panel .classification-fields dt {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+.ui-panel .classification-fields dd {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+.ui-panel .classification-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-group);
+}
+.ui-panel .classification-groups ul {
+  padding: 0;
+  list-style: none;
+}
+.ui-panel .classification-groups button {
+  margin: var(--space-1) 0;
+  text-align: start;
+}
+.ui-panel .classification-groups button[aria-pressed="true"]:enabled {
+  font-weight: 750;
+  color: var(--action);
+  background: var(--action-tint);
+  border-color: var(--action);
+}
+.ui-panel .classification-selection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ui-panel .classification-selection input {
+  flex-shrink: 0;
+  margin: 0;
+}

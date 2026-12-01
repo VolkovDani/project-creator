@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AnalysisGroup,
   type AnalysisPairView,
@@ -19,10 +20,7 @@ import { analysisRules, validateAnalysisSelection } from '../../../lib/analysisV
 import { clientCache, query } from '../../../lib/client';
 import {
   AnalysisHistoryDocument,
-  type AnalysisHistoryQuery,
   AnalysisPairConnectionDocument,
-  type AnalysisPairConnectionQuery,
-  AnalysisPairPageDocument,
   AnalysisPairSourcesDocument,
   AnalysisPairTechnicalDocument,
   AnalysisRunMetadataDocument,
@@ -33,16 +31,23 @@ import {
   StartProjectAnalysisDocument,
 } from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
+import { offsetConnection } from '../../../lib/infinite';
 import { Latest } from '../../../lib/latest';
 import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
 import { requirementURL } from '../../../lib/rag';
 import { useInfinite } from '../../../lib/useInfinite';
-import { useListMode } from '../../../lib/useListMode';
 import { useResource } from '../../../lib/useResource';
+import { DesignIcon } from '../../components/DesignIcon';
 import Group from '../../components/Group';
-import { ListModeSelect, LoadMore } from '../../components/ListControls';
+import { LoadMore } from '../../components/ListControls';
+import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { VirtualList } from '../../components/VirtualList';
+import AnalysisHistoryActions from './AnalysisHistoryActions';
+import { GlossaryText } from './GlossaryActions';
+import { SourceText } from './GlossaryOriginal';
+import { MatchedText } from './MatchedText';
+import { RequirementLabel } from './RequirementIdentifiers';
 
 const outcomes: Record<string, string> = {
   possible_collision: 'analysis.outcome.collision',
@@ -66,8 +71,8 @@ const analysisErrorMessages: Record<string, string> = {
   INVALID_OUTPUT: 'analysis.error.INVALID_OUTPUT',
   PROFILE_CHANGED: 'analysis.error.PROFILE_CHANGED',
   SOURCE_CHANGED: 'analysis.error.SOURCE_CHANGED',
+  GLOSSARY_CHANGED: 'analysis.error.GLOSSARY_CHANGED',
 };
-type PairSummary = AnalysisPairConnectionQuery['analysisPairsConnection']['edges'][number]['node'];
 type LiveRun = AnalysisRun & { revision: string };
 function liveRun(snapshot: AnalysisSnapshot): LiveRun {
   return {
@@ -95,18 +100,29 @@ function SavedSource({
   locale,
   onSource,
   projectId,
+  analysisId,
 }: {
   source: Source;
   locale: Locale;
   onSource?: SourceHandler;
   projectId: string;
+  analysisId: string;
 }) {
   return (
     <div className="analysis-source">
       <p className="muted">
-        {source.id} · {t(locale, 'requirements.version', { version: source.version })}
+        <RequirementLabel projectId={projectId} id={source.id} /> ·{' '}
+        {t(locale, 'requirements.version', { version: source.version })}
       </p>
-      <p>{source.text}</p>
+      <SourceText
+        key={JSON.stringify([analysisId, source.id, source.version])}
+        analysisId={analysisId}
+        projectId={projectId}
+        requirementId={source.id}
+        version={source.version}
+        original={source.text}
+        locale={locale}
+      />
       <a
         href={requirementURL(projectId, source.id)}
         onClick={
@@ -237,12 +253,14 @@ function PairSources({
       {pair && (
         <>
           <SavedSource
+            analysisId={runId}
             projectId={projectId}
             source={pair.left}
             locale={locale}
             onSource={onSource}
           />
           <SavedSource
+            analysisId={runId}
             projectId={projectId}
             source={pair.right}
             locale={locale}
@@ -365,6 +383,33 @@ function PairTechnical({
           {pair.reusedFrom && (
             <p className="muted">{t(locale, 'analysis.reusedFrom', { id: pair.reusedFrom })}</p>
           )}
+          {!!pair.glossaryContext?.length && (
+            <section>
+              <h5>{t(locale, 'analysis.pair.glossaryContext')}</h5>
+              <dl>
+                {pair.glossaryContext.map((hint) => (
+                  <div key={hint.spelling}>
+                    <dt>
+                      {hint.spelling}
+                      {hint.name && hint.name !== hint.spelling && ` · ${hint.name}`}
+                      {hint.version != null &&
+                        ` · ${t(locale, 'requirements.version', { version: hint.version })}`}
+                    </dt>
+                    <dd>
+                      {hint.ambiguous ? (
+                        <p>{t(locale, 'analysis.pair.ambiguousGlossary')}</p>
+                      ) : (
+                        <>
+                          {hint.definition && <p className="user-content">{hint.definition}</p>}
+                          {hint.context && <p className="user-content">{hint.context}</p>}
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
         </>
       )}
     </>
@@ -384,7 +429,14 @@ function PairList({
   locale: Locale;
   onSource?: SourceHandler;
 }) {
-  const { mode, setMode } = useListMode();
+  const tags = useMemo(
+    () => [
+      `project:${projectId}:analysis:${run.id}:${group.key}`,
+      `project:${projectId}:requirements`,
+      `project:${projectId}:glossary`,
+    ],
+    [projectId, run.id, group.key],
+  );
   const loader = useCallback(
     async (after: string | null) =>
       (
@@ -397,108 +449,38 @@ function PairList({
             after,
             ...groupFilter(group.key),
           },
-          {
-            tags: [
-              `project:${projectId}:analysis:${run.id}:${group.key}`,
-              `project:${projectId}:requirements`,
-            ],
-          },
+          { tags },
         )
       ).analysisPairsConnection,
-    [projectId, run.id, group.key],
+    [projectId, run.id, group.key, tags],
   );
   const infinite = useInfinite({
     identity: `pairs:${projectId}:${run.id}:${group.key}`,
-    tags: [
-      `project:${projectId}:analysis:${run.id}:${group.key}`,
-      `project:${projectId}:requirements`,
-    ],
+    tags,
     load: loader,
-    enabled: mode === 'infinite',
   });
   const more = useCallback(() => {
     if (!infinite.loading && !infinite.error && infinite.hasNextPage)
       void infinite.loadMore().catch(() => {});
   }, [infinite.loading, infinite.error, infinite.hasNextPage, infinite.loadMore]);
-  const [offset, setOffset] = useState(0);
-  const [pagedPairs, setPairs] = useState<PairSummary[]>([]);
-  const [pageLoading, setLoading] = useState(true);
-  const [pageError, setError] = useState(false);
-  const latest = useRef(new Latest());
-  const load = useCallback(async () => {
-    if (mode !== 'pages') return;
-    const generation = latest.current.begin();
-    setLoading(true);
-    try {
-      const data = await query(
-        AnalysisPairPageDocument,
-        {
-          projectId,
-          analysisId: run.id,
-          limit: 20,
-          offset,
-          ...groupFilter(group.key),
-        },
-        {
-          tags: [
-            `project:${projectId}:analysis:${run.id}:${group.key}`,
-            `project:${projectId}:requirements`,
-          ],
-        },
-      );
-      if (latest.current.isCurrent(generation)) {
-        setPairs(data.analysisPairs);
-        setError(false);
-      }
-    } catch {
-      if (latest.current.isCurrent(generation)) {
-        setError(true);
-      }
-    } finally {
-      if (latest.current.isCurrent(generation)) setLoading(false);
-    }
-  }, [projectId, run.id, offset, group.key, mode]);
-  useInvalidation(
-    [`project:${projectId}:analysis:${run.id}:${group.key}`, `project:${projectId}:requirements`],
-    () => void load(),
-    () => {
-      latest.current.invalidate();
-      setPairs([]);
-    },
-  );
-  useEffect(() => {
-    void load();
-    return () => latest.current.invalidate();
-  }, [load]);
-  useEffect(() => {
-    if (offset >= group.count && offset > 0)
-      setOffset(Math.max(0, Math.floor((group.count - 1) / 20) * 20));
-  }, [group.count, offset]);
-  const pairs = mode === 'pages' ? pagedPairs : infinite.rows;
-  const loading = mode === 'pages' ? pageLoading : infinite.loading;
-  const error = mode === 'pages' ? pageError : infinite.error;
+  const { rows: pairs, loading, error } = infinite;
   return (
     <>
-      <ListModeSelect locale={locale} mode={mode} onChange={setMode} />
       <ResourceState
         locale={locale}
         loading={loading}
         error={error}
-        hasData={mode === 'pages' ? pagedPairs.length > 0 || !pageLoading : infinite.loaded}
-        retry={() => {
-          if (mode === 'pages') void load();
-          else void infinite.retry().catch(() => {});
-        }}
+        hasData={infinite.loaded}
+        retry={() => void infinite.retry().catch(() => {})}
       />
       {!loading && !error && group.count === 0 && (
         <p className="muted">{t(locale, 'analysis.group.empty')}</p>
       )}
       <VirtualList
-        identity={`pairs:${projectId}:${run.id}:${group.key}:${mode}:${offset}`}
-        overscan={mode === 'pages' ? 20 : 4}
+        identity={`pairs:${projectId}:${run.id}:${group.key}`}
         items={pairs}
         keyOf={(pair) => pair.id}
-        onEndReached={mode === 'infinite' ? more : undefined}
+        onEndReached={more}
         restoreScroll={false}
         estimatedRowHeight={650}
         renderItem={(pair) => (
@@ -508,18 +490,37 @@ function PairList({
             data-pair-id={pair.id}
             aria-label={t(locale, 'analysis.pair.position', { number: pair.position + 1 })}
           >
-            <h4>{t(locale, 'analysis.pair.position', { number: pair.position + 1 })}</h4>
+            <h4>
+              <DesignIcon name="classification" className={rowStyles.desktopIcon} />
+              {t(locale, 'analysis.pair.position', { number: pair.position + 1 })}
+            </h4>
             {pair.status === 'completed' && (
               <>
-                <p>
-                  {pair.isExactDuplicate
-                    ? t(locale, 'analysis.exactDuplicateExplanation')
-                    : pair.explanation || t(locale, 'analysis.pair.noExplanation')}
-                </p>
+                {pair.explanation && !pair.isExactDuplicate ? (
+                  <GlossaryText className="user-content">
+                    <MatchedText
+                      projectId={projectId}
+                      text={pair.explanation}
+                      matches={pair.explanationMatches ?? []}
+                      locale={locale}
+                    />
+                  </GlossaryText>
+                ) : (
+                  <p>
+                    {pair.isExactDuplicate
+                      ? t(locale, 'analysis.exactDuplicateExplanation')
+                      : t(locale, 'analysis.pair.noExplanation')}
+                  </p>
+                )}
                 {!pair.isExactDuplicate && (
                   <p className="muted">{t(locale, 'analysis.pair.modelSuggestion')}</p>
                 )}
               </>
+            )}
+            {pair.glossaryStale && (
+              <p role="status" className="muted">
+                {t(locale, 'analysis.pair.glossaryStale')}
+              </p>
             )}
             {(pair.status === 'pending' || pair.status === 'running') && (
               <p role="status">{t(locale, `analysis.pair.${pair.status}`)}</p>
@@ -571,64 +572,48 @@ function PairList({
           </article>
         )}
       />
-      {mode === 'infinite' && <LoadMore locale={locale} {...infinite} loadMore={more} />}
-      {mode === 'pages' && group.count > 20 && (
-        <nav
-          aria-label={t(locale, 'analysis.pages', {
-            name: t(locale, `analysis.group.${group.key}`),
-          })}
-        >
-          <button
-            type="button"
-            disabled={loading || offset === 0}
-            onClick={() => setOffset((value) => Math.max(0, value - 20))}
-          >
-            {t(locale, 'analysis.previous')}
-          </button>
-          <span>
-            {t(locale, 'analysis.pageRange', {
-              from: offset + 1,
-              to: Math.min(offset + 20, group.count),
-              total: group.count,
-            })}
-          </span>
-          <button
-            type="button"
-            disabled={loading || offset + 20 >= group.count}
-            onClick={() => setOffset((value) => value + 20)}
-          >
-            {t(locale, 'analysis.next')}
-          </button>
-        </nav>
-      )}
+      <LoadMore locale={locale} {...infinite} loadMore={more} />
     </>
   );
 }
 
 export default function Analysis({
   projectId,
+  defaultThreshold,
   locale,
   onSource,
+  historyView = false,
 }: {
   projectId: string;
+  defaultThreshold: number;
   locale: Locale;
   onSource?: SourceHandler;
+  historyView?: boolean;
 }) {
   const [run, setRun] = useState<LiveRun | null>();
+  const runRef = useRef(run);
+  runRef.current = run;
+  const [retentionDays, setRetentionDays] = useState<number>();
+  const tags = useMemo(
+    () => [
+      `project:${projectId}:analysis`,
+      `project:${projectId}:analysis-history`,
+      `project:${projectId}:requirements`,
+    ],
+    [projectId],
+  );
   const [selected, setSelected] = useState('');
   const [mode, setMode] = useState(analysisRules.defaultMode);
-  const [threshold, setThreshold] = useState(String(analysisRules.defaultThreshold));
+  const [thresholdOverride, setThresholdOverride] = useState<string>();
+  const threshold = thresholdOverride ?? String(defaultThreshold);
   const [replacementStrategy, setReplacementStrategy] = useState<'wait' | 'cancel'>('wait');
   const thresholdValue = threshold.trim() === '' ? NaN : Number(threshold);
   const selectionValidation = validateAnalysisSelection({ mode, threshold: thresholdValue });
   const validSelection = selectionValidation.errors.length === 0;
-  const [historyOffset, setHistoryOffset] = useState(0);
-  const [history, setHistory] = useState<AnalysisHistoryQuery['analysisHistory']>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const latest = useRef(new Latest());
-  const historyLatest = useRef(new Latest());
   const operation = useRef(0);
   const context = useRef(projectId);
   const active = useRef(true);
@@ -641,11 +626,12 @@ export default function Analysis({
     const generation = latest.current.begin();
     setLoading(true);
     const epoch = operation.current;
+    const runAtStart = runRef.current;
     try {
       const data = await query(
         ProjectAnalysisSummaryDocument,
-        { projectId, analysisId: selected || null },
-        { tags: [`project:${projectId}:analysis`, `project:${projectId}:requirements`] },
+        { projectId, analysisId: selected || null, withRetention: historyView },
+        { tags },
       );
       if (
         active.current &&
@@ -653,11 +639,15 @@ export default function Analysis({
         operation.current === epoch &&
         latest.current.isCurrent(generation)
       ) {
-        setRun((current) =>
-          data.projectAnalysis
-            ? acceptSnapshot(current, liveRun(data.projectAnalysis))
-            : (current ?? null),
-        );
+        setRetentionDays(data.analysisDeletionRetentionDays);
+        const snapshot = data.projectAnalysis ? liveRun(data.projectAnalysis) : null;
+        // A confirmed latest run can be older or absent after retention cleanup.
+        // Preserve progress that arrived while the query was in flight.
+        setRun((current) => {
+          if (current === runAtStart && current?.id !== snapshot?.id) return snapshot;
+          return snapshot ? acceptSnapshot(current, snapshot) : (current ?? null);
+        });
+        if (selected && !snapshot) setSelected('');
         setError(false);
       }
     } catch {
@@ -667,7 +657,7 @@ export default function Analysis({
     } finally {
       if (active.current && latest.current.isCurrent(generation)) setLoading(false);
     }
-  }, [projectId, selected]);
+  }, [projectId, selected, tags, historyView]);
   useEffect(() => {
     active.current = true;
     operation.current++;
@@ -681,47 +671,42 @@ export default function Analysis({
       latest.current.invalidate();
     };
   }, [load]);
-  const loadHistory = useCallback(async () => {
-    const generation = historyLatest.current.begin();
-    const epoch = operation.current;
-    try {
+  const historyLoader = useCallback(
+    async (after: string | null) => {
+      const size = 20;
       const data = await query(
         AnalysisHistoryDocument,
-        { projectId, limit: 20, offset: historyOffset },
-        { tags: [`project:${projectId}:analysis`, `project:${projectId}:requirements`] },
+        { projectId, limit: size + 1, offset: Number(after) },
+        { tags },
       );
-      if (
-        active.current &&
-        context.current === projectId &&
-        operation.current === epoch &&
-        historyLatest.current.isCurrent(generation)
-      )
-        setHistory(data.analysisHistory);
-    } catch {
-      if (active.current && operation.current === epoch) setError(true);
-    }
-  }, [projectId, historyOffset]);
-  useEffect(() => {
-    void loadHistory();
-    return () => historyLatest.current.invalidate();
-  }, [loadHistory]);
+      return offsetConnection(data.analysisHistory, after, size);
+    },
+    [projectId, tags],
+  );
+  const historyList = useInfinite({
+    identity: `analysis-history:${projectId}`,
+    tags,
+    enabled: historyView,
+    load: historyLoader,
+  });
+  const history = historyList.rows;
+  function moreHistory() {
+    if (historyList.hasNextPage && !historyList.loading && !historyList.error)
+      void historyList.loadMore().catch(() => {});
+  }
   useInvalidation(
-    [`project:${projectId}:analysis`, `project:${projectId}:requirements`],
+    tags,
     () => {
       void load();
-      void loadHistory();
     },
     () => {
       operation.current++;
       latest.current.invalidate();
       setRun(undefined);
-      setHistory([]);
       setBusy(false);
       setError(false);
     },
   );
-  const runRef = useRef(run);
-  runRef.current = run;
   useAnalysisProgress(projectId, (snapshot) => {
     if (selected && selected !== snapshot.id) return;
     const previous = runRef.current;
@@ -737,7 +722,8 @@ export default function Analysis({
           clientCache.invalidate([`project:${projectId}:analysis:${next.id}:${group.key}`]);
       }
     }
-    if (previous && previous.id !== next.id) void loadHistory();
+    if (historyView && previous && previous.id !== next.id)
+      void historyList.refresh().catch(() => {});
     runRef.current = next;
     setRun(next);
     setLoading(false);
@@ -805,7 +791,6 @@ export default function Analysis({
         }
         setSelected('');
         setLoading(false);
-        void loadHistory();
       }
     } catch {
       if (active.current && context.current === projectId && operation.current === epoch)
@@ -814,6 +799,18 @@ export default function Analysis({
       if (active.current && context.current === projectId && operation.current === epoch)
         setBusy(false);
     }
+  }
+  function historyLabel(
+    item: Pick<AnalysisRun, 'createdAt' | 'generatorProfile' | 'deletionScheduledFor'>,
+  ) {
+    return [
+      item.createdAt,
+      item.generatorProfile,
+      item.deletionScheduledFor &&
+        `${t(locale, 'analysis.deletionDeadline')} ${new Date(item.deletionScheduledFor).toLocaleString(locale)}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
   const heading = `analysis-heading-${encodeURIComponent(projectId)}`;
   const status = busy ? 'running' : run?.status;
@@ -830,7 +827,7 @@ export default function Analysis({
   const groups = run ? groupPairs(run) : [];
   const parametersChanged =
     !!run && (mode !== run.mode || thresholdValue !== run.similarityThreshold);
-  const retryable = !selected && !!run && canRetryPairs(run);
+  const retryable = !historyView && !selected && !!run && canRetryPairs(run);
   const candidatesKnown = !!run && run.totalPairs != null;
   const layaPools = run ? getLayaPools(run) : null;
   const hasLayaPipeline =
@@ -843,123 +840,142 @@ export default function Analysis({
         run.layaSkippedPairs >
         0);
   return (
-    <section aria-labelledby={heading}>
-      <h2 id={heading}>{t(locale, 'analysis.title')}</h2>
-      <p>{t(locale, 'analysis.help')}</p>
-      <p>{t(locale, 'analysis.disclaimer')}</p>
-      <label>
-        {t(locale, 'analysis.mode')}{' '}
-        <select value={mode} onChange={(event) => setMode(event.target.value)} disabled={busy}>
-          <option value="related">{t(locale, 'analysis.mode.related')}</option>
-          <option value="all">{t(locale, 'analysis.mode.all')}</option>
-        </select>
-      </label>
-      {mode === 'related' && (
-        <label>
-          {t(locale, 'analysis.threshold')}{' '}
-          <input
-            type="number"
-            min={analysisRules.minThreshold}
-            max={analysisRules.maxThreshold}
-            step="0.01"
-            value={threshold}
-            onChange={(event) => setThreshold(event.target.value)}
-            disabled={busy}
-          />
-        </label>
+    <section className="ui-panel" aria-labelledby={heading}>
+      <h2 id={heading}>{t(locale, historyView ? 'analysis.history' : 'analysis.title')}</h2>
+      {!historyView && (
+        <>
+          <p>{t(locale, 'analysis.help')}</p>
+          <p>
+            <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/external-proposals`}>
+              {t(locale, 'externalProposals.title')}
+            </Link>
+          </p>
+        </>
       )}
-      <p className="muted">
-        {t(locale, 'analysis.thresholdHelp', {
-          min: analysisRules.minThreshold,
-          max: analysisRules.maxThreshold,
-        })}
-      </p>
-      {selectionValidation.errors.map((error) => (
-        <p role="alert" key={error.path.join('.')}>
-          {t(locale, error.messageKey, error.params)}
-        </p>
-      ))}
-      <button
-        type="button"
-        disabled={!validSelection || busy || run?.status === 'running'}
-        onClick={() => void changeAnalysis()}
-      >
-        {t(locale, busy ? 'analysis.starting' : run ? 'analysis.newRun' : 'analysis.start')}
-      </button>
-      {run?.status === 'running' && parametersChanged && !selected && (
-        <fieldset>
-          <legend>{t(locale, 'analysis.replacement.strategy')}</legend>
+      {(!historyView || run) && <p>{t(locale, 'analysis.disclaimer')}</p>}
+      {!historyView && (
+        <>
           <label>
-            <input
-              type="radio"
-              name={`analysis-replacement-${projectId}`}
-              value="wait"
-              checked={replacementStrategy === 'wait'}
-              onChange={() => setReplacementStrategy('wait')}
-              disabled={busy}
-            />
-            {t(locale, 'analysis.replacement.wait')}
+            {t(locale, 'analysis.mode')}{' '}
+            <select value={mode} onChange={(event) => setMode(event.target.value)} disabled={busy}>
+              <option value="related">{t(locale, 'analysis.mode.related')}</option>
+              <option value="all">{t(locale, 'analysis.mode.all')}</option>
+            </select>
           </label>
-          <label>
-            <input
-              type="radio"
-              name={`analysis-replacement-${projectId}`}
-              value="cancel"
-              checked={replacementStrategy === 'cancel'}
-              onChange={() => setReplacementStrategy('cancel')}
-              disabled={busy}
-            />
-            {t(locale, 'analysis.replacement.cancel')}
-          </label>
+          {mode === 'related' && (
+            <label>
+              {t(locale, 'analysis.threshold')}{' '}
+              <input
+                type="number"
+                min={analysisRules.minThreshold}
+                max={analysisRules.maxThreshold}
+                step={Number(defaultThreshold.toFixed(2)) === defaultThreshold ? 0.01 : 'any'}
+                value={threshold}
+                onChange={(event) => setThresholdOverride(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+          )}
+          <p className="muted">
+            {t(locale, 'analysis.thresholdHelp', {
+              min: analysisRules.minThreshold,
+              max: analysisRules.maxThreshold,
+            })}
+          </p>
+          {selectionValidation.errors.map((error) => (
+            <p role="alert" key={error.path.join('.')}>
+              {t(locale, error.messageKey, error.params)}
+            </p>
+          ))}
           <button
+            className="primary-action"
             type="button"
-            disabled={!validSelection || busy}
-            onClick={() => void changeAnalysis('replace')}
+            disabled={!validSelection || busy || run?.status === 'running'}
+            onClick={() => void changeAnalysis()}
           >
-            {t(locale, 'analysis.replacement.submit')}
+            {t(locale, busy ? 'analysis.starting' : run ? 'analysis.newRun' : 'analysis.start')}
           </button>
-        </fieldset>
+          {run?.status === 'running' && parametersChanged && !selected && (
+            <fieldset>
+              <legend>{t(locale, 'analysis.replacement.strategy')}</legend>
+              <label>
+                <input
+                  type="radio"
+                  name={`analysis-replacement-${projectId}`}
+                  value="wait"
+                  checked={replacementStrategy === 'wait'}
+                  onChange={() => setReplacementStrategy('wait')}
+                  disabled={busy}
+                />
+                {t(locale, 'analysis.replacement.wait')}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name={`analysis-replacement-${projectId}`}
+                  value="cancel"
+                  checked={replacementStrategy === 'cancel'}
+                  onChange={() => setReplacementStrategy('cancel')}
+                  disabled={busy}
+                />
+                {t(locale, 'analysis.replacement.cancel')}
+              </label>
+              <button
+                type="button"
+                disabled={!validSelection || busy}
+                onClick={() => void changeAnalysis('replace')}
+              >
+                {t(locale, 'analysis.replacement.submit')}
+              </button>
+            </fieldset>
+          )}
+        </>
       )}
-      {(history.length > 0 || historyOffset > 0) && (
+      {historyView && historyList.error && (
+        <ResourceState
+          locale={locale}
+          loading={false}
+          error
+          hasData={history.length > 0}
+          retry={() => void historyList.retry().catch(() => {})}
+        />
+      )}
+      {historyView && historyList.loaded && !historyList.error && !history.length && (
+        <p>{t(locale, 'analysis.historyEmpty')}</p>
+      )}
+      {historyView && history.length > 0 && (
         <div>
           <label>
             {t(locale, 'analysis.history')}{' '}
-            <select value={selected} onChange={(event) => setSelected(event.target.value)}>
+            <select
+              value={selected}
+              onChange={(event) => setSelected(event.target.value)}
+              size={historyList.hasNextPage || history.length > 20 ? 6 : undefined}
+              onScroll={(event) => {
+                const list = event.currentTarget;
+                if (list.scrollTop + list.clientHeight >= list.scrollHeight - 2) moreHistory();
+              }}
+            >
               <option value="">{t(locale, 'analysis.latest')}</option>
               {selected && run && !history.some((item) => item.id === selected) && (
-                <option value={selected}>
-                  {run.createdAt} · {run.generatorProfile}
-                </option>
+                <option value={selected}>{historyLabel(run)}</option>
               )}
               {history.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.createdAt} · {item.generatorProfile}
+                  {historyLabel(item)}
                 </option>
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            disabled={historyOffset === 0}
-            onClick={() => setHistoryOffset((value) => Math.max(0, value - 20))}
-          >
-            {t(locale, 'analysis.previous')}
-          </button>
-          <button
-            type="button"
-            disabled={history.length < 20}
-            onClick={() => setHistoryOffset((value) => value + 20)}
-          >
-            {t(locale, 'analysis.next')}
-          </button>
+          <LoadMore locale={locale} {...historyList} loadMore={moreHistory} />
         </div>
       )}
-      {run?.status === 'running' && (
+      {!historyView && run?.status === 'running' && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('cancel')}>
           {t(locale, 'analysis.cancel')}
         </button>
       )}
-      {run?.status === 'running' && (
+      {!historyView && run?.status === 'running' && (
         <button
           type="button"
           disabled={busy}
@@ -968,6 +984,17 @@ export default function Analysis({
           {t(locale, 'analysis.refresh')}
         </button>
       )}
+      {historyView &&
+        run &&
+        (!selected || run.id === selected) &&
+        (run.status === 'completed' || run.status === 'failed') && (
+          <AnalysisHistoryActions
+            key={run.id}
+            run={run}
+            retentionDays={retentionDays}
+            locale={locale}
+          />
+        )}
       {retryable && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('retry')}>
           {t(locale, 'analysis.retryFailed')}
@@ -1090,7 +1117,7 @@ export default function Analysis({
                         : undefined
                     }
                   >
-                    {id}
+                    <RequirementLabel projectId={projectId} id={id} />
                   </a>
                 </li>
               ))}
@@ -1124,6 +1151,7 @@ export default function Analysis({
           {!candidatesKnown &&
             run.sources.map((source) => (
               <SavedSource
+                analysisId={run.id}
                 projectId={projectId}
                 key={`${source.id}:${source.version}`}
                 source={source}

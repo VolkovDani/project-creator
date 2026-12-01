@@ -4,6 +4,10 @@
 
 From the root of the cloned repository:
 
+On a fresh installation, `./project-creator setup` starts PostgreSQL, the backend and the frontend and checks the UI/API. It downloads no model weights. On an existing CLI installation, the same command reuses the saved device. Use `setup --device none --switch-device` to switch back to CRUD while preserving data and model pins.
+
+To prepare local models on a fresh installation, choose the device explicitly.
+
 ```bash
 ./project-creator setup --device cpu
 # or Intel Arc:
@@ -19,16 +23,102 @@ From the root of the cloned repository:
 ./project-creator setup --device npu --ollama-device arc --gpu-id 0
 ```
 
-`setup` explicitly authorizes downloading local weights, containers, and required NPU dependencies. It prepares configuration, downloads and pins models, exports Qwen if needed, starts the runtime and Compose, and checks the UI/API, indexing, and real analysis of three synthetic pairs. On success it prints the application URL. You do not need to create `.env`, copy digests by hand, export weights manually, or start a second terminal.
+For local inference, `setup` explicitly authorizes downloading local weights, containers, and required NPU dependencies. It prepares configuration, downloads and pins models, exports Qwen if needed, starts the runtime and Compose, and checks the UI/API, indexing, and real analysis of three synthetic pairs. On success it prints the application URL. You do not need to create `.env`, copy digests by hand, export weights manually, or start a second terminal.
 
 ```bash
-./project-creator up       # restart and run the full AI check
+./project-creator up       # restart and verify the configured roles
 ./project-creator doctor   # diagnose without downloading models
 ./project-creator down     # stop while preserving all volumes/weights
 ./project-creator --lang en doctor
 ```
 
 `up` uses prepared weights; it does not run `ollama pull`, snapshot downloads, `uv pip install`, or the exporter. Container builds may access registries and dependency repositories. `doctor` checks the environment, UI/API availability, and installed model pins; it does not run inference or claim model quality. The diagnostic-tool container starts with `--pull never`.
+
+## Start both local checkouts with one CLI
+
+Keep Project Creator and Models Configurator in separate checkouts. Configure the desired model profiles, local weights and any hardware Compose overlays in the Models Configurator checkout. For a first start without model profiles, the CLI can create an empty inventory from its example. See [Models Configurator installation](https://github.com/VolkovDani/models-configurator/blob/develop/README.md).
+
+From Project Creator, register the manager checkout and start both stacks.
+
+```sh
+./project-creator setup --models-configurator-dir ../models-configurator
+./project-creator doctor
+```
+
+The CLI remembers the absolute checkout path and Compose project name. Use `down` before linking a different checkout. Later, `./project-creator up` starts Models Configurator before Project Creator, and `./project-creator down` stops them in reverse order. The manager keeps its private configuration and both projects keep their volumes. `doctor` checks running services.
+
+Choose each role explicitly. Set its runtime to `openai-compatible`, its URL to `http://models-configurator:8317/v1` and its model to the ID from the manager inventory. For an existing installation that uses the bundled Ollama classifier, keep the selected local device such as `arc`. For API-only roles with no bundled classifier, choose `--device remote`. Use `--switch-device` when changing a saved device.
+
+## Record classification through Models Configurator
+
+Add D3 or Laya with role `decision` in Models Configurator and copy the full ID from `GET /v1/models`. For System One D3, set these values in Project Creator's private `.env`.
+
+```dotenv
+PROJECT_CREATOR_RECORD_CLASSIFIER=systemone-review
+PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=managed
+PROJECT_CREATOR_RECORD_CLASSIFIER_URL=http://models-configurator:8317/v1
+PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE=<full manager profile ID>
+PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL=d3:4b
+PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST=<full artifact SHA-256>
+```
+
+The model tag and digest describe the verified artifact. The profile ID identifies its deployment in Models Configurator. For `laya-review`, the application uses the pinned Laya tag and digest, and the profile ID must select that same artifact. See [local decision model setup](https://github.com/VolkovDani/models-configurator/blob/develop/docs/decision-models.md).
+
+When all model roles use the manager API, use `./project-creator setup --device remote --switch-device --models-configurator-dir ../models-configurator` to switch an existing installation. The manager remains local. The classification workflow keeps confirmed decisions and records the managed profile for new work. Existing installations can continue using `PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=ollama` with their direct local Ollama endpoint.
+
+## Remote generation and embeddings
+
+When both embeddings and generation use Models Configurator and the record classifier still uses the bundled Ollama service, keep the local device selected (for example `--device arc`). This keeps Ollama available for classification and connects the backend to the manager network for the other two roles.
+
+Use `--device remote` to run the application on a machine without Ollama, an NPU, or local model weights. Use Docker Compose 2.20.2 or later for the remote configuration, including NPU generation with remote embeddings. PostgreSQL runs in Compose. Configure the endpoints in the private repository-root `.env` before setup. On a fresh installation the CLI generates its own database password and application token.
+
+Set the URL and model ID for each role you want to use. Leave all variables for an unused role unset. Generation alone supports all-pairs comparisons and summaries. Embeddings alone support indexing and semantic search. Setup verifies only the selected roles using synthetic records.
+
+For a manager on a separate Docker network, set `PROJECT_CREATOR_MODELS_NETWORK=models-configurator-clients` (or the existing network name) in the same private `.env`. When an active role uses the compatible API, the CLI adds `compose.models-configurator.yml`, connecting the backend to that network. Use the manager address reachable from the backend and its immutable model ID for each role.
+
+**Managed Intel NPU with local Arc embeddings.** Start the separate runtime first. Set these values in Project Creator’s private `.env` and copy the full NPU ID from the manager's `GET /v1/models`. Keep the existing local embedding model, tag and digest. The application supplies the same NPU comparison prompts, aliases and validation as the native socket route.
+
+```dotenv
+PROJECT_CREATOR_MODELS_NETWORK=models-configurator-clients
+PROJECT_CREATOR_GENERATOR_RUNTIME=openai-compatible
+PROJECT_CREATOR_GENERATOR_URL=http://models-configurator:8317/v1
+PROJECT_CREATOR_GENERATOR_MODEL=<full-openvino-npu-profile-id>
+PROJECT_CREATOR_EMBEDDING_RUNTIME=ollama
+```
+
+To switch an installation from direct NPU to this combination, run `./project-creator setup --device arc --switch-device`. Subsequent starts use `./project-creator up`. The socket route remains available. [Manager setup](https://github.com/VolkovDani/models-configurator/blob/develop/docs/npu.md)
+
+**Self-hosted vLLM.** Substitute the addresses reachable from the backend container and the model IDs served by your deployments. The chat model must support Chat Completions with strict JSON Schema output. The embedding model in this example returns 1024 dimensions natively.
+
+```dotenv
+PROJECT_CREATOR_GENERATOR_URL=http://inference.internal:8000/v1
+PROJECT_CREATOR_GENERATOR_MODEL=team-chat-v1
+PROJECT_CREATOR_EMBEDDING_URL=http://inference.internal:8001/v1
+PROJECT_CREATOR_EMBEDDING_MODEL=team-embed-v1
+```
+
+**Hosted API.** For example, configure these values for an OpenAI API deployment and replace the key placeholders privately. Either endpoint can use its own optional bearer key. Use HTTPS when sending credentials or content across untrusted networks.
+
+```dotenv
+PROJECT_CREATOR_GENERATOR_URL=https://api.openai.com/v1
+PROJECT_CREATOR_GENERATOR_MODEL=gpt-4.1-mini-2025-04-14
+PROJECT_CREATOR_GENERATOR_API_KEY=your-generation-key
+PROJECT_CREATOR_EMBEDDING_URL=https://api.openai.com/v1
+PROJECT_CREATOR_EMBEDDING_MODEL=text-embedding-3-small
+PROJECT_CREATOR_EMBEDDING_API_KEY=your-embedding-key
+PROJECT_CREATOR_EMBEDDING_DIMENSIONS=1024
+```
+
+```bash
+./project-creator setup --device remote
+./project-creator doctor
+```
+
+Use `--switch-device` when changing an existing installation. For mixed operation select the local device and set only the external role's runtime to `openai-compatible` using `PROJECT_CREATOR_GENERATOR_RUNTIME` or `PROJECT_CREATOR_EMBEDDING_RUNTIME`. Configure that role's URL and model explicitly. A direct backend launch also requires explicit runtime selection. Connection and authorization errors stay with the selected provider.
+
+Generation sends the two versioned requirement texts for comparison. Automatic summaries use the generation endpoint and send the versioned source and applicable confirmed glossary hints. The embeddings endpoint receives document chunks during automatic indexing and query text during search. Enabling a provider on an existing installation can send existing requirements as background work begins. Setup and up also run synthetic diagnostics.
+
+Use versioned model IDs. Changing the embedding endpoint, model ID, or dimension mode creates a separate index profile. Restart the backend with the new settings and let automatic indexing finish before relying on search. Retry a failed requirement using the indexing action. If weights change behind a model alias, assign a new model ID before restarting. The backend requires 1024 components per vector.
 
 ## System prerequisites
 
@@ -59,7 +149,7 @@ Before the first `setup`, run the command from the same repository directory, wi
 ./project-creator setup --device arc --project-name existing-project-name
 ```
 
-Project-name precedence: explicit argument → `COMPOSE_PROJECT_NAME` environment variable → value in `.env` → directory name. The name is written to `.env` and `.project-creator/state.json`; afterward the CLI rejects accidental changes. Using a different name creates a different Docker volume namespace, so do not guess the old installation's name. Arbitrary Compose override files from the `COMPOSE_FILE` environment variable are not inherited. The CLI uses only the standard `compose.yml` and the selected device override.
+Project-name precedence: explicit argument → `COMPOSE_PROJECT_NAME` environment variable → value in `.env` → directory name. The name is written to `.env` and `.project-creator/state.json`; afterward the CLI rejects accidental changes. Using a different name creates a different Docker volume namespace, so do not guess the old installation's name. Arbitrary Compose override files from the `COMPOSE_FILE` environment variable are not inherited. The CLI selects Compose files for the saved device and the explicitly configured model network.
 
 Existing secrets and settings are preserved; missing database passwords and tokens are generated independently (`secrets.token_hex(24)`). `.env` and state are written atomically with mode 600. Placeholder secrets are rejected rather than replaced automatically, so an existing database does not lose its password. The password must be URL-safe because the standard Compose setup interpolates it into a connection URL. A basic literal `.env` is supported; complex shell interpolation, multiline values, and duplicate keys must be simplified manually first. Secrets are not printed; do not publish `.env`, runtime logs, or install reports.
 
@@ -81,6 +171,50 @@ Explicitly switch devices with:
 ```
 
 When switching away from NPU, the managed runtime is stopped; NPU weights are not deleted. An NPU failure does not trigger a switch to CPU/Arc/cloud. By default, the NPU profile uses CPU for Ollama and embeddings. To use Intel Arc for Ollama while generating with Intel NPU, set `--ollama-device arc`; `--gpu-id` selects the Arc Vulkan ID from Ollama logs and is used as in a regular Arc profile. The CLI starts `compose.intel.yml` before `compose.npu.yml`, retaining the NPU generation runtime. The installation stores the two devices separately in private `.project-creator/state.json`; repeated `up` and `setup --device npu` preserve the selected Ollama profile. Changing it requires explicit `--switch-device`. Older state files without `ollama_device` continue to mean NPU generation with CPU Ollama. The embeddings check confirms Ollama offload; the generator check still confirms the NPU profile. Pinned models, their digests, and installation data are preserved when switching.
+
+## Clear analysis history for one project
+
+With Project Creator running, copy the project ID from `/projects/<id>` in the browser URL. Replace `PROJECT_ID` below with that ID. The command uses the local frontend proxy on `APP_PORT` (default `3000`).
+
+```bash
+./project-creator clear-analysis-history --project-id PROJECT_ID
+```
+
+The preview shows how many finished runs are eligible and how many running analyses will be skipped. To permanently delete the finished runs found by the command, including their saved pair results and source snapshots, run it with `--yes`.
+
+```bash
+./project-creator clear-analysis-history --project-id PROJECT_ID --yes
+```
+
+An interruption can leave a run scheduled for deletion. Repeat the preview to see what remains, then repeat the command with `--yes` to finish.
+
+## Clear the AI cache
+
+With the backend container running, choose one scope for `clear-ai-cache`.
+
+| Selector | Cached results |
+| --- | --- |
+| `--section classification-meaning` | Classification assessments of meaning |
+| `--section classification-form` | Classification assessments of form |
+| `--section process-graphs` | Process graph drafts |
+| `--section test-case-assistant` | Validated test case drafts and reviews |
+| `--section test-case-impact` | Reusable test case impact reports |
+| `--section test-case-impact-embeddings` | Impact-search embeddings |
+| `--group classification` | Both classification assessments |
+| `--group diagrams` | Process graph drafts |
+| `--group test-cases` | Test case assistant, impact reports and impact-search embeddings |
+| `--all` | All sections listed above |
+
+The command previews the number of entries across the installation by default. Use `--project-id` with the ID from `/projects/<id>` to limit the scope. Add `--yes` to delete the selected entries.
+
+Clearing the report cache removes reuse eligibility. Existing reports and decisions remain available.
+
+```bash
+./project-creator clear-ai-cache --group classification --project-id PROJECT_ID
+./project-creator clear-ai-cache --group classification --project-id PROJECT_ID --yes
+```
+
+Cached results have no expiry by default. Set `PROJECT_CREATOR_AI_CACHE_TTL` to a duration such as `24h` to limit reuse by age, or set it to `0` to allow reuse indefinitely. Recreate the backend to apply the setting. The CLI can remove expired records too. Active generation can save a fresh result after a clear.
 
 ## GPUs and adapter selection
 

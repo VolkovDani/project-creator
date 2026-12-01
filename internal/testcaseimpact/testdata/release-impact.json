@@ -1,0 +1,54 @@
+{
+  "previousSource": {"requirementId":"release","version":1,"passageId":"release-v1-p1"},
+  "effectiveSource": {"requirementId":"release","version":2,"passageId":"release-v2-p1"},
+  "cases":[
+    {
+      "id":"linked-operator",
+      "revision":4,
+      "linked":true,
+      "fieldId":"expectation:operator",
+      "role":"operator",
+      "state":"draft",
+      "preconditions":"The operator can submit requests.",
+      "before":"The draft is released immediately.",
+      "after":"The draft is submitted for approval.",
+      "status":"affected"
+    },
+    {
+      "id":"unlinked-paraphrase",
+      "revision":1,
+      "linked":false,
+      "fieldId":"criterion:recipient-access",
+      "role":"operator",
+      "state":"draft",
+      "before":"The recipient can see the item without waiting.",
+      "after":"The draft is submitted for approval.",
+      "status":"affected"
+    },
+    {
+      "id":"unchanged-supervisor",
+      "revision":2,
+      "linked":true,
+      "fieldId":"expectation:supervisor",
+      "role":"supervisor",
+      "state":"draft",
+      "before":"The draft is released immediately.",
+      "status":"unchanged"
+    },
+    {
+      "id":"ambiguous-role",
+      "revision":1,
+      "linked":false,
+      "fieldId":"expectation:release",
+      "state":"draft",
+      "before":"The draft is released immediately.",
+      "status":"ambiguous"
+    }
+  ],
+  "decisions":[
+    {"caseId":"linked-operator","decision":"approve","expected":"applied"},
+    {"caseId":"unlinked-paraphrase","decision":"reject","expected":"rejected"},
+    {"caseId":"linked-operator","caseRevisionAtDecision":5,"decision":"approve","expected":"stale_case"},
+    {"caseId":"linked-operator","activationRevisionAtDecision":3,"decision":"approve","expected":"stale_source"}
+  ]
+}

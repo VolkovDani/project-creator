@@ -2,18 +2,22 @@
 import { useEffect, useState } from 'react';
 export default function Group({
   id,
+  anchorId,
   title,
   summary,
   children,
   defaultOpen = true,
   lazy = false,
+  onOpenChange,
 }: {
   id: string;
+  anchorId?: string;
   title: string;
   summary?: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
   lazy?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [restored, setRestored] = useState(false);
@@ -24,8 +28,12 @@ export default function Group({
     } catch {}
     setRestored(true);
   }, [id, defaultOpen]);
+  useEffect(() => {
+    if (restored) onOpenChange?.(open);
+  }, [open, restored, onOpenChange]);
   return (
     <details
+      id={anchorId}
       className="data-group"
       open={open}
       data-restored={String(restored)}

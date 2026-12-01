@@ -5,7 +5,13 @@ if (!process.env.E2E_DATABASE_URL)
 const token = 'local-test-token-0123456789-0123456789';
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: 'ux.spec.ts',
+  testIgnore: [
+    'ux.spec.ts',
+    'external-proposals.spec.ts',
+    'chat-model-limits.spec.ts',
+    'test-cases.spec.ts',
+    'test-case-impact.spec.ts',
+  ],
   timeout: 30000,
   fullyParallel: false,
   workers: 1,
@@ -22,6 +28,8 @@ export default defineConfig({
       env: {
         PROJECT_CREATOR_TOKEN: token,
         PROJECT_CREATOR_DATABASE_URL: process.env.E2E_DATABASE_URL,
+        PROJECT_CREATOR_ANALYSIS_DEFAULT_THRESHOLD: '0.735',
+        ANALYSIS_HISTORY_RETENTION_DAYS: '2',
       },
       reuseExistingServer: false,
       timeout: 120000,

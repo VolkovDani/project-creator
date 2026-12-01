@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/VolkovDani/project-creator/internal/api"
-	"github.com/VolkovDani/project-creator/internal/rag"
 	"log"
 	"net"
 	"net/http"
@@ -12,9 +10,35 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/api"
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "mcp" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runMCP(ctx, os.Args[2:], os.Getenv); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "clear-process-graph-cache" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runClearProcessGraphCache(ctx, os.Args[2:], os.Getenv, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "clear-ai-cache" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runClearAICache(ctx, os.Args[2:], os.Getenv, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -38,36 +62,42 @@ func main() {
 	if strings.TrimSpace(token) != token {
 		log.Fatal("token must not contain edge whitespace")
 	}
-	var embedder rag.Embedder
-	model := os.Getenv("PROJECT_CREATOR_EMBEDDING_MODEL")
-	digest := os.Getenv("PROJECT_CREATOR_EMBEDDING_DIGEST")
-	if model != "" || digest != "" {
-		base := os.Getenv("PROJECT_CREATOR_EMBEDDING_URL")
-		if base == "" {
-			base = os.Getenv("PROJECT_CREATOR_OLLAMA_URL")
-		}
-		if base == "" {
-			base = "http://127.0.0.1:11434"
-		}
-		provider, err := rag.NewOllama(base, model, digest)
-		if err != nil {
-			log.Fatal("invalid local embedding configuration: ", err)
-		}
-		embedder = provider
+	embedder, err := configuredEmbedder(os.Getenv)
+	if err != nil {
+		log.Fatal("invalid embedding configuration: ", err)
 	}
 	generator, err := configuredGenerator(os.Getenv)
 	if err != nil {
-		log.Fatal("invalid local analysis configuration: ", err)
-	}
-	classifier, err := configuredClassifier(os.Getenv)
-	if err != nil {
-		log.Fatal("invalid local classifier configuration: ", err)
+		log.Fatal("invalid analysis configuration: ", err)
 	}
 	summarizer, err := configuredSummarizer(os.Getenv)
 	if err != nil {
-		log.Fatal("invalid local summary configuration: ", err)
+		log.Fatal("invalid summary configuration: ", err)
 	}
-	s, err := api.NewWithSummaryProviders(path, map[string]string{token: "default"}, embedder, generator, summarizer, classifier)
+	minSourceChars, err := configuredSummaryMinSourceChars(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	classifier, err := configuredRecordClassifier(os.Getenv)
+	if err != nil {
+		log.Fatal("invalid record classification configuration: ", err)
+	}
+	threshold, err := configuredAnalysisDefaultThreshold(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	retentionDays, err := configuredAnalysisHistoryRetentionDays(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cacheTTL, err := configuredAICacheTTL(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
+		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
+		InstallationOwnerWorkspace: "default", SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

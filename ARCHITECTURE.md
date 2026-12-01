@@ -319,9 +319,11 @@ coalescing, адресные теги и ограничения описаны �
 
 ## Локальное развёртывание MVP
 
-Docker Compose запускает Next.js, Go API, PostgreSQL с pgvector и Ollama.
-На хост публикуется только интерфейс на loopback; backend, PostgreSQL и Ollama
-доступны по сети Compose. Next.js хранит workspace-токен только на сервере.
+Docker Compose по умолчанию запускает Next.js, Go API и PostgreSQL с pgvector.
+Для локальных моделей можно явно включить Ollama. Backend также поддерживает прямое
+подключение к совместимому API или к общему менеджеру моделей. См. [ADR-012 на русском](docs/adr/012-standalone-model-manager.ru.md)
+и [на английском](docs/adr/012-standalone-model-manager.md). На хост публикуется
+только интерфейс на loopback. Остальные сервисы доступны по сети Compose. Next.js хранит workspace-токен только на сервере.
 Это локальный однопользовательский режим, а не публичная система авторизации.
 
 Миграции выполняются backend до приёма запросов. Healthchecks отделяют готовность
@@ -342,19 +344,16 @@ PostgreSQL и веса Ollama хранятся в отдельных посто�
 данных находятся в корневом README.
 
 
-## Двухэтапный анализ Laya → LLM
+## Анализ пар после #204 / Pair analysis after #204
 
-При явно настроенной Laya миграция 011 хранит отдельные этапы классификации и
-генерации. Успешный результат Laya сохраняется до передачи подсказки в LLM;
-разные пары выполняются параллельно без общего барьера. По ADR-010 ошибки Laya
-и отсутствие пригодной выжимки не блокируют сравнение полных оригиналов в LLM.
-Пропуск и его причина сохраняются отдельно, без фиктивных оценок. Retry
-финального сравнения не повторяет неудавшуюся Laya. Профиль кеша включает оба
-адаптера и версию этой политики. Без Laya сохраняется прежний
-режим и историческим результатам не приписываются оценки. Правила fencing,
-SSE и ресурсов зафиксированы в [ADR-008](docs/adr/008-laya-pipeline.md).
+Анализ сравнивает полные оригиналы напрямую. Двухэтапный профиль из
+[ADR-008](docs/adr/008-laya-pipeline.md) сохраняется в истории. Причины решения
+и правила совместимости описаны в [руководстве](docs/requirement-analysis.ru.md).
 
-Выжимки автоматически готовятся после CRUD; валидный длинный текст сохраняется
-как превью. 350 UTF-8 байт — допуск в Laya, а не лимит хранения. Происхождение,
-версии и очередь описаны в [ADR-009](docs/adr/009-requirement-summaries.md),
-изменение зависимости этапов — в [ADR-010](docs/adr/010-optional-laya.md).
+Pair analysis compares full originals directly. Historical runs retain the
+two-stage profile from [ADR-008](docs/adr/008-laya-pipeline.md). The
+[analysis guide](docs/requirement-analysis.md) records the rationale and compatibility rules.
+
+## Классификация требований
+
+Отдельный журнал решений хранит тип, форму, источник, версию текста и ревизию. GraphQL проверяет область доступа и возвращает актуальность вместе с решением. [Контракт и примеры](docs/requirement-classification.ru.md) · [English contract and examples](docs/requirement-classification.md).

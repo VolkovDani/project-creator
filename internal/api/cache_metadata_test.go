@@ -87,12 +87,18 @@ func TestEventRouteRequiresAuthorization(t *testing.T) {
 	}
 }
 
-func TestSummaryResultsHaveSummaryInvalidationTag(t *testing.T) {
-	tags := cacheTags(map[string]any{"requirementSummariesByIds": []any{map[string]any{"projectId": "p", "requirementId": "r", "provenance": "model", "status": "ready"}}})
-	for _, v := range tags {
-		if v == "project:p:summaries" {
-			return
+func TestClassificationTagsTrackProjectAndIndividualResults(t *testing.T) {
+	for _, tc := range []struct {
+		typename string
+		want     []string
+	}{
+		{"RequirementClassification", []string{"project:p:classification:r"}},
+		{"ClassificationListItem", []string{"project:p:classification:r"}},
+		{"ClassificationProgress", []string{"project:p:classifications"}},
+	} {
+		got := cacheTags(map[string]any{"alias": map[string]any{"__typename": tc.typename, "projectId": "p", "requirementId": "r"}})
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: %v", tc.typename, got)
 		}
 	}
-	t.Fatalf("missing summary tag %v", tags)
 }

@@ -145,7 +145,7 @@ func TestInvalidSummaryFailsWithoutTruncation(t *testing.T) {
 		t.Fatal(e)
 	}
 	v := waitState(t, s, "a", "p", "r", "failed")
-	if v.Text != "" || v.ErrorCode != "INVALID_OUTPUT" {
+	if v.Text != "" || v.ErrorCode != "INVALID_TEXT" {
 		t.Fatalf("invalid accepted %+v", v)
 	}
 }
@@ -304,7 +304,7 @@ func TestPipelineSummarizesOnlyLayaAndCachesFinishedComparison(t *testing.T) {
 	waitState(t, s, "a", "p", "second", "ready")
 	classifier := &captureClassifier{}
 	final := &finalGenerator{}
-	analyzer := analysis.New(db, nil, final, "", s.Classifier(classifier))
+	analyzer := analysis.New(db, []string{"a"}, nil, final, "", s.Classifier(classifier))
 	defer analyzer.Close()
 	for i := 0; i < 2; i++ {
 		r, e := analyzer.StartWithOptions(context.Background(), "a", "p", analysis.Options{Mode: "all"})
@@ -349,7 +349,9 @@ func TestRestartRequiresRetryOnlyForInterruptedStage(t *testing.T) {
 	if v.ErrorCode != "INTERRUPTED" || g.calls.Load() != 0 {
 		t.Fatal("restart silently repeated inference")
 	}
-	s.Retry(context.Background(), "a", "p", "r")
+	if count, err := s.RetryFailed(context.Background(), "a", "p"); err != nil || count != 1 {
+		t.Fatalf("retry interrupted summary: count %d, err %v", count, err)
+	}
 	waitState(t, s, "a", "p", "r", "ready")
 	s.Close()
 	next := New(db, g)
@@ -376,5 +378,96 @@ func TestTwoWorkersDoNotDuplicateSummaryInference(t *testing.T) {
 	waitState(t, first, "a", "p", "r", "ready")
 	if g.calls.Load() != 1 {
 		t.Fatal("duplicate summary model calls")
+	}
+}
+
+func TestSummaryValidationErrorCodes(t *testing.T) {
+	for err, want := range map[error]string{
+		analysis.ErrInvalidSummary:           "INVALID_OUTPUT",
+		analysis.ErrSummaryFormat:            "INVALID_FORMAT",
+		analysis.ErrSummaryText:              "INVALID_TEXT",
+		analysis.ErrSummaryLanguage:          "INVALID_LANGUAGE",
+		analysis.ErrSummaryNumbers:           "MISSING_SOURCE_NUMBERS",
+		analysis.ErrSummaryCorrectionTooLong: "CORRECTION_TOO_LONG",
+	} {
+		if got := summaryErrorCode(err); got != want {
+			t.Errorf("%v mapped to %s, want %s", err, got, want)
+		}
+	}
+}
+
+type russianPreviewGenerator struct{ fakeGenerator }
+
+func (*russianPreviewGenerator) ValidateSummaryForSource(source analysis.Source, text string) error {
+	policy, _ := analysis.NewSummaryLanguagePolicy("ru")
+	if !policy.ValidForSource(text, source.Text) {
+		return analysis.ErrSummaryLanguage
+	}
+	return nil
+}
+
+func TestPreviewCutoffAcrossSourceEdits(t *testing.T) {
+	db := testDB(t)
+	g := &russianPreviewGenerator{fakeGenerator{text: "Сводка"}}
+	s := NewWithThreshold(db, g, 5)
+	if _, err := db.Exec("UPDATE requirements SET text='Тест' WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start([]string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i, tc := range []struct {
+		source, want string
+		calls        int32
+		reused       bool
+	}{
+		{"Тест", "Тест", 0, true},
+		{"Тесты", "Сводка", 1, false},
+		{"Тесты!", "Сводка", 2, false},
+		{"Read", "Сводка", 3, false},
+		{"Ещё", "Ещё", 3, true},
+	} {
+		if i > 0 {
+			if _, err := db.Exec("UPDATE requirements SET text=$1, version=version+1 WHERE id='r'", tc.source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v := waitState(t, s, "a", "p", "r", "ready")
+		if v.Version != i+1 || v.Text != tc.want || g.calls.Load() != tc.calls || strings.Contains(v.Provenance, `"kind":"source"`) != tc.reused {
+			t.Fatalf("source %q, state %+v, calls %d", tc.source, v, g.calls.Load())
+		}
+	}
+	if NewWithThreshold(db, g, 6).Profile() == s.Profile() {
+		t.Fatal("threshold change reused previous profile")
+	}
+}
+
+type omittedNumberGenerator struct{ russianPreviewGenerator }
+
+func (*omittedNumberGenerator) Summarize(context.Context, analysis.Source) (string, error) {
+	return "", analysis.ErrSummaryNumbers
+}
+
+func TestMaterialOmissionReusesOnlyAllowedSource(t *testing.T) {
+	db := testDB(t)
+	s := NewWithThreshold(db, &omittedNumberGenerator{}, 1)
+	if _, err := db.Exec("UPDATE requirements SET text='Срок — 2 дня.' WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start([]string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	v := waitState(t, s, "a", "p", "r", "ready")
+	if v.Text != "Срок — 2 дня." || !strings.Contains(v.Provenance, `"reason":"material_omission"`) {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := db.Exec("UPDATE requirements SET text='Deliver in 2 days.',version=2 WHERE id='r'"); err != nil {
+		t.Fatal(err)
+	}
+	v = waitState(t, s, "a", "p", "r", "failed")
+	if v.Text != "" || v.ErrorCode != "MISSING_SOURCE_NUMBERS" {
+		t.Fatalf("%+v", v)
 	}
 }

@@ -188,7 +188,7 @@ func TestRealSummaryLayaNPUFullSourcePipeline(t *testing.T) {
 	checkedNPU := &fullSourceNPUGenerator{next: npu, expected: expected}
 	generator := &smokeGenerator{next: checkedNPU, trace: trace}
 	classifier := &smokeClassifier{next: summaries.Classifier(laya), trace: trace}
-	analyzer := analysis.New(db, nil, generator, "", classifier)
+	analyzer := analysis.New(db, []string{"a"}, nil, generator, "", classifier)
 	defer analyzer.Close()
 	run, err := analyzer.StartWithOptions(ctx, "a", "p", analysis.Options{Mode: "all"})
 	if err != nil {

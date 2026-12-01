@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -17,11 +16,10 @@ import (
 // OpenVINO talks only to an explicitly selected local Unix socket. The runtime
 // independently pins model artifacts and refuses unavailable NPU execution.
 type OpenVINO struct {
+	chatModelLimits
 	pinnedProfile, profile, provenance string
 	client                             *http.Client
 }
-
-var npuProfilePattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func NewOpenVINO(socket, profile string) (*OpenVINO, error) {
 	if !filepath.IsAbs(socket) || strings.ContainsAny(socket, "\x00\r\n") || !npuProfilePattern.MatchString(profile) {
@@ -30,8 +28,9 @@ func NewOpenVINO(socket, profile string) (*OpenVINO, error) {
 	transport := &http.Transport{Proxy: nil, MaxConnsPerHost: 1, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
-	provenance, key := encodePairProvenance(generationProvenance{Adapter: "openvino-npu-unix-v1", RuntimeProfile: profile, SystemPrompt: systemPrompt, ResponseSchema: findingSchema(), Normalization: "source-aliases-v2:text-order"})
-	return &OpenVINO{pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
+	provenance, key := npuPairProvenance(generationProvenance{Adapter: "openvino-npu-unix-v1", RuntimeProfile: profile})
+	limits := newChatModelLimits("OpenVINO NPU", "exact", "legacy-npu\n"+socket+"\n"+profile)
+	return &OpenVINO{chatModelLimits: limits, pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
 }
 
 func (o *OpenVINO) Profile() string    { return o.profile }
@@ -56,8 +55,13 @@ func (o *OpenVINO) request(ctx context.Context, method, path string, body []byte
 			Code string `json:"code"`
 		}
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
-		if readErr == nil && len(data) <= 4096 && json.Unmarshal(data, &failure) == nil && knownNPUFailure(failure.Code) {
-			return npuFailure(failure.Code)
+		if readErr == nil && len(data) <= 4096 && json.Unmarshal(data, &failure) == nil {
+			if response.StatusCode == http.StatusRequestEntityTooLarge && failure.Code == "INPUT_TOKEN_LIMIT" {
+				return errChatPromptLimit
+			}
+			if knownNPUFailure(failure.Code) {
+				return npuFailure(failure.Code)
+			}
 		}
 		return errors.New("local NPU runtime rejected request; inspect runtime diagnostics")
 	}
@@ -114,29 +118,9 @@ func (o *OpenVINO) Compare(ctx context.Context, pair Pair) (Finding, error) {
 	if err := o.verify(ctx); err != nil {
 		return Finding{}, err
 	}
-	// Opaque IDs and revision numbers are references, not requirement semantics.
-	// Keep their per-request mapping in the adapter so incidental identifiers do
-	// not influence the model's verdict. Source texts remain byte-for-byte intact.
-	aliases := Pair{
-		Left:              Source{ID: "left", Version: 1, Text: pair.Left.Text},
-		Right:             Source{ID: "right", Version: 1, Text: pair.Right.Text},
-		Preclassification: pair.Preclassification,
-	}
-	// Contradiction is symmetric. Canonical text order keeps the same comparison
-	// independent of the caller's source order while preserving every source byte.
-	if aliases.Right.Text < aliases.Left.Text {
-		aliases.Left.Text, aliases.Right.Text = aliases.Right.Text, aliases.Left.Text
-	}
-	finding, err := generatePairFinding(ctx, func(prompt string) (Finding, error) {
-		return o.generateFinding(ctx, aliases, prompt)
-	})
+	finding, err := compareNPUPair(ctx, pair, o.generateFinding)
 	if err != nil {
 		return Finding{}, err
-	}
-	finding.LeftID, finding.LeftVersion = pair.Left.ID, pair.Left.Version
-	finding.RightID, finding.RightVersion = pair.Right.ID, pair.Right.Version
-	if !validFinding(pair, finding) {
-		return Finding{}, errors.New("invalid NPU comparison source mapping")
 	}
 	if err := o.verify(ctx); err != nil {
 		return Finding{}, err
@@ -147,8 +131,19 @@ func (o *OpenVINO) Compare(ctx context.Context, pair Pair) (Finding, error) {
 	return finding, nil
 }
 
-func (o *OpenVINO) generateFinding(ctx context.Context, aliases Pair, prompt string) (Finding, error) {
-	body, err := json.Marshal(map[string]any{"profile": o.pinnedProfile, "system": prompt, "pair": aliases, "schema": findingSchema()})
+func (o *OpenVINO) generateFinding(ctx context.Context, aliases Pair, prompt string, schema map[string]any) (Finding, error) {
+	limits, err := o.read(ctx)
+	if err != nil {
+		return Finding{}, err
+	}
+	request := map[string]any{"profile": o.pinnedProfile, "system": prompt, "pair": aliases, "schema": schema}
+	if limits.PromptTokens > 0 {
+		request["max_prompt_tokens"] = limits.PromptTokens
+	}
+	if limits.ResponseTokens > 0 {
+		request["max_new_tokens"] = limits.ResponseTokens
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return Finding{}, errors.New("invalid NPU comparison request")
 	}
@@ -172,9 +167,19 @@ type npuFailure string
 
 func (e npuFailure) Error() string { return string(e) }
 func knownNPUFailure(code string) bool {
+	return npuFailureStatus(code) != 0
+}
+
+func npuFailureStatus(code string) int {
 	switch code {
-	case "NPU_UNAVAILABLE", "NPU_RECOVERY_FAILED", "NPU_WORKER_EXIT", "TIMEOUT", "INVALID_OUTPUT", "PROFILE_CHANGED":
-		return true
+	case "NPU_UNAVAILABLE", "NPU_RECOVERY_FAILED", "NPU_WORKER_EXIT":
+		return http.StatusServiceUnavailable
+	case "TIMEOUT":
+		return http.StatusGatewayTimeout
+	case "PROFILE_CHANGED":
+		return http.StatusConflict
+	case "INVALID_OUTPUT":
+		return http.StatusBadGateway
 	}
-	return false
+	return 0
 }

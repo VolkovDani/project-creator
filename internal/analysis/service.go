@@ -7,11 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
+	"github.com/VolkovDani/project-creator/contracts"
+	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/rag"
 )
 
@@ -21,6 +25,8 @@ var errStorage = errors.New("analysis storage unavailable")
 var errOwnership = errors.New("analysis worker no longer owns attempt")
 
 type PairResult struct {
+	GlossaryContext   []glossary.Hint    `json:"glossaryContext"`
+	GlossaryStale     bool               `json:"glossaryStale"`
 	LayaStatus        string             `json:"layaStatus"`
 	LayaErrorCode     string             `json:"layaErrorCode"`
 	Preclassification *Preclassification `json:"preclassification"`
@@ -49,12 +55,13 @@ type Options struct {
 const selectionVersion = "related-v2:cosine-max-chunk:threshold-required:exact-fields-v1"
 
 type Run struct {
+	DeletionScheduledFor                                                                                                                               *string
 	ClassifierProfile                                                                                                                                  string
 	LayaPendingPairs, LayaRunningPairs, LayaCompletedPairs, LayaFailedPairs, LayaSkippedPairs                                                          int
 	ReasonCode                                                                                                                                         string
 	MissingRequirementIDs                                                                                                                              []string
 	ID, ProjectID, Status, Outcome, ErrorCode, CreatedAt, CompletedAt, GeneratorProfile, GeneratorProvenance, EmbeddingProfile                         string
-	Revision                                                                                                                                           string
+	Revision, GlossaryRevision                                                                                                                         string
 	Stage                                                                                                                                              string
 	TotalPairs                                                                                                                                         *int
 	PossiblePairs                                                                                                                                      *int
@@ -73,10 +80,14 @@ type Run struct {
 	incomplete                                                                                                                                         bool
 	workerID                                                                                                                                           string
 	cursorLeft, cursorRight                                                                                                                            string
+	glossaryStale                                                                                                                                      bool
 	fullQueue                                                                                                                                          bool
 }
 
 type Service struct {
+	workspaces       []string
+	retentionDays    atomic.Int64
+	defaultThreshold float64
 	db               *sql.DB
 	retriever        *rag.Service
 	generator        Generator
@@ -95,9 +106,13 @@ type Service struct {
 	workers            map[string]context.CancelFunc
 }
 
-func New(db *sql.DB, retriever *rag.Service, generator Generator, embeddingProfile string, classifiers ...Classifier) *Service {
+func New(db *sql.DB, workspaces []string, retriever *rag.Service, generator Generator, embeddingProfile string, classifiers ...Classifier) *Service {
+	return NewWithDefaultThreshold(db, workspaces, retriever, generator, embeddingProfile, contracts.AnalysisConstraints().DefaultThreshold, classifiers...)
+}
+
+func NewWithDefaultThreshold(db *sql.DB, workspaces []string, retriever *rag.Service, generator Generator, embeddingProfile string, defaultThreshold float64, classifiers ...Classifier) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{db: db, retriever: retriever, generator: generator, embeddingProfile: embeddingProfile,
+	s := &Service{workspaces: slices.Clone(workspaces), defaultThreshold: defaultThreshold, db: db, retriever: retriever, generator: generator, embeddingProfile: embeddingProfile,
 		timeout: 120 * time.Second, preparationTimeout: 180 * time.Second, heartbeatInterval: 5 * time.Second, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), workers: make(map[string]context.CancelFunc)}
 	if len(classifiers) > 0 {
 		s.classifier = classifiers[0]
@@ -105,6 +120,8 @@ func New(db *sql.DB, retriever *rag.Service, generator Generator, embeddingProfi
 	go s.work()
 	return s
 }
+func (s *Service) DefaultThreshold() float64 { return s.defaultThreshold }
+
 func (s *Service) Close() { s.closeOnce.Do(func() { s.cancel(); <-s.done }) }
 func (s *Service) notify() {
 	select {
@@ -155,7 +172,7 @@ func (s *Service) authorize(ctx context.Context, q queryer, workspace, project s
 // result commits by the project lock; versions and exact text both participate.
 func sourceSignature(ctx context.Context, q queryer, workspace, project string) (string, error) {
 	var signature string
-	err := q.QueryRowContext(ctx, `SELECT md5(coalesce(string_agg(md5(jsonb_build_array(id,version,text)::text),'' ORDER BY id),'')) FROM requirements WHERE workspace=$1 AND project_id=$2`, workspace, project).Scan(&signature)
+	err := q.QueryRowContext(ctx, `SELECT md5(coalesce(string_agg(md5(jsonb_build_array(id,version,text)::text),'' ORDER BY id),'')) FROM active_requirements WHERE workspace=$1 AND project_id=$2`, workspace, project).Scan(&signature)
 	if err != nil {
 		return "", errStorage
 	}
@@ -164,27 +181,29 @@ func sourceSignature(ctx context.Context, q queryer, workspace, project string) 
 
 // Compatibility collections are bounded pages, never the complete queue. All
 // counters below cover the run, independently of those pages.
-const pairJSON = `jsonb_build_object('id',p.id,'position',p.position,'status',p.status,'left',p.left_source,'right',p.right_source,'verdict',p.verdict,'explanation',p.explanation,'errorCode',p.error_code,'reusedFrom',p.reused_from,'checkedAt',coalesce(to_char(p.checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),''),'generatorProfile',p.generator_profile,'selectionReasons',p.selection_reasons,'similarityScore',p.similarity_score,'resultOrigin',p.result_origin,'layaStatus',p.laya_status,'layaErrorCode',p.laya_error_code,'preclassification',p.laya_result,'layaCheckedAt',coalesce(to_char(p.laya_checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),''))`
+const pairJSON = `jsonb_build_object('id',p.id,'position',p.position,'status',p.status,'left',p.left_source,'right',p.right_source,'verdict',p.verdict,'explanation',p.explanation,'errorCode',p.error_code,'reusedFrom',p.reused_from,'checkedAt',coalesce(to_char(p.checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),''),'generatorProfile',p.generator_profile,'selectionReasons',p.selection_reasons,'similarityScore',p.similarity_score,'resultOrigin',p.result_origin,'glossaryContext',p.glossary_context,'glossaryStale',p.glossary_stale,'layaStatus',p.laya_status,'layaErrorCode',p.laya_error_code,'preclassification',p.laya_result,'layaCheckedAt',coalesce(to_char(p.laya_checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),''))`
 const runColumns = `id,project_id,status,outcome,error_code,generator_profile,embedding_profile,source_signature,
  coalesce((SELECT jsonb_agg(source ORDER BY requirement_id) FROM (SELECT source,requirement_id FROM analysis_sources WHERE run_id=analysis_runs.id ORDER BY requirement_id LIMIT 100) s),'[]'::jsonb),
  coalesce((SELECT jsonb_agg(jsonb_build_object('leftId',p.left_source->>'id','rightId',p.right_source->>'id','leftVersion',p.left_source->'version','rightVersion',p.right_source->'version','verdict',p.verdict,'explanation',p.explanation) ORDER BY p.position) FROM (SELECT * FROM analysis_pairs WHERE run_id=analysis_runs.id AND status='completed' ORDER BY position LIMIT 100) p),'[]'::jsonb),
  created_at,completed_at,reason_code,missing_requirement_ids,stage,total_pairs,processed_pairs,active_pair_id,
  coalesce((SELECT jsonb_agg(` + pairJSON + ` ORDER BY p.position) FROM (SELECT * FROM analysis_pairs WHERE run_id=analysis_runs.id ORDER BY position LIMIT 100) p),'[]'::jsonb),
  incomplete,worker_id,generator_provenance,mode,similarity_threshold,selection_profile,possible_pairs,pair_cursor_left,pair_cursor_right,full_queue,
- (SELECT jsonb_build_array(count(*) FILTER(WHERE status='completed' AND reused_from<>''),count(*) FILTER(WHERE status='completed' AND reused_from=''),count(*) FILTER(WHERE status='completed'),count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='completed' AND verdict='collision'),count(*) FILTER(WHERE status='completed' AND verdict='compatible'),count(*) FILTER(WHERE status='completed' AND verdict='insufficient'),count(*) FILTER(WHERE status='completed' AND verdict='duplicate'),analysis_runs.processed_pairs,count(*) FILTER(WHERE laya_status='pending' AND status<>'failed'),count(*) FILTER(WHERE laya_status='running'),count(*) FILTER(WHERE laya_status='completed'),count(*) FILTER(WHERE laya_status='failed'),count(*) FILTER(WHERE laya_status='skipped')) FROM analysis_pairs WHERE run_id=analysis_runs.id),revision::text,classifier_profile`
+ (SELECT jsonb_build_array(count(*) FILTER(WHERE status='completed' AND reused_from<>''),count(*) FILTER(WHERE status='completed' AND reused_from=''),count(*) FILTER(WHERE status='completed'),count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='completed' AND verdict='collision'),count(*) FILTER(WHERE status='completed' AND verdict='compatible'),count(*) FILTER(WHERE status='completed' AND verdict='insufficient'),count(*) FILTER(WHERE status='completed' AND verdict='duplicate'),analysis_runs.processed_pairs,count(*) FILTER(WHERE laya_status='pending' AND status<>'failed'),count(*) FILTER(WHERE laya_status='running'),count(*) FILTER(WHERE laya_status='completed'),count(*) FILTER(WHERE laya_status='failed'),count(*) FILTER(WHERE laya_status='skipped')) FROM analysis_pairs WHERE run_id=analysis_runs.id),revision::text,classifier_profile,deletion_scheduled_for,glossary_revision::text,
+ EXISTS(SELECT FROM analysis_pairs WHERE run_id=analysis_runs.id AND glossary_stale)`
 
 const compactRunColumns = `id,project_id,status,outcome,error_code,generator_profile,embedding_profile,source_signature,
  '[]'::jsonb,'[]'::jsonb,created_at,completed_at,reason_code,missing_requirement_ids,stage,total_pairs,processed_pairs,active_pair_id,
  '[]'::jsonb,incomplete,worker_id,''::text,mode,similarity_threshold,''::text,possible_pairs,pair_cursor_left,pair_cursor_right,full_queue,
- (SELECT jsonb_build_array(count(*) FILTER(WHERE status='completed' AND reused_from<>''),count(*) FILTER(WHERE status='completed' AND reused_from=''),count(*) FILTER(WHERE status='completed'),count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='completed' AND verdict='collision'),count(*) FILTER(WHERE status='completed' AND verdict='compatible'),count(*) FILTER(WHERE status='completed' AND verdict='insufficient'),count(*) FILTER(WHERE status='completed' AND verdict='duplicate'),analysis_runs.processed_pairs,count(*) FILTER(WHERE laya_status='pending' AND status<>'failed'),count(*) FILTER(WHERE laya_status='running'),count(*) FILTER(WHERE laya_status='completed'),count(*) FILTER(WHERE laya_status='failed'),count(*) FILTER(WHERE laya_status='skipped')) FROM analysis_pairs WHERE run_id=analysis_runs.id),revision::text,classifier_profile`
+ (SELECT jsonb_build_array(count(*) FILTER(WHERE status='completed' AND reused_from<>''),count(*) FILTER(WHERE status='completed' AND reused_from=''),count(*) FILTER(WHERE status='completed'),count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='completed' AND verdict='collision'),count(*) FILTER(WHERE status='completed' AND verdict='compatible'),count(*) FILTER(WHERE status='completed' AND verdict='insufficient'),count(*) FILTER(WHERE status='completed' AND verdict='duplicate'),analysis_runs.processed_pairs,count(*) FILTER(WHERE laya_status='pending' AND status<>'failed'),count(*) FILTER(WHERE laya_status='running'),count(*) FILTER(WHERE laya_status='completed'),count(*) FILTER(WHERE laya_status='failed'),count(*) FILTER(WHERE laya_status='skipped')) FROM analysis_pairs WHERE run_id=analysis_runs.id),revision::text,classifier_profile,deletion_scheduled_for,glossary_revision::text,
+ EXISTS(SELECT FROM analysis_pairs WHERE run_id=analysis_runs.id AND glossary_stale)`
 
 func scanRun(row *sql.Row) (*Run, error) {
 	r := &Run{Sources: []Source{}, Findings: []Finding{}, Pairs: []PairResult{}, MissingRequirementIDs: []string{}}
 	var sources, findings, missing, pairs, counts []byte
 	var created time.Time
-	var completed sql.NullTime
+	var completed, deletionScheduledFor sql.NullTime
 	var total, possible sql.NullInt64
-	err := row.Scan(&r.ID, &r.ProjectID, &r.Status, &r.Outcome, &r.ErrorCode, &r.GeneratorProfile, &r.EmbeddingProfile, &r.signature, &sources, &findings, &created, &completed, &r.ReasonCode, &missing, &r.Stage, &total, &r.ProcessedPairs, &r.ActivePairID, &pairs, &r.incomplete, &r.workerID, &r.GeneratorProvenance, &r.Mode, &r.SimilarityThreshold, &r.SelectionProfile, &possible, &r.cursorLeft, &r.cursorRight, &r.fullQueue, &counts, &r.Revision, &r.ClassifierProfile)
+	err := row.Scan(&r.ID, &r.ProjectID, &r.Status, &r.Outcome, &r.ErrorCode, &r.GeneratorProfile, &r.EmbeddingProfile, &r.signature, &sources, &findings, &created, &completed, &r.ReasonCode, &missing, &r.Stage, &total, &r.ProcessedPairs, &r.ActivePairID, &pairs, &r.incomplete, &r.workerID, &r.GeneratorProvenance, &r.Mode, &r.SimilarityThreshold, &r.SelectionProfile, &possible, &r.cursorLeft, &r.cursorRight, &r.fullQueue, &counts, &r.Revision, &r.ClassifierProfile, &deletionScheduledFor, &r.GlossaryRevision, &r.glossaryStale)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +225,10 @@ func scanRun(row *sql.Row) (*Run, error) {
 			r.NotSelectedPairs = &m
 		}
 	}
+	if deletionScheduledFor.Valid {
+		deadline := deletionScheduledFor.Time.UTC().Format(time.RFC3339Nano)
+		r.DeletionScheduledFor = &deadline
+	}
 	r.CreatedAt = created.UTC().Format(time.RFC3339Nano)
 	if completed.Valid {
 		r.CompletedAt = completed.Time.UTC().Format(time.RFC3339Nano)
@@ -217,7 +240,7 @@ func (s *Service) markStale(ctx context.Context, workspace, project string, r *R
 	if err != nil {
 		return err
 	}
-	r.Stale = signature != r.signature || r.GeneratorProfile != s.generatorProfile() || (r.Mode == "related" && r.EmbeddingProfile != s.embeddingProfile)
+	r.Stale = r.glossaryStale || signature != r.signature || r.GeneratorProfile != s.generatorProfile() || (r.Mode == "related" && r.EmbeddingProfile != s.embeddingProfile)
 	return nil
 }
 
@@ -266,6 +289,10 @@ func checkedCompare(ctx context.Context, generator Generator, pair Pair) (Findin
 		return Finding{}, "TIMEOUT"
 	}
 	if err != nil {
+		var invalid invalidModelOutput
+		if errors.As(err, &invalid) {
+			return Finding{}, "INVALID_OUTPUT"
+		}
 		var failure npuFailure
 		if errors.As(err, &failure) && knownNPUFailure(string(failure)) {
 			return Finding{}, string(failure)

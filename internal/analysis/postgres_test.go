@@ -373,7 +373,7 @@ func TestAnalysisDiagnosticsPersistMissingIndexAndSeparateModelOutcome(t *testin
 
 func testService(t *testing.T, db *sql.DB, retriever *rag.Service, generator Generator, profile string) *Service {
 	t.Helper()
-	service := New(db, retriever, generator, profile)
+	service := New(db, []string{"a", "b"}, retriever, generator, profile)
 	t.Cleanup(service.Close)
 	return service
 }

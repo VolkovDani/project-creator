@@ -7,8 +7,14 @@ export default defineConfig({
     'ux.spec.ts',
     'analysis.spec.ts',
     'analysis-live.spec.ts',
+    'external-proposals.spec.ts',
+    'classification.spec.ts',
     'rag.spec.ts',
     'summaries.spec.ts',
+    'glossary.spec.ts',
+    'chat-model-limits.spec.ts',
+    'test-cases.spec.ts',
+    'test-case-impact.spec.ts',
   ],
   timeout: 30000,
   workers: 1,
@@ -21,7 +27,17 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1920, height: 1080 } } },
-    { name: 'narrow', testMatch: 'ux.spec.ts', use: { viewport: { width: 390, height: 844 } } },
+    {
+      name: 'narrow',
+      testMatch: [
+        'ux.spec.ts',
+        'external-proposals.spec.ts',
+        'chat-model-limits.spec.ts',
+        'test-cases.spec.ts',
+        'test-case-impact.spec.ts',
+      ],
+      use: { viewport: { width: 390, height: 844 } },
+    },
   ],
   webServer: {
     command: 'bun run start -- -p 3101',

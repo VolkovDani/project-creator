@@ -19,11 +19,26 @@
   Anthropic, and others) must connect through replaceable adapters and explicit
   configuration. Do not add automatic cloud data transmission when a local
   model fails.
+- Implement new local and external model connections, provider adapters, weight
+  management and hardware diagnostics in the separate [Models Configurator application](https://github.com/VolkovDani/models-configurator/tree/develop).
+  File its issues there and add them to the shared [GitHub Project](https://github.com/users/VolkovDani/projects/8).
+- Project Creator consumes the versioned inference API and owns source permissions,
+  prompts, output validation, provenance and indexes. Preserve direct compatible
+  API connections and existing local installations during the staged migration.
+  When changing their shared inference contract, run the Project Creator integration
+  test with a manager binary built from the revision being tested. Record both
+  revisions. See the [test command in ADR-012](docs/adr/012-standalone-model-manager.md).
 - Do not treat LLM output as a confirmed fact. Preserve sources and the
   provenance of proposals; do not present a model's self-assessment as a
   statistical probability.
 - Check access rights before searching or passing context to a model. Prevent
   cross-client data leaks. Do not commit keys, secrets, or real client data.
+- Cache results for every AI inference path so identical requests can reuse a
+  validated result. Scope cache keys by access, inputs, and model and prompt
+  versions. Persist AI caches across restarts and keep entries indefinitely by
+  default. Use `PROJECT_CREATOR_AI_CACHE_TTL` for optional expiration. Register
+  each cache section with the Project Creator CLI so operators can clear one
+  section, a group of sections, or all AI cache sections.
 - Use deterministic provider stubs in ordinary tests. Tests with real models and
   external APIs must run separately and explicitly; check RAG quality against
   fixed examples with expected sources.
@@ -84,6 +99,8 @@
 - Publish invalidation events after a successful data commit and check the
   access scope. Check duplicate events, reconnect/reset, lists, and races between
   a query and an event. Permission changes must clear inaccessible data.
+- Always use infinite scrolling for user-facing lists that load in batches. Provide a keyboard-accessible **Load more** button.
+- Follow the [UI guidelines for controls, links and text](docs/development.md#controls-links-and-text).
 - Put all user-facing strings through i18n. Validate the shared Go/TypeScript
   dictionaries and translation parameters automatically. Do not translate user
   content.
@@ -120,11 +137,11 @@
   effort than the work. Separate implementation, testing, and review among
   agents when useful. While a subagent works, do other useful independent work;
   do not repeat its assigned work without a specific reason.
-- Current repository data may be delegated to Luna: issue and PR states,
+- Current repository data may be delegated to a subagent: issue and PR states,
   branches and SHAs, GitHub Actions results, review comments, and other
   information needed for the task. Specify read-only mode and limit requests to
   the needed data; use batched requests and reasonable CI polling intervals to
-  reduce cost and duplicate requests. Luna provides the primary agent with a
+  reduce cost and duplicate requests. The subagent provides the primary agent with a
   concise summary including sources, SHA, and state at the time of checking,
   and marks unavailable or unconfirmed data. The primary agent makes decisions
   and verifies key facts before changing the repository or merging a PR.
@@ -134,8 +151,9 @@
 
 ### Subtask Setup and Assignment
 
-- Use `model: "gpt-6-luna"` and `fork_turns: "none"` for all subagents. If this
-  model is unavailable, perform the subtask yourself and report the limitation.
+- Use `fork_turns: "none"` and omit the model override to inherit the parent
+  model by default. If the task explicitly requires a particular model, check
+  the models offered by the current tool before requesting it.
 - Provide context explicitly: goal, completion criteria, constraints, relevant
   files, starting commit, and checks already performed. Specify the expected
   result, such as a list of confirmed defects with code locations or specific
@@ -181,9 +199,20 @@
 
 ## GitHub
 
+- Push a working branch to GitHub only after the user confirms they have
+  verified it or explicitly delegates the publication decision. When publication
+  is delegated, review the full branch diff against the task, verify the result
+  from its normal entry points, and run the required checks before pushing. Apply
+  the pull request and merge workflow only after this publication condition is met.
+
 - Write GitHub Issue and Pull Request titles, descriptions, review text, and
   comments in English only. Keep Russian text in documentation, including its
   required Russian translations; do not duplicate GitHub discussions in Russian.
+
+- When another GitHub Issue blocks completion or verification, add it as a
+  **Blocked by** dependency and explain in the blocked issue's description which
+  outcome or acceptance criterion depends on it. If the blocker has no GitHub
+  Issue, describe the prerequisite and what it prevents in the issue description.
 
 - Format milestone descriptions in readable Markdown: separate the goal,
   release contents, required release conditions, and scope boundaries using
@@ -256,6 +285,8 @@
 - Before starting code work, create a task (GitHub Issue) or select a suitable
   existing one, and create a separate working branch for it. Documentation-only
   changes do not require an Issue.
+- When you start work on a GitHub Issue, set its status in GitHub Projects to
+  `In Progress`.
 - Create containers and other temporary resources only when necessary; track
   which resources you created for the task.
 - After completing the task successfully and closing its PR, clean up after

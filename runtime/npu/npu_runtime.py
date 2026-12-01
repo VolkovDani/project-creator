@@ -30,14 +30,21 @@ def requirement_text_max_length():
             or type(value.get('version')) is not int or value['version'] != 1
             or value.get('lengthUnit') != 'unicode-code-points'
             or value.get('trim') != 'ascii-space-tab-lf-cr'
-            or not isinstance(value.get('fields'), dict) or set(value['fields']) != {'text'}):
+            or not isinstance(value.get('fields'), dict)
+            or set(value['fields']) != {'text', 'changeReason', 'identifier'}):
         raise RuntimeError('unsupported shared requirement contract')
-    rule = value['fields']['text']
-    if (not isinstance(rule, dict) or set(rule) != {'required', 'maxLength'}
-            or rule.get('required') is not True or type(rule.get('maxLength')) is not int
-            or rule['maxLength'] <= 0):
-        raise RuntimeError('invalid shared requirement text constraint')
-    return rule['maxLength']
+    for name, rule in value['fields'].items():
+        keys = {'required', 'maxLength'}
+        if name == 'changeReason':
+            keys.add('blank')
+        elif name == 'identifier':
+            keys.add('trim')
+        if (not isinstance(rule, dict) or set(rule) != keys or rule.get('required') is not (name != 'identifier')
+                or type(rule.get('maxLength')) is not int or rule['maxLength'] <= 0
+                or (name == 'identifier' and rule['trim'] != 'unicode-white-space')
+                or (name == 'changeReason' and rule['blank'] != 'unicode-white-space')):
+            raise RuntimeError(f'invalid shared requirement constraint for {name}')
+    return value['fields']['text']['maxLength']
 
 
 REQUIREMENT_TEXT_MAX_LENGTH = requirement_text_max_length()
@@ -46,6 +53,7 @@ VERSIONS = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
             'openvino-tokenizers': '2026.4.1.0', 'numpy': '2.5.4',
             'openvino-telemetry': '2025.2.0'}
 MAX_BODY = 65536
+MAX_CONFIRMED_GLOSSARY_BYTES = 3072
 HEX = re.compile(r'[0-9a-f]{64}')
 REQUIRED_FILES = {'openvino_model.xml', 'openvino_model.bin',
                   'openvino_tokenizer.xml', 'openvino_detokenizer.xml'}
@@ -200,19 +208,46 @@ def valid_preclassification(value):
     return abs(total - 1.0) <= 1e-6
 
 
+def valid_confirmed_glossary(value):
+    if not isinstance(value, list) or not value:
+        return False
+    for entry in value:
+        if not isinstance(entry, dict):
+            return False
+        if 'ambiguous' in entry:
+            if set(entry) != {'ambiguous', 'spelling'} or entry['ambiguous'] is not True:
+                return False
+        else:
+            required = {'termId', 'version', 'spelling', 'name'}
+            if (not required <= entry.keys() or set(entry) - required - {'definition', 'context'}
+                    or type(entry['version']) is not int or not 0 < entry['version'] <= 2147483647):
+                return False
+        if any(not isinstance(text, str) or not text
+               for key, text in entry.items() if key not in ('ambiguous', 'version')):
+            return False
+    # Go's compact JSON budget also escapes HTML and the two Unicode line
+    # separators. Python's compact UTF-8 form is no larger than Go's.
+    return len(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()) <= MAX_CONFIRMED_GLOSSARY_BYTES
+
+
 def validate_request(value, profile):
-    if not isinstance(value, dict) or set(value) != {'profile', 'system', 'pair', 'schema'}:
+    required = {'profile', 'system', 'pair', 'schema'}
+    caps = {'max_prompt_tokens', 'max_new_tokens'}
+    if not isinstance(value, dict) or not required <= value.keys() or value.keys() - (required | caps):
         raise ValueError('invalid request')
+    if any(type(value[key]) is not int or value[key] < 1 for key in value.keys() & caps):
+        raise ValueError('invalid token limit')
     if value['profile'] != profile:
         raise RuntimeFailure('PROFILE_CHANGED')
     if not isinstance(value['system'], str) or not 1 <= len(value['system']) <= 8000 or not isinstance(value['schema'], dict):
         raise ValueError('profile or prompt mismatch')
     pair = value['pair']
     if (not isinstance(pair, dict) or not {'left', 'right'} <= pair.keys()
-            or set(pair) - {'left', 'right', 'preclassification'}
+            or set(pair) - {'left', 'right', 'preclassification', 'confirmedGlossary'}
             or not valid_source(pair['left']) or not valid_source(pair['right'])
             or pair['left']['id'] == pair['right']['id']
-            or ('preclassification' in pair and not valid_preclassification(pair['preclassification']))):
+            or ('preclassification' in pair and not valid_preclassification(pair['preclassification']))
+            or ('confirmedGlossary' in pair and not valid_confirmed_glossary(pair['confirmedGlossary']))):
         raise ValueError('invalid source pair')
 
 
@@ -220,6 +255,10 @@ class OutputRejected(ValueError):
     def __init__(self, code):
         self.code = code
         super().__init__(code)
+
+
+class InputTokenLimit(ValueError):
+    pass
 
 
 def parse_finding(text, pair):
@@ -247,7 +286,7 @@ def format_prompt(tokenizer, request, limit):
     encoded = tokenizer.encode(prompt, add_special_tokens=False, truncation=False)
     count = int(encoded.input_ids.shape[-1])
     if count > limit:
-        raise ValueError('complete prompt exceeds explicit NPU token limit; nothing was truncated')
+        raise InputTokenLimit('complete prompt exceeds explicit NPU token limit; nothing was truncated')
     return encoded, count
 
 
@@ -273,31 +312,47 @@ def worker(connection, model, manifest, cache):
             'MAX_PROMPT_LEN': manifest['max_prompt_tokens'],
             'MIN_RESPONSE_LEN': manifest['max_new_tokens'], 'CACHE_DIR': str(cache)})
         tokenizer = pipeline.get_tokenizer()
+        finish_names = {getattr(genai.GenerationFinishReason, name): name
+                        for name in ('NONE', 'STOP', 'LENGTH', 'TOOL_CALL')}
         connection.send({'ready': True, 'device_name': name,
                          'load_seconds': time.monotonic()-started})
         while True:
             request = connection.recv()
+            diagnostics = {}
             try:
                 stage = 'PROMPT_LIMIT_OR_TEMPLATE'
-                encoded, tokens = format_prompt(tokenizer, request, manifest['max_prompt_tokens'])
+                prompt_limit = min(manifest['max_prompt_tokens'], request.get('max_prompt_tokens', manifest['max_prompt_tokens']))
+                response_limit = min(manifest['max_new_tokens'], request.get('max_new_tokens', manifest['max_new_tokens']))
+                encoded, tokens = format_prompt(tokenizer, request, prompt_limit)
                 started = time.monotonic()
                 stage = 'NPU_GENERATION'
                 structured = genai.StructuredOutputConfig(json_schema=json.dumps(request['schema']))
-                output = pipeline.generate(encoded, max_new_tokens=manifest['max_new_tokens'],
+                output = pipeline.generate(encoded, max_new_tokens=response_limit,
                                            do_sample=False, echo=False, structured_output_config=structured)
-                stage = 'OUTPUT_LIMIT_OR_FINISH'
-                if (len(output.tokens) != 1 or len(output.finish_reasons) != 1
-                        or output.finish_reasons[0] != genai.GenerationFinishReason.STOP
-                        or len(output.tokens[0]) >= manifest['max_new_tokens']):
-                    raise ValueError('incomplete generation')
+                stage = 'OUTPUT_SHAPE'
+                sequences, reasons = output.tokens, output.finish_reasons
+                diagnostics = {'prompt_tokens': tokens, 'max_new_tokens': response_limit,
+                               'sequence_count': len(sequences), 'finish_reason_count': len(reasons)}
+                if len(sequences) == 1:
+                    diagnostics['generated_tokens'] = len(sequences[0])
+                if len(reasons) == 1:
+                    diagnostics['finish_reason'] = finish_names.get(reasons[0], 'UNKNOWN')
+                if len(sequences) != 1 or len(reasons) != 1:
+                    raise OutputRejected('OUTPUT_SHAPE')
+                if len(sequences[0]) >= response_limit:
+                    raise OutputRejected('OUTPUT_TOKEN_LIMIT')
+                if reasons[0] != genai.GenerationFinishReason.STOP:
+                    raise OutputRejected('OUTPUT_NON_STOP')
                 stage = 'INVALID_JSON_OR_SOURCES'
-                finding = parse_finding(tokenizer.decode(output.tokens[0]), request['pair'])
+                finding = parse_finding(tokenizer.decode(sequences[0]), request['pair'])
                 connection.send({'finding': finding, 'prompt_tokens': tokens,
                                  'seconds': time.monotonic()-started})
             except Exception as error:
                 if isinstance(error, OutputRejected):
                     stage = error.code
-                print(json.dumps({'error': stage, 'device': 'NPU'}), file=sys.stderr, flush=True)
+                elif isinstance(error, InputTokenLimit) and 'max_prompt_tokens' in request:
+                    stage = 'INPUT_TOKEN_LIMIT'
+                print(json.dumps({'error': stage, 'device': 'NPU', **diagnostics}), file=sys.stderr, flush=True)
                 connection.send({'error': stage})
     except BaseException:
         print(json.dumps({'error': stage, 'device': 'NPU'}), file=sys.stderr, flush=True)
@@ -475,7 +530,10 @@ class Runtime:
             if 'error' in response:
                 lifecycle_event('generation_failed', profile=self.profile,
                                 stage=response.get('error', 'NPU_GENERATION'), call_id=call_id)
-                code = 'INVALID_OUTPUT' if str(response.get('error', '')).startswith(('OUTPUT_', 'INVALID_JSON', 'INVALID_')) else 'NPU_UNAVAILABLE'
+                stage = str(response.get('error', ''))
+                if stage == 'INPUT_TOKEN_LIMIT':
+                    raise RuntimeFailure(stage)
+                code = 'INVALID_OUTPUT' if stage.startswith(('OUTPUT_', 'INVALID_JSON', 'INVALID_')) else 'NPU_UNAVAILABLE'
                 raise RuntimeFailure(code)
             try:
                 finding = parse_finding(json.dumps(response['finding'], ensure_ascii=False), request['pair'])
@@ -511,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def failure_status(error):
-        return {'TIMEOUT': 504, 'INVALID_OUTPUT': 502, 'PROFILE_CHANGED': 409}.get(error.code, 503)
+        return {'TIMEOUT': 504, 'INVALID_OUTPUT': 502, 'PROFILE_CHANGED': 409, 'INPUT_TOKEN_LIMIT': 413}.get(error.code, 503)
 
     def do_GET(self):
         try:

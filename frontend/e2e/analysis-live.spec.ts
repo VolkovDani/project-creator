@@ -95,6 +95,7 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
   await stream(page);
   let current = snapshot();
   const requests: string[] = [];
+  let explanationMatches: { start: number; end: number; terms: { id: string }[] }[] = [];
   let technicalFailures = 0;
   let technicalGate:
     | {
@@ -115,6 +116,17 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     errorCode: '',
     checkedAt: '2026-11-05',
     resultOrigin: 'model',
+    glossaryContext: [
+      {
+        termId: 'term-a',
+        version: 1,
+        spelling: 'GPA',
+        name: 'Project glossary term',
+        definition: 'Saved project definition',
+        context: 'Context at comparison time',
+        ambiguous: false,
+      },
+    ],
     reusedFrom: '',
     selectionReasons: [],
     similarityScore: null,
@@ -127,15 +139,16 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     right: { id: 'b', version: 1, text: 'Saved right source' },
   };
   await page.route('**/api/graphql', async (route) => {
-    const { query } = route.request().postDataJSON();
+    const { query, variables } = route.request().postDataJSON();
     const operation = query.match(/(?:query|mutation) (\w+)/)?.[1] || 'unknown';
     requests.push(operation);
+    const row = query.includes('explanationMatches') ? { ...pair, explanationMatches } : pair;
     let data: unknown;
     if (query.includes('analysisPairsConnection('))
       data = {
         scope: { projectId: 'demo' },
         analysisPairsConnection: {
-          edges: current.processedPairs ? [{ cursor: 'cursor', node: pair }] : [],
+          edges: current.processedPairs ? [{ cursor: 'cursor', node: row }] : [],
           pageInfo: { endCursor: 'cursor', hasNextPage: false },
           totalCount: current.processedPairs,
         },
@@ -143,9 +156,33 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     else if (query.includes('analysisPairs('))
       data = {
         scope: { projectId: 'demo' },
-        analysisPairs: current.processedPairs ? [pair] : [],
+        analysisPairs: current.processedPairs ? [row] : [],
       };
-    else if (query.includes('analysisPair(')) {
+    else if (operation === 'RequirementGlossary' && variables.analysisId === 'run-live') {
+      const word = variables.requirementId === 'a' ? 'left' : 'right';
+      data = {
+        requirementGlossary: {
+          version: 1,
+          matches: [
+            {
+              start: 6,
+              end: 6 + word.length,
+              terms: [{ id: word }],
+            },
+          ],
+        },
+      };
+    } else if (operation === 'GlossaryTermsByIds') {
+      data = {
+        glossaryTermsByIds: variables.ids.map((word: string) => ({
+          id: word,
+          name: word,
+          definition: `${word} definition`,
+          context: '',
+          variants: [],
+        })),
+      };
+    } else if (query.includes('analysisPair(')) {
       const pairResponse = structuredClone(pair);
       if (operation === 'AnalysisPairTechnical' && technicalFailures > 0) {
         technicalFailures--;
@@ -178,6 +215,7 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     } else if (query.includes('analysisHistory(')) data = { analysisHistory: [current] };
     else
       data = {
+        analysisDefaultThreshold: 0.65,
         project: {
           id: 'demo',
           name: 'Live',
@@ -194,8 +232,18 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     set(value: ReturnType<typeof snapshot>) {
       current = value;
     },
-    setPair(value: Omit<typeof pair, 'layaErrorCode'> & { layaErrorCode?: string }) {
-      pair = { ...value, layaErrorCode: value.layaErrorCode ?? '' };
+    setPair(
+      value: Omit<typeof pair, 'layaErrorCode' | 'glossaryContext'> &
+        Partial<Pick<typeof pair, 'layaErrorCode' | 'glossaryContext'>>,
+    ) {
+      pair = {
+        ...value,
+        layaErrorCode: value.layaErrorCode ?? '',
+        glossaryContext: value.glossaryContext ?? [],
+      };
+    },
+    setExplanationMatches(value: typeof explanationMatches) {
+      explanationMatches = value;
     },
     failNextTechnical() {
       technicalFailures++;
@@ -255,7 +303,13 @@ test('group loads compact rows and only an opened pair fetches texts; reopen reu
   await details.locator('summary').click();
   await details.locator('summary').click();
   await details.locator('summary').click();
-  await expect(details.getByText('Saved left source', { exact: true })).toBeVisible();
+  for (const word of ['left', 'right']) {
+    const term = details.getByRole('button', { name: word, exact: true });
+    await term.hover();
+    await expect(page.getByRole('tooltip')).toContainText(`${word} definition`);
+    await page.keyboard.press('Escape');
+  }
+  await expect(details.locator('p.user-content').first()).toHaveText('Saved left source');
   expect(live.requests.filter((name) => name === 'AnalysisPairSources')).toHaveLength(1);
   expect(live.requests).not.toContain('AnalysisPairTechnical');
   const technical = group.getByRole('group', { name: 'Техническая информация' });
@@ -263,6 +317,7 @@ test('group loads compact rows and only an opened pair fetches texts; reopen reu
   await expect(
     technical.getByText('Источник: модель; вывод требует проверки человеком'),
   ).toBeVisible();
+  await expect(technical.getByText('Saved project definition', { exact: true })).toBeVisible();
   await technical.locator('summary').click();
   await technical.locator('summary').click();
   expect(live.requests.filter((name) => name === 'AnalysisPairTechnical')).toHaveLength(1);
@@ -271,16 +326,42 @@ test('group loads compact rows and only an opened pair fetches texts; reopen reu
   await expect(group).toHaveAttribute('open', '');
   expect(live.requests.length).toBe(oldCount);
 });
-test('paged results include explanations without loading technical metadata', async ({ page }) => {
+test('legacy analysis links include explanations without loading technical metadata', async ({
+  page,
+}) => {
   const live = await fixture(page);
   live.set(snapshot('2', 1));
   await page.goto('/projects/demo/analysis?listMode=pages&page=1');
   const group = page.getByRole('group', { name: 'Возможные противоречия: 1', exact: true });
   await group.locator(':scope > summary').click();
   await expect(group.getByText('Confirmed explanation', { exact: true })).toBeVisible();
-  expect(live.requests).toContain('AnalysisPairPage');
-  expect(live.requests).not.toContain('AnalysisPairConnection');
+  expect(live.requests).toContain('AnalysisPairConnection');
+  expect(live.requests).not.toContain('AnalysisPairPage');
   expect(live.requests).not.toContain('AnalysisPairTechnical');
+  expect(live.requests).not.toContain('AnalysisPairSources');
+});
+test('saved model explanations reflect glossary edits', async ({ page }) => {
+  const live = await fixture(page);
+  live.set(snapshot('21', 20));
+  live.setExplanationMatches([{ start: 10, end: 21, terms: [{ id: 'concept' }] }]);
+  await page.goto('/projects/demo/analysis');
+  const group = page.getByRole('group', { name: 'Возможные противоречия: 20', exact: true });
+  await group.locator(':scope > summary').click();
+  const text = group.locator('p[data-glossary-text]');
+  await expect(text).toHaveText('Confirmed explanation');
+  const term = text.getByRole('button', { name: 'explanation', exact: true });
+  await expect(term).toBeVisible();
+  await term.focus();
+  await expect(page.getByRole('tooltip')).toContainText('concept definition');
+
+  live.setExplanationMatches([]);
+  await page.evaluate(() =>
+    (window as unknown as StreamWindow).analysisPush(
+      'id: glossary-edit\nevent: cache.invalidate\ndata: {"schemaVersion":1,"keys":["project:demo:glossary"]}\n\n',
+    ),
+  );
+  await expect(term).toHaveCount(0);
+  await expect(text).toHaveText('Confirmed explanation');
   expect(live.requests).not.toContain('AnalysisPairSources');
 });
 test('technical information can retry after an error and reopen uses the current version', async ({

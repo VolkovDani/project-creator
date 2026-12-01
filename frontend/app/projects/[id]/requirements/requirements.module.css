@@ -1,0 +1,127 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+.contents {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+.contents a {
+  display: block;
+  width: fit-content;
+  padding-block: var(--space-2);
+  color: var(--action);
+}
+@media (min-width: 78rem) {
+  .layout { grid-template-columns: minmax(0, 1fr) 12rem; }
+  .contents { grid-column: 2; grid-row: 1; position: sticky; top: var(--space-6); }
+  .layout > section { grid-column: 1; grid-row: 1; }
+}
+
+/* Keep one surface around each record so nested source sections retain the reading width. */
+.layout > section,
+.layout article > section {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.layout > section { margin-block-start: 0; }
+.layout article > section { margin-block: 0 var(--space-4); }
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.heading > * {
+  margin: 0;
+}
+
+.workspace {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 2.2fr);
+}
+.listPane,
+.detailPane {
+  min-width: 0;
+}
+.row {
+  display: block;
+  width: 100%;
+  margin: 0 0 var(--space-2);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.row[aria-pressed="true"] {
+  border-color: var(--action);
+  background: var(--action-tint);
+}
+.detailPane {
+  position: sticky;
+  top: var(--space-2);
+  max-block-size: calc(100dvh - 2 * var(--space-2));
+  overflow: auto;
+  padding: var(--space-1);
+}
+.detailPane article > dl,
+.mobileDetails article > dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3);
+}
+.detailPane article > dl dd,
+.mobileDetails article > dl dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+.mobileDetails {
+  position: fixed;
+  inset: 0;
+  translate: none;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  padding: var(--space-4);
+  overflow: auto;
+  background: var(--page);
+}
+@media (max-width: 60rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width > 60rem) {
+  .searchForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.searchForm label {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+.searchForm button {
+  margin: 0;
+}
+.searchResults {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.searchResults > section > :global(.resource-status):empty {
+  position: absolute;
+  min-height: 0;
+}

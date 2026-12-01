@@ -3,6 +3,8 @@
   "lengthUnit": "unicode-code-points",
   "trim": "ascii-space-tab-lf-cr",
   "fields": {
-    "text": {"required": true, "maxLength": 10000}
+    "identifier": {"required": false, "maxLength": 128, "trim": "unicode-white-space"},
+    "text": {"required": true, "maxLength": 10000},
+    "changeReason": {"required": true, "maxLength": 10000, "blank": "unicode-white-space"}
   }
 }

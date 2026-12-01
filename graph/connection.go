@@ -2,11 +2,14 @@ package graph
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 )
 
 const defaultConnectionSize = 40
@@ -119,10 +122,25 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	if err != nil {
 		return nil, err
 	}
-	scope := workspace(ctx) + "\x00" + string(args.ProjectId)
+	workspaceID := workspace(ctx)
+	scope := workspaceID + "\x00" + string(args.ProjectId)
+	match := ""
+	if args.Match != nil {
+		match = strings.TrimSpace(*args.Match)
+	}
+	kind, archived := "requirements", " AND archived_at IS NULL"
+	switch {
+	case args.Archived != nil && *args.Archived:
+		kind, archived = "archived-requirements", " AND archived_at IS NOT NULL"
+	case args.Archived == nil && match != "":
+		kind, archived = "all-requirements", ""
+	}
+	if match != "" {
+		scope += fmt.Sprintf("\x00%x", sha256.Sum256([]byte(match)))
+	}
 	var key, id string
 	if args.After != nil {
-		c, e := decodeConnectionCursor(*args.After, "requirements", scope)
+		c, e := decodeConnectionCursor(*args.After, kind, scope)
 		if e != nil {
 			return nil, e
 		}
@@ -133,17 +151,23 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 		return nil, errors.New("storage failure")
 	}
 	defer tx.Rollback()
+	tableScope := ` FROM requirements WHERE workspace=$1 AND project_id=$2` + archived
+	values := []any{workspaceID, args.ProjectId}
+	if match != "" {
+		tableScope += ` AND (strpos(lower(text), lower($3)) > 0 OR strpos(lower(id), lower($3)) > 0 OR strpos(lower(identifier), lower($3)) > 0)`
+		values = append(values, match)
+	}
 	var total int32
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM requirements WHERE workspace=$1 AND project_id=$2`, workspace(ctx), args.ProjectId).Scan(&total); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*)`+tableScope, values...).Scan(&total); err != nil {
 		return nil, errors.New("storage failure")
 	}
-	query := `SELECT id,project_id,text,version,created_at,updated_at FROM requirements WHERE workspace=$1 AND project_id=$2`
-	var rows *sql.Rows
-	if args.After == nil {
-		rows, err = tx.QueryContext(ctx, query+` ORDER BY created_at,id LIMIT $3`, workspace(ctx), args.ProjectId, first+1)
-	} else {
-		rows, err = tx.QueryContext(ctx, query+` AND (created_at,id)>($3,$4) ORDER BY created_at,id LIMIT $5`, workspace(ctx), args.ProjectId, key, id, first+1)
+	query := `SELECT id,project_id,text,version,created_at,updated_at,archived_at,identifier` + tableScope
+	if args.After != nil {
+		query += fmt.Sprintf(` AND (created_at,id)>($%d,$%d)`, len(values)+1, len(values)+2)
+		values = append(values, key, id)
 	}
+	query += fmt.Sprintf(` ORDER BY created_at,id LIMIT $%d`, len(values)+1)
+	rows, err := tx.QueryContext(ctx, query, append(values, first+1)...)
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}
@@ -151,7 +175,7 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	items := []*Requirement{}
 	for rows.Next() {
 		p := &Requirement{}
-		if err = rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err = rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt, &p.Identifier); err != nil {
 			return nil, errors.New("storage failure")
 		}
 		items = append(items, p)
@@ -165,7 +189,8 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	}
 	conn := &RequirementConnection{Edges: []*RequirementEdge{}, PageInfo: &PageInfo{HasNextPage: hasNext}, TotalCount: total}
 	for _, p := range items {
-		c := encodeConnectionCursor("requirements", scope, p.CreatedAt, string(p.ID))
+		r.setSummaryVisibility(p)
+		c := encodeConnectionCursor(kind, scope, p.CreatedAt, string(p.ID))
 		conn.Edges = append(conn.Edges, &RequirementEdge{Cursor: c, Node: p})
 		conn.PageInfo.EndCursor = &c
 	}
@@ -208,10 +233,13 @@ func (r *Resolver) AnalysisPairsConnection(ctx context.Context, args AnalysisPai
 		return nil, errors.New("analysis unavailable")
 	}
 	conn := &AnalysisPairConnection{Edges: []*AnalysisPairEdge{}, PageInfo: &PageInfo{HasNextPage: hasNext}, TotalCount: int32(total)}
+	nodes := make([]*AnalysisPair, 0, len(pairs))
 	for _, pair := range pairs {
 		c := encodeConnectionCursor("analysisPairs", scope, strconv.FormatInt(int64(pair.Position), 10), pair.ID)
-		conn.Edges = append(conn.Edges, &AnalysisPairEdge{Cursor: c, Node: analysisPair(pair)})
+		node := analysisPair(pair)
+		nodes = append(nodes, node)
+		conn.Edges = append(conn.Edges, &AnalysisPairEdge{Cursor: c, Node: node})
 		conn.PageInfo.EndCursor = &c
 	}
-	return conn, nil
+	return conn, r.matchPairExplanations(ctx, string(args.ProjectId), "edges.node.explanationMatches", nodes)
 }

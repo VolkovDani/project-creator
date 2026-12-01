@@ -2,17 +2,16 @@
 
 [English version](intel-npu.en.md)
 
-Ветка `feat/22-intel-npu`, отдельный PR к #22; **не сливать до завершения аппаратной приёмки**.
-Вариант рассчитан на нативный Linux, Python 3.12 и Docker Engine/Compose v2.
-Первичная аппаратная проверка 29.10.2026 подтвердила генерацию Qwen на NPU,
-но один из трёх примеров не прошёл проверку качества. После исправления CLI
-30.10.2026 фиксированные аппаратные примеры проходят; сравнение с CPU/GPU
-для полной приёмки остаётся открытым.
-Результаты приведены ниже. Решение и зависимости — [ADR-002](adr/002-openvino-npu.md).
+Эта инструкция описывает прямое подключение по Unix-сокету. [Отдельный runtime Models Configurator](https://github.com/VolkovDani/models-configurator/blob/develop/docs/npu.ru.md) также принимает существующие веса и манифест и может работать в Docker.
+
+Конфигурация рассчитана на нативный Linux, Python 3.12 и Docker Engine/Compose v2.
+Реализация вошла в проект через PR #24. Ниже сохранены датированные результаты
+первичной приёмки и исправлений. Сравнение генерации на CPU, GPU и NPU и проверка
+статических окон BGE-M3 приведены в [аппаратном отчёте](intel-device-verification.ru.md).
+Решение и зависимости описаны в [ADR-002](adr/002-openvino-npu.md).
 
 Генерация: OpenVINO GenAI, строго `NPU`. Embeddings: прежний BGE-M3/1024
-в локальном Ollama на CPU либо Intel Arc (`compose.intel.yml`). NPU-совместимость
-BGE-M3 не подтверждена; модель и размерность не заменяем. Токенизация работает
+в локальном Ollama на CPU либо Intel Arc (`compose.intel.yml`). Автономный энкодер BGE-M3 проверен на NPU с окнами 128 и 512 токенов. Токенизация работает
 на CPU. NPU runtime — процесс пользователя на хосте; backend подключается
 по Unix socket, без открытия сетевого порта или выдачи контейнеру NPU-устройства.
 
@@ -328,11 +327,22 @@ AUTO/HETERO/CPU/GPU fallback. Сравните CPU/GPU на тех же текс
 разные веса/квантование и контекст; одинаковые названия Qwen не означают
 идентичные артефакты. До этих запусков аппаратная приёмка #22 не завершена.
 
-Диагностика без раскрытия исходных данных: `RUNTIME_VERSION_OR_IMPORT`,
-`NPU_DEVICE_UNAVAILABLE`, `NPU_COMPILE_OR_MODEL`, `PROMPT_LIMIT_OR_TEMPLATE`,
-`NPU_GENERATION`, `OUTPUT_LIMIT_OR_FINISH`, `INVALID_JSON_OR_SOURCES` в stderr.
-При лимите увеличьте явный бюджет с новым профилем или сократите тестовые данные;
-усечение, починка JSON и смена устройства автоматически не выполняются.
+При запуске и обработке запросов в stderr могут появляться
+`RUNTIME_VERSION_OR_IMPORT`, `NPU_DEVICE_UNAVAILABLE`, `NPU_COMPILE_OR_MODEL`,
+`PROMPT_LIMIT_OR_TEMPLATE`, `NPU_GENERATION` и `INVALID_JSON_OR_SOURCES`.
+
+Если пара получила `INVALID_OUTPUT`, найдите последнюю ошибку в
+`logs/npu/runtime.log`. `OUTPUT_TOKEN_LIMIT` означает, что ответ достиг лимита
+токенов профиля. При `OUTPUT_NON_STOP` генерация закончилась до лимита с причиной
+завершения, отличной от `STOP`. При `OUTPUT_SHAPE` OpenVINO вернул неожиданное
+число последовательностей или причин завершения. В журнал попадают число токенов
+запроса, лимит ответа, число последовательностей и число причин завершения.
+Для единственной последовательности или причины также указываются
+`generated_tokens` и `finish_reason` соответственно. Тексты требований и
+сгенерированные объяснения в журнал не попадают.
+При подтверждённом лимите токенов можно задать больший бюджет в новом профиле
+или сократить тестовые данные. Автоматического усечения, исправления JSON
+и переключения устройства нет.
 
 ### Результаты 29.10.2026 до включения JSON Schema
 
@@ -459,7 +469,7 @@ state содержит `verified=true`, управляемый процесс п
 
 ```bash
 export COMPOSE_FILE=compose.yml:compose.intel.yml
-# либо только compose.yml для CPU
+# Для CPU: export COMPOSE_FILE=compose.yml:compose.cpu.yml
 docker compose up -d --build --force-recreate backend
 docker compose up -d --wait
 ```

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import npu_runtime as npu
 
@@ -75,6 +76,40 @@ def finding(**overrides):
 
 
 class ContractTests(unittest.TestCase):
+    def test_compare_accepts_only_positive_integer_request_caps(self):
+        profile = 'a'*64
+        npu.validate_request(dict(request(), max_prompt_tokens=1, max_new_tokens=4000), profile)
+        for field in ('max_prompt_tokens', 'max_new_tokens'):
+            for value in (0, -1, True, 1.5, None):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    npu.validate_request(dict(request(), **{field: value}), profile)
+
+    def test_source_limit_is_independent_of_revision_reason_limit(self):
+        path = Path(npu.__file__).resolve().parents[2] / 'contracts' / 'requirement.json'
+        contract = json.loads(path.read_text(encoding='utf-8'))
+        contract['fields']['text']['maxLength'] = 120
+        contract['fields']['changeReason']['maxLength'] = 30
+        with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+            self.assertEqual(npu.requirement_text_max_length(), 120)
+        contract['fields']['changeReason']['blank'] = 'unknown'
+        with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+            with self.assertRaises(RuntimeError):
+                npu.requirement_text_max_length()
+
+    def test_optional_identifier_rule_preserves_source_limit(self):
+        path = Path(npu.__file__).resolve().parents[2] / 'contracts' / 'requirement.json'
+        contract = json.loads(path.read_text(encoding='utf-8'))
+        identifier = contract['fields']['identifier']
+        identifier['maxLength'] = 7
+        with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+            self.assertEqual(npu.requirement_text_max_length(), contract['fields']['text']['maxLength'])
+        for changes in ({'required': True}, {'trim': 'unknown'}, {'maxLength': 0}):
+            with self.subTest(changes=changes):
+                contract['fields']['identifier'] = dict(identifier, **changes)
+                with patch.object(Path, 'read_text', return_value=json.dumps(contract)):
+                    with self.assertRaises(RuntimeError):
+                        npu.requirement_text_max_length()
+
     def test_source_length_matches_shared_requirement_contract(self):
         value = request()['pair']['left']
         value['text'] = 'я' * 2001
@@ -117,6 +152,28 @@ class ContractTests(unittest.TestCase):
         value['pair']['preclassification'] = {'decision': 'related', 'scores': {'related': .8, 'unrelated': .1, 'uncertain': .1}, 'confidence': .8}
         with self.assertRaises(ValueError):
             npu.validate_request(value, 'a'*64)
+
+    def test_confirmed_glossary_is_optional_but_strict_when_present(self):
+        value = request()
+        npu.validate_request(value, 'a'*64)
+        resolved = {'termId': 'term-7', 'version': 3, 'spelling': 'СЭД',
+                    'name': 'Система электронного документооборота', 'definition': 'Система для работы с документами.',
+                    'context': 'Внутренние процессы.'}
+        ambiguity = {'ambiguous': True, 'spelling': 'СХ'}
+        value['pair']['confirmedGlossary'] = [resolved, ambiguity]
+        npu.validate_request(value, 'a'*64)
+        value['pair']['confirmedGlossary'] = [{'termId': 'term-8', 'version': 1, 'spelling': 'ТС', 'name': 'Тест'}]
+        npu.validate_request(value, 'a'*64)
+        for invalid in [None, {}, [], [None], [dict(ambiguity, definition='Guessed definition')],
+                        [dict(ambiguity, ambiguous=False)], [dict(ambiguity, spelling='')],
+                        [dict(resolved, version=True)], [dict(resolved, version=0)],
+                        [dict(resolved, context=7)], [dict(resolved, extra='unknown')],
+                        [dict(resolved, termId='')], [dict(resolved, name='')],
+                        [dict(resolved, definition='x'*3073)]]:
+            with self.subTest(invalid=invalid):
+                value['pair']['confirmedGlossary'] = invalid
+                with self.assertRaises(ValueError):
+                    npu.validate_request(value, 'a'*64)
 
     def test_output_is_strict_and_references_exact_versions(self):
         pair = request()['pair']

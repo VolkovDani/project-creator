@@ -1,0 +1,31 @@
+fragment TestCaseImpactReportFields on TestCaseImpactReport {
+  id requirementId previousVersion effectiveVersion incomplete
+  examined { id title }
+  candidates { id title }
+  edits {
+    id caseId caseTitle fieldId before after role state preconditions reason decision
+    citations { requirementId version start end quote }
+  }
+}
+
+query TestCaseImpact($projectId: ID!, $id: ID!) {
+  testCaseImpact(projectId: $projectId, id: $id) { ...TestCaseImpactReportFields }
+}
+
+mutation StartTestCaseImpact($projectId: ID!, $requirementId: ID!, $locale: String!) {
+  startTestCaseImpact(projectId: $projectId, requirementId: $requirementId, locale: $locale) {
+    status
+    report { ...TestCaseImpactReportFields }
+  }
+}
+
+mutation DecideTestCaseImpactEdit(
+  $projectId: ID!
+  $reportId: ID!
+  $editId: ID!
+  $decision: TestCaseImpactDecision!
+) {
+  decideTestCaseImpactEdit(projectId: $projectId, reportId: $reportId, editId: $editId, decision: $decision) {
+    status
+  }
+}

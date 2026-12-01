@@ -9,12 +9,32 @@ export class TaggedCache {
   private serial = 0;
   private droppedThrough = 0;
   private seen = new Set<string>();
+  get generation() {
+    return this.epoch;
+  }
+  get revision() {
+    return this.serial;
+  }
+  invalidatedSince(revision: number, tags: string[]) {
+    return (
+      this.droppedThrough > revision ||
+      this.invalidations.some(
+        (item) => item.serial > revision && item.tags.some((tag) => tags.includes(tag)),
+      )
+    );
+  }
   subscribe(tags: string[], callback: (reset: boolean) => void) {
     const item = { tags, callback };
     this.listeners.add(item);
     return () => {
       this.listeners.delete(item);
     };
+  }
+  get<T>(key: string): T | undefined {
+    return this.entries.get(key)?.data as T | undefined;
+  }
+  set<T>(key: string, data: T, tags: string[]) {
+    this.entries.set(key, { data, tags });
   }
   async read<T>(key: string, load: () => Promise<{ data: T; tags: string[] }>): Promise<T> {
     const cached = this.entries.get(key);
@@ -27,13 +47,8 @@ export class TaggedCache {
         const started = this.serial;
         const result = await load();
         if (epoch !== this.epoch) return result.data;
-        const stale =
-          this.droppedThrough > started ||
-          this.invalidations.some(
-            (item) => item.serial > started && item.tags.some((tag) => result.tags.includes(tag)),
-          );
-        if (stale) continue;
-        this.entries.set(key, result);
+        if (this.invalidatedSince(started, result.tags)) continue;
+        this.set(key, result.data, result.tags);
         return result.data;
       }
     })();

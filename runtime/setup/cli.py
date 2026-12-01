@@ -1,9 +1,10 @@
-"""Explicit local installer. Standard library only; never downloads from up/doctor."""
+"""Explicit installer. Standard library only; never downloads from up/doctor."""
 import argparse
 import contextlib
 import fcntl
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import gpu
@@ -30,28 +32,58 @@ UV_MIN_VERSION_TEXT = '.'.join(map(str, UV_MIN_VERSION))
 MESSAGES = {
     'en': {
         'title': 'Install and run Project Creator on native Linux x86_64.',
-        'setup': 'Check prerequisites, explicitly download local models and start the application.',
+        'setup': 'Check prerequisites, prepare the selected model providers and start the application.',
         'up': 'Start an installation already prepared by setup; no model downloads.',
+        'clear-analysis-history': 'Preview or permanently clear finished analysis runs for one project.',
+        'history_project': 'Project ID from the application URL /projects/<id>.',
+        'history_confirm': 'Permanently delete the finished runs and their saved results.',
+        'history_counts': 'Project {project}: finished runs eligible for deletion: {eligible}. Skipped: {skipped}.',
+        'history_preview': 'Preview only. Repeat with --yes to permanently delete the finished runs and their results.',
+        'history_deleted': 'Confirmed deletions: {deleted} of {eligible}.',
+        'clear-process-graph-cache': 'Preview or clear saved process graph results for this installation.',
+        'graph_cache_project': 'Limit the operation to the project ID from /projects/<id>.',
+        'graph_cache_confirm': 'Delete the saved process graph results in the selected scope.',
+        'graph_cache_installation': 'Whole installation',
+        'graph_cache_scope': 'Project {project}',
+        'graph_cache_preview': '{scope}. Saved process graph results: {count}. Repeat with --yes to clear them.',
+        'graph_cache_deleted': '{scope}. Removed saved process graph results: {count}.',
+        'clear-ai-cache': 'Preview or clear cached AI results from a selected section or group.',
+        'ai_cache_section': 'Select one AI cache section.',
+        'ai_cache_group': 'Select a group of AI cache sections.',
+        'ai_cache_all': 'Select all AI cache sections.',
+        'ai_cache_single_selector': 'Select exactly one section, group or --all.',
+        'ai_cache_confirm': 'Delete the cached AI results in the selected scope.',
+        'ai_cache_classification-meaning': 'classification meaning',
+        'ai_cache_classification-form': 'classification form',
+        'ai_cache_process-graphs': 'process graphs',
+        'ai_cache_classification': 'classification',
+        'ai_cache_diagrams': 'diagrams',
+        'ai_cache_all_label': 'all AI cache sections',
+        'ai_cache_preview': '{scope}. Cached entries for {selection}: {count}. Repeat with --yes to clear them.',
+        'ai_cache_deleted': '{scope}. Removed cached entries for {selection}: {count}.',
         'down': 'Stop containers and the managed NPU runtime; preserve all data and weights.',
         'doctor': 'Check prerequisites and an existing installation; no downloads or changes.',
-        'device': 'Explicit generator device (NPU uses CPU embeddings by default; --ollama-device can select Arc).',
+        'device': 'Select none (fresh-install default), a generator device or remote API mode (NPU uses CPU embeddings by default; --ollama-device can select Arc).',
         'ollama_device': 'Ollama device for embeddings; use with --device npu.',
+        'models_configurator_dir': 'Manage the Models Configurator Compose stack in this local checkout.',
         'project': 'Keep the existing Compose project name; only sets the name on first setup.',
         'switch': 'Explicitly change execution device; keep existing data and pinned weights.',
         'locale': 'Diagnostic language.',
         'step': '[{step}] {detail}',
         'error': '{code}: {detail}\nRun ./project-creator doctor for diagnostics. Details: docs/setup-cli.md',
-        'ready': 'Application: {url}\nFull synthetic AI verification passed. Diagnostics: ./project-creator doctor',
+        'ready': 'Application: {url}\nUI/API and configured model roles verified. Diagnostics: ./project-creator doctor',
         'stopped': 'Stopped. Database volumes, model weights and configuration are preserved.',
+        'remote_checks': 'Docker checks passed.',
         'checks': 'Prerequisites passed for {device}; RAM {ram:.1f} GiB, swap {swap:.1f} GiB, free disk {disk:.1f} GiB.',
-        'doctor_ok': 'Installation diagnostics passed. A fresh full AI check runs with ./project-creator up.',
+        'doctor_ok': 'Installation diagnostics passed. Check configured roles again with ./project-creator up.',
         'prerequisites': 'Native Linux x86_64, Docker Engine + Compose v2, device access and sufficient memory/disk are required.',
         'config': 'Private configuration and stable Compose project.',
         'models': 'Local model download/cache, immutable digests and licenses.',
         'npu': 'Pinned Python environments, source snapshot, INT4 export and manifest.',
         'runtime': 'Managed NPU runtime, socket and profile.',
         'start': 'Build/start containers without deleting volumes.',
-        'verify': 'UI/API, index and analysis with fixed synthetic sources and expected findings.',
+        'models_configurator': 'Start and verify the linked Models Configurator stack.',
+        'verify': 'Check configured model roles using synthetic records.',
         'fixture': 'Synthetic diagnostic project retained: {id}',
         'download': 'Model download is explicit; interrupted files are reused on retry.',
         'gpu_id': 'GPU UUID/index (numeric Ollama Vulkan index for Arc/AMD Vulkan); explicit change requires --switch-device.',
@@ -61,28 +93,58 @@ MESSAGES = {
     },
     'ru': {
         'title': 'Установка и запуск Project Creator на нативном Linux x86_64.',
-        'setup': 'Проверить окружение, явно скачать локальные модели и запустить приложение.',
+        'setup': 'Проверить окружение, подготовить выбранные провайдеры моделей и запустить приложение.',
         'up': 'Запустить подготовленную установку без скачивания моделей.',
+        'clear-analysis-history': 'Показать или безвозвратно удалить завершённые запуски анализа одного проекта.',
+        'history_project': 'ID проекта из адреса приложения /projects/<id>.',
+        'history_confirm': 'Безвозвратно удалить завершённые запуски и их сохранённые результаты.',
+        'history_counts': 'Проект {project}. Завершённых запусков для удаления: {eligible}. Пропущено: {skipped}.',
+        'history_preview': 'Предпросмотр. Для безвозвратного удаления запусков и их результатов повторите команду с --yes.',
+        'history_deleted': 'Подтверждено удалений: {deleted} из {eligible}.',
+        'clear-process-graph-cache': 'Показать или удалить сохранённые результаты построения графа процессов в этой установке.',
+        'graph_cache_project': 'Ограничить операцию проектом по ID из адреса /projects/<id>.',
+        'graph_cache_confirm': 'Удалить сохранённые результаты построения графа процессов в выбранной области.',
+        'graph_cache_installation': 'Вся установка',
+        'graph_cache_scope': 'Проект {project}',
+        'graph_cache_preview': '{scope}. Сохранено результатов построения графа процессов: {count}. Для удаления повторите команду с --yes.',
+        'graph_cache_deleted': '{scope}. Удалено сохранённых результатов построения графа процессов: {count}.',
+        'clear-ai-cache': 'Показать или удалить сохранённые результаты ИИ в выбранном разделе или группе.',
+        'ai_cache_section': 'Выбрать один раздел кеша ИИ.',
+        'ai_cache_group': 'Выбрать группу разделов кеша ИИ.',
+        'ai_cache_all': 'Выбрать все разделы кеша ИИ.',
+        'ai_cache_single_selector': 'Выберите ровно один раздел, одну группу или --all.',
+        'ai_cache_confirm': 'Удалить сохранённые результаты ИИ в выбранной области.',
+        'ai_cache_classification-meaning': 'оценка смысла при классификации',
+        'ai_cache_classification-form': 'оценка формы при классификации',
+        'ai_cache_process-graphs': 'графы процессов',
+        'ai_cache_classification': 'классификация',
+        'ai_cache_diagrams': 'диаграммы',
+        'ai_cache_all_label': 'все разделы кеша ИИ',
+        'ai_cache_preview': '{scope}. Записей в кеше ({selection}): {count}. Для удаления повторите команду с --yes.',
+        'ai_cache_deleted': '{scope}. Удалено записей из кеша ({selection}): {count}.',
         'down': 'Остановить контейнеры и управляемый NPU runtime, сохранить данные и веса.',
         'doctor': 'Проверить окружение и текущую установку без скачивания и изменений.',
-        'device': 'Явное устройство генератора (для NPU embeddings по умолчанию работают на CPU; --ollama-device может выбрать Arc).',
+        'device': 'Выберите none (новая установка), устройство генератора или режим удалённых API (для NPU embeddings по умолчанию работают на CPU; --ollama-device может выбрать Arc).',
         'ollama_device': 'Устройство Ollama для embeddings; используется вместе с --device npu.',
+        'models_configurator_dir': 'Управлять Compose-стеком Models Configurator в указанном локальном репозитории.',
         'project': 'Сохранить имя существующего Compose-проекта; задаётся только при первой установке.',
         'switch': 'Явно изменить устройство, сохранить данные и закреплённые веса.',
         'locale': 'Язык диагностики.',
         'step': '[{step}] {detail}',
         'error': '{code}: {detail}\nДиагностика: ./project-creator doctor. Подробнее: docs/setup-cli.md',
-        'ready': 'Приложение: {url}\nПолная синтетическая AI-проверка пройдена. Диагностика: ./project-creator doctor',
+        'ready': 'Приложение: {url}\nИнтерфейс, API и настроенные роли моделей проверены. Диагностика: ./project-creator doctor',
         'stopped': 'Остановлено. Тома БД, веса моделей и конфигурация сохранены.',
+        'remote_checks': 'Проверка Docker пройдена.',
         'checks': 'Окружение для {device} проверено: RAM {ram:.1f} GiB, swap {swap:.1f} GiB, свободно {disk:.1f} GiB.',
-        'doctor_ok': 'Диагностика установки пройдена. Полная AI-проверка выполняется командой ./project-creator up.',
+        'doctor_ok': 'Диагностика установки пройдена. Повторная проверка настроенных ролей выполняется командой ./project-creator up.',
         'prerequisites': 'Нужны нативный Linux x86_64, Docker Engine + Compose v2, доступ к устройству, память и место на диске.',
         'config': 'Приватная конфигурация и постоянное имя Compose-проекта.',
         'models': 'Скачивание/кеш локальных моделей, закрепление digest и лицензий.',
         'npu': 'Закреплённые Python-окружения, snapshot исходников, экспорт INT4 и манифест.',
         'runtime': 'Управляемый NPU runtime, сокет и профиль.',
         'start': 'Сборка/запуск контейнеров с сохранением томов.',
-        'verify': 'UI/API, индексация и анализ с синтетическими источниками и ожидаемыми выводами.',
+        'models_configurator': 'Запуск и проверка подключённого стека Models Configurator.',
+        'verify': 'Проверка настроенных ролей моделей на синтетических записях.',
         'fixture': 'Сохранён синтетический проект диагностики: {id}',
         'download': 'Скачивание явно запрошено; после прерывания готовые файлы используются повторно.',
         'gpu_id': 'UUID/индекс GPU (для Arc/AMD Vulkan числовой индекс Ollama Vulkan); смена требует --switch-device.',
@@ -100,10 +162,11 @@ ERROR_MESSAGES = {
     'API': ('API недоступен или отклонил запрос. Проверьте frontend/backend и их логи.', 'The API is unavailable or rejected a request. Check frontend/backend and their logs.'),
     'BUSY': ('Другая команда установки уже работает. Дождитесь её завершения.', 'Another installation command is active. Wait for it to finish.'),
     'CONFIG_FORMAT': ('Неподдерживаемый формат .env. Исправьте кавычки, дубли ключей или интерполяцию; файл сохраняется.', 'Unsupported .env format. Fix quoting, duplicate keys or interpolation; the file is preserved.'),
+    'CONFIG_PROVIDER': ('Проверьте runtime, базовый URL и имя модели для каждой роли в приватном .env.', 'Check the runtime, base URL and model for each role in the private .env.'),
     'CONFIG_PORT': ('Некорректный APP_PORT. Задайте в .env число от 1024 до 65535.', 'Invalid APP_PORT. Set a number between 1024 and 65535 in .env.'),
     'CONFIG_PROJECT': ('Некорректное имя Compose-проекта. Используйте строчные латинские буквы, цифры, дефис или подчёркивание.', 'Invalid Compose project name. Use lowercase letters, digits, hyphens or underscores.'),
     'CONFIG_SECRET': ('Проверьте секреты в приватном .env: замените placeholders, используйте token от 32 символов и URL-safe пароль БД. Существующие значения сохранены.', 'Check secrets in private .env: replace placeholders, use a token of at least 32 characters and a URL-safe database password. Existing values are preserved.'),
-    'CONFIG_STATE': ('Состояние установки отсутствует или повреждено. Выполните setup с явным --device либо восстановите state.json.', 'Installation state is missing or invalid. Run setup with an explicit --device or restore state.json.'),
+    'CONFIG_STATE': ('Состояние установки отсутствует или повреждено. Выполните setup либо восстановите state.json.', 'Installation state is missing or invalid. Run setup or restore state.json.'),
     'DEVICE_ACCESS': ('Нет доступа к выбранному устройству. Проверьте драйвер, группу устройства и новый вход в систему по инструкции.', 'The selected device is inaccessible. Check the driver, device group and a new login using the device guide.'),
     'DEVICE_CHANGE': ('Для смены устройства повторите setup с --device и явным --switch-device.', 'To change devices, repeat setup with --device and explicit --switch-device.'),
     'DEVICE_DRIVER': ('Runtime не видит рабочее устройство. Проверьте kernel/userspace драйвер и firmware по инструкции устройства.', 'The runtime cannot find a working device. Check kernel/userspace drivers and firmware using the device guide.'),
@@ -120,6 +183,8 @@ ERROR_MESSAGES = {
     'MODEL_EXPORT': ('Экспорт NPU не завершён или существующие веса требуют проверки. Проверьте exporter Python 3.12, disk TMPDIR и инструкцию восстановления.', 'NPU export is incomplete or existing weights require inspection. Check the Python 3.12 exporter, disk TMPDIR and recovery guide.'),
     'MODEL_LICENSE': ('Лицензия модели не получена. Проверьте происхождение и лицензию весов перед повтором.', 'The model license was not returned. Check weight provenance and license before retrying.'),
     'MODEL_MANIFEST': ('Не удалось создать или проверить манифест/профиль. Проверьте завершённый экспорт и целостность файлов.', 'Could not create or verify the manifest/profile. Check the completed export and file integrity.'),
+    'MODELS_CONFIGURATOR': ('Проверьте путь к Models Configurator, приватную конфигурацию сборки, список моделей и логи Compose в его каталоге.', 'Check the Models Configurator checkout path, its private Compose settings, model inventory and Compose logs.'),
+    'MODELS_NETWORK': ('Запустите Models Configurator отдельно и задайте PROJECT_CREATOR_MODELS_NETWORK либо подключите локальный репозиторий через setup --models-configurator-dir.', 'Start Models Configurator separately and set PROJECT_CREATOR_MODELS_NETWORK, or link the local checkout with setup --models-configurator-dir.'),
     'MODEL_QUALITY': ('Модель не прошла проверку ожидаемого вывода. Изучите синтетический проект; установка не помечена успешной.', 'The model failed an expected-finding check. Inspect the synthetic project; installation is not marked successful.'),
     'MODEL_RESPONSE': ('Анализ не завершён или ответ модели отклонён. Проверьте код ошибки анализа и логи runtime.', 'Analysis did not complete or the model response was rejected. Check the analysis error code and runtime logs.'),
     'MODEL_SOURCES': ('Ответ модели ссылается на неверные источники или версии. Изучите диагностический проект и ответ runtime.', 'The model response cites incorrect sources or versions. Inspect the diagnostic project and runtime response.'),
@@ -137,6 +202,10 @@ ERROR_MESSAGES = {
     'UI': ('Интерфейс приложения недоступен. Проверьте Compose-сервисы, APP_PORT и логи frontend/backend.', 'The application UI is unavailable. Check Compose services, APP_PORT and frontend/backend logs.'),
     'COMMAND': ('Внешняя команда завершилась ошибкой. Проверьте текущий шаг и техническую диагностику инструмента.', 'An external command failed. Check the current step and tool diagnostics.'),
     'COMPOSE': ('Команда Docker Compose завершилась ошибкой. Проверьте конфигурацию, доступ к Engine и логи сервисов.', 'Docker Compose failed. Check configuration, Engine access and service logs.'),
+    'PROCESS_GRAPH_CACHE': ('Операция с кешем графа процессов завершилась ошибкой. Проверьте, что backend-контейнер запущен и поддерживает эту команду.', 'The process graph cache operation failed. Check that the backend container is running and supports this command.'),
+    'PROCESS_GRAPH_CACHE_SCOPE': ('Для --project-id укажите непустой ID проекта.', 'Provide a non-empty project ID for --project-id.'),
+    'AI_CACHE': ('Операция с кешем ИИ завершилась ошибкой. Проверьте, что backend-контейнер запущен и поддерживает эту команду.', 'The AI cache operation failed. Check that the backend container is running and supports this command.'),
+    'AI_CACHE_SCOPE': ('Для --project-id укажите непустой ID проекта.', 'Provide a non-empty project ID for --project-id.'),
     'MODEL_DOWNLOAD': ('Загрузка модели прервана или завершилась ошибкой. Проверьте сеть и повторите setup: готовые файлы кеша сохраняются.', 'The model download was interrupted or failed. Check the network and repeat setup; completed cache files are retained.'),
     'SOURCE_DOWNLOAD': ('Не удалось скачать или проверить исходные веса NPU. Проверьте сеть, source revision и контрольные суммы; повтор использует кеш.', 'Could not download or verify NPU source weights. Check the network, source revision and checksums; retry reuses the cache.'),
     'PYTHON_DOWNLOAD': ('Не удалось подготовить локальный Python 3.12. Проверьте uv, сеть и свободное место, затем повторите setup.', 'Could not prepare local Python 3.12. Check uv, network and free disk, then repeat setup.'),
@@ -234,11 +303,100 @@ class Config:
         atomic(path, content)
         self.values = future
 
+    def runtime(self, role, device=None):
+        device = device or self.state.get('device')
+        if device == 'none':
+            return None
+        prefix = 'PROJECT_CREATOR_'+role+'_'
+        if device == 'remote' and not any(value for key, value in self.values.items() if key.startswith(prefix)):
+            return None
+        default = 'openai-compatible' if device == 'remote' else 'ollama'
+        if device == 'npu' and role == 'GENERATOR':
+            default = 'openvino-npu'
+        return self.values.get('PROJECT_CREATOR_'+role+'_RUNTIME') or default
+
+    def validate_providers(self, device):
+        if device == 'none':
+            return
+        classifier = self.classifier_runtime(device)
+        if classifier not in (None, 'ollama', 'managed'):
+            raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME to ollama or managed.')
+        if classifier == 'managed':
+            self.validate_managed_classifier()
+        if device == 'remote' and self.uses_bundled_classifier():
+            raise Failure('CONFIG_PROVIDER', 'Select a local device for the bundled Ollama record classifier.')
+        if device == 'remote' and classifier != 'managed' and not any(self.runtime(role, device) for role in ('GENERATOR', 'EMBEDDING')):
+            raise Failure('CONFIG_PROVIDER', 'Configure at least one API role in .env for remote mode.')
+        for role in ('GENERATOR', 'EMBEDDING'):
+            prefix = 'PROJECT_CREATOR_'+role
+            runtime = self.runtime(role, device)
+            if runtime is None:
+                continue
+            if device == 'remote':
+                allowed = ('openai-compatible',)
+            elif device == 'npu' and role == 'GENERATOR':
+                allowed = ('openvino-npu',)
+            else:
+                allowed = ('ollama', 'openai-compatible')
+            if runtime not in allowed:
+                raise Failure('CONFIG_PROVIDER', f'{prefix}_RUNTIME conflicts with the selected device.')
+            if runtime == 'openai-compatible':
+                for suffix in ('_URL', '_MODEL'):
+                    if not self.values.get(prefix+suffix, '').strip():
+                        raise Failure('CONFIG_PROVIDER', f'Set {prefix+suffix} in .env for the remote provider.')
+        if device not in ('remote', 'npu') and not self.uses_ollama(device):
+            raise Failure('CONFIG_PROVIDER', 'Select --device remote when both providers are external.')
+
+    def classifier_runtime(self, device=None):
+        if device == 'none' or self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER') not in ('systemone-review', 'laya-review'):
+            return None
+        return self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME') or 'ollama'
+
+    def validate_managed_classifier(self):
+        profile = self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE', '')
+        if not re.fullmatch(r'ollama\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.[a-f0-9]{64}', profile):
+            raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE to the immutable decision profile ID.')
+        endpoint = self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_URL', '')
+        try:
+            url = urllib.parse.urlsplit(endpoint)
+            host = url.hostname
+            local = url.netloc == 'models-configurator:8317' or url.netloc.split(':', 1)[0] == 'localhost'
+            if host and not local and '%' not in host:
+                address = ipaddress.ip_address(host)
+                mapped = getattr(address, 'ipv4_mapped', None)
+                local = (mapped or address).is_loopback
+            if (local and url.scheme == 'http' and url.port != 0 and url.username is None
+                    and url.path in ('/v1', '/v1/') and not any(c.isspace() or c in '?#' for c in endpoint)):
+                return
+        except ValueError:
+            pass
+        raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_URL to http://models-configurator:8317/v1 or a loopback HTTP API base ending in /v1.')
+
+    def uses_bundled_classifier(self):
+        if self.classifier_runtime() != 'ollama':
+            return False
+        endpoint = self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_URL') or 'http://ollama:11434'
+        try:
+            return urllib.parse.urlsplit(endpoint).hostname == 'ollama'
+        except ValueError:
+            raise Failure('CONFIG_PROVIDER', 'Invalid record classifier URL.') from None
+
+    def uses_ollama(self, device):
+        if device == 'none':
+            return False
+        if self.uses_bundled_classifier():
+            return True
+        generator = self.runtime('GENERATOR', device)
+        if generator == 'ollama' or self.runtime('EMBEDDING', device) == 'ollama':
+            return True
+        # NPU only serves analysis. Its optional pinned summary model still uses Ollama.
+        return generator == 'openvino-npu' and bool(self.values.get('PROJECT_CREATOR_SUMMARY_MODEL'))
+
     def ensure(self, device, project=None, switch=False, gpu_id=None, ollama_device=None):
         if device not in gpu.DEVICES:
             raise Failure('CONFIG_STATE', 'Unknown device; use setup --help.')
         ollama_device = ollama_device or (self.state.get('ollama_device') if device == 'npu' else device) or ('cpu' if device == 'npu' else device)
-        if ollama_device not in ('cpu', *gpu.GPU_DEVICES) or (device != 'npu' and ollama_device != device):
+        if ollama_device not in ('none', 'cpu', 'remote', *gpu.GPU_DEVICES) or (device != 'npu' and ollama_device != device):
             raise Failure('CONFIG_STATE', 'Ollama device must match the generator device except for NPU installations.')
         if gpu_id is not None:
             allowed = r'[0-9]+' if ollama_device in gpu.VULKAN_DEVICES else r'(?:[0-9]+|GPU-[a-fA-F0-9-]+)'
@@ -258,7 +416,9 @@ class Config:
             raise Failure('DEVICE_CHANGE', 'Changing the Ollama device requires --switch-device.')
         if gpu_id is not None and prior == device and previous_ollama == ollama_device and self.state.get('gpu_id') != gpu_id and self.state.get('gpu_id') is not None and not switch:
             raise Failure('DEVICE_CHANGE', 'Changing the selected GPU requires --switch-device.')
-        updates = {'PROJECT_CREATOR_GPU_ID': (selected or '') if ollama_device in ('nvidia', 'amd') else ''}
+        updates = {}
+        if device != 'remote':
+            updates['PROJECT_CREATOR_GPU_ID'] = (selected or '') if ollama_device in ('nvidia', 'amd') else ''
         if ollama_device in gpu.VULKAN_DEVICES and (gpu_id is not None or (previous_ollama != ollama_device and switch) or ollama_device == 'amd-vulkan'):
             updates['GGML_VK_VISIBLE_DEVICES'] = selected or ''
         for key in ('POSTGRES_PASSWORD', 'PROJECT_CREATOR_TOKEN'):
@@ -285,9 +445,9 @@ class Config:
 
 
 class Runner:
-    def run(self, args, *, capture=False, env=None, timeout=120, code='COMMAND'):
+    def run(self, args, *, capture=False, env=None, cwd=None, timeout=120, code='COMMAND'):
         try:
-            result = subprocess.run(list(map(str, args)), check=False, text=True, cwd=None,
+            result = subprocess.run(list(map(str, args)), check=False, text=True, cwd=cwd,
                                     env=env, stdout=subprocess.PIPE if capture else None,
                                     stderr=subprocess.PIPE if capture else None, timeout=timeout)
         except FileNotFoundError:
@@ -362,6 +522,7 @@ class Installer:
         self.runner = runner or Runner()
         self.output = output or sys.stdout
         self.lang = lang
+        self.models_network = None
 
     @property
     def npu(self):
@@ -387,9 +548,187 @@ class Installer:
                 if not key.startswith(('PROJECT_CREATOR_', 'COMPOSE_', 'OLLAMA_', 'NPU_SOCKET_', 'GGML_', 'CUDA_', 'ROCR_', 'HIP_', 'HSA_', 'NVIDIA_'))
                 and key not in ('POSTGRES_PASSWORD', 'APP_PORT', 'POSTGRES_PORT')}
 
+    def models_directory(self, selection=None):
+        if selection is None:
+            selection = self.config.state.get('models_configurator_dir')
+            if selection is None:
+                return None
+            if not isinstance(selection, str) or not Path(selection).is_absolute():
+                raise Failure('MODELS_CONFIGURATOR', 'The saved checkout path must be absolute; repeat setup --models-configurator-dir.')
+        directory = Path(selection).expanduser().resolve()
+        if directory == self.root or not any((directory / name).is_file()
+                                             for name in ('compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml')):
+            raise Failure('MODELS_CONFIGURATOR', 'Select the Models Configurator checkout containing its Compose file.')
+        return directory
+
+    def models_compose(self, directory, *args, timeout=240):
+        environment = {key: value for key, value in self.environment().items() if not key.startswith('MODELS_')}
+        environment['PWD'] = str(directory)
+        return self.runner.run(['docker', 'compose', *args], cwd=directory, env=environment,
+                               capture=True, timeout=timeout, code='MODELS_CONFIGURATOR')
+
+    def models_configuration(self, directory):
+        try:
+            rendered = json.loads(self.models_compose(directory, 'config', '--format', 'json'))
+            manager = rendered['services']['models-configurator']
+            inventory = next(Path(mount['source']) for mount in manager['volumes']
+                             if mount['type'] == 'bind' and mount['target'] == '/etc/models.json')
+            network = rendered['networks']['clients']['name']
+            project = rendered['name']
+            if not isinstance(network, str) or not network or not inventory.is_absolute() or not isinstance(project, str) or not project:
+                raise ValueError
+        except (KeyError, TypeError, ValueError, StopIteration):
+            raise Failure('MODELS_CONFIGURATOR', 'Compose must define the manager service, its model inventory bind mount and its client network.') from None
+        if project == self.config.state['project']:
+            raise Failure('MODELS_CONFIGURATOR', 'Set a distinct COMPOSE_PROJECT_NAME in the manager checkout to keep the two Compose projects separate.')
+        return inventory, network, project
+
+    def wait_models_metadata(self, port, path, accept, detail, *, wait_seconds, timeout=2):
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            with contextlib.closing(http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)) as connection:
+                try:
+                    connection.request('GET', path)
+                    response = connection.getresponse()
+                    if response.status == 200:
+                        payload = json.loads(response.read(1_000_000))
+                        if isinstance(payload, dict) and accept(payload):
+                            return payload
+                except (OSError, ValueError, http.client.HTTPException):
+                    pass
+            if time.monotonic() >= deadline:
+                raise Failure('MODELS_CONFIGURATOR', detail)
+            time.sleep(0.5)
+
+    def models_ready(self, directory, roles, *, wait):
+        published = self.models_compose(directory, 'port', 'models-configurator', '8317').strip()
+        match = re.fullmatch(r'(?:127\.0\.0\.1|0\.0\.0\.0):([0-9]{1,5})', published)
+        if not match or not 1 <= int(match[1]) <= 65535:
+            raise Failure('MODELS_CONFIGURATOR', 'The manager must publish its API port 8317 on IPv4 loopback.')
+        port = int(match[1])
+        inventory = self.wait_models_metadata(
+            port, '/v1/models', lambda payload: payload.get('object') == 'list' and isinstance(payload.get('data'), list),
+            'The running manager did not return a valid /v1/models inventory on its published port.',
+            wait_seconds=30 if wait else 0,
+        )['data']
+        readiness_profiles = {}
+        for setting, (profile, capability) in roles.items():
+            model = next((model for model in inventory if isinstance(model, dict) and
+                          model.get('id') == profile and model.get('role') == capability), None)
+            if model is None:
+                raise Failure('MODELS_CONFIGURATOR', f'{setting} must be a {capability} profile listed by the linked manager at /v1/models.')
+            provider = model.get('provider')
+            if capability == 'decision':
+                readiness_profiles[profile] = 'decision'
+            elif provider in ('openvino-npu', 'openvino-bge'):
+                readiness_profiles[profile] = provider
+        if readiness_profiles:
+            self.wait_models_metadata(
+                port, '/status', lambda payload: self.models_profiles_ready(payload.get('models'), readiness_profiles),
+                'The selected model profiles are not ready. Check the linked manager /status and the runtime logs.',
+                wait_seconds=120 if wait else 0, timeout=7,
+            )
+
+    def models_profiles_ready(self, models, profiles):
+        if not isinstance(models, list):
+            return False
+        ready = set()
+        for model in models:
+            if not isinstance(model, dict) or not isinstance(model.get('id'), str) or model.get('reachability') != 'reachable':
+                continue
+            profile = model['id']
+            kind = profiles.get(profile)
+            if kind == 'decision':
+                if model.get('role') == 'decision' and model.get('installed') is True:
+                    ready.add(profile)
+            # BGE needs its weights loaded. NPU may reload on demand after a cancelled request.
+            elif model.get('listed') is True and (kind != 'openvino-bge' or model.get('loaded') is True):
+                ready.add(profile)
+        return profiles.keys() <= ready
+
+    def model_clients(self, device):
+        clients = [(role, 'MODEL', capability) for role, capability in (('GENERATOR', 'chat'), ('EMBEDDING', 'embeddings'))
+                   if self.config.runtime(role, device) == 'openai-compatible']
+        if self.config.classifier_runtime(device) == 'managed':
+            clients.append(('RECORD_CLASSIFIER', 'PROFILE', 'decision'))
+        return clients
+
+    def models_roles(self, device):
+        roles = {}
+        for role, selection, capability in self.model_clients(device):
+            try:
+                host = urllib.parse.urlsplit(self.config.values.get(f'PROJECT_CREATOR_{role}_URL', '')).hostname
+            except ValueError:
+                continue
+            if host == 'models-configurator':
+                setting = f'PROJECT_CREATOR_{role}_{selection}'
+                roles[setting] = (self.config.values.get(setting), capability)
+        return roles
+
+    def client_network(self, device):
+        matches_manager = bool(self.models_roles(device))
+        configured_network = self.config.values.get('PROJECT_CREATOR_MODELS_NETWORK')
+        if matches_manager and self.models_network and configured_network and self.models_network != configured_network:
+            raise Failure('MODELS_NETWORK', 'PROJECT_CREATOR_MODELS_NETWORK must match the linked manager checkout’s MODELS_NETWORK.')
+        if self.model_clients(device):
+            return configured_network or (self.models_network if matches_manager else None)
+        return None
+
+    def validate_models_project(self, project):
+        if project != self.config.state.get('models_configurator_project'):
+            raise Failure('MODELS_CONFIGURATOR', 'Restore the recorded manager Compose project name before retrying.')
+
+    def check_models(self, device, *, start=False, initialize=False, directory=None):
+        directory = directory or self.models_directory()
+        self.models_network = None
+        if directory:
+            inventory, self.models_network, project = self.models_configuration(directory)
+            previous_project = self.config.state.get('models_configurator_project')
+            if initialize and previous_project and self.config.state['models_configurator_dir'] != str(directory):
+                running = self.runner.run(['docker', 'ps', '--filter', f'label=com.docker.compose.project={previous_project}', '--quiet'],
+                                          env=self.environment(), capture=True, code='MODELS_CONFIGURATOR')
+                if running.strip():
+                    raise Failure('MODELS_CONFIGURATOR', 'Run down before linking another Models Configurator checkout.')
+            elif not initialize or previous_project:
+                self.validate_models_project(project)
+        network = self.client_network(device)
+        roles = self.models_roles(device)
+        if roles and not network:
+            raise Failure('MODELS_NETWORK', 'Set PROJECT_CREATOR_MODELS_NETWORK or run setup --models-configurator-dir for a manager checkout.')
+        if directory:
+            if initialize and inventory == directory / 'models.json' and not inventory.exists():
+                example = directory / 'models.example.json'
+                if example.is_file():
+                    contents = example.read_text()
+                    try:
+                        if json.loads(contents) != {'models': []}:
+                            raise ValueError
+                    except ValueError:
+                        raise Failure('MODELS_CONFIGURATOR', 'Create models.json explicitly when models.example.json is invalid or has settings beyond an empty inventory.') from None
+                    with contextlib.suppress(FileExistsError):
+                        with inventory.open('x') as stream:
+                            stream.write(contents)
+                            stream.flush()
+                            os.fchmod(stream.fileno(), 0o644)
+            if not inventory.is_file():
+                raise Failure('MODELS_CONFIGURATOR', 'Create the configured model inventory in the manager checkout before retrying.')
+            if initialize:
+                self.config.state.update(models_configurator_dir=str(directory), models_configurator_project=project)
+                self.config.save()
+            if start:
+                self.step('models_configurator')
+                self.models_compose(directory, 'up', '-d', '--build', '--wait', timeout=3600)
+            self.models_ready(directory, roles, wait=start)
+        if network:
+            try:
+                self.runner.run(['docker', 'network', 'inspect', '--', network], env=self.environment(),
+                                capture=True, code='MODELS_NETWORK')
+            except Failure:
+                raise Failure('MODELS_NETWORK', 'The selected Docker network is unavailable. Start the manager or run setup --models-configurator-dir.') from None
+
     def compose(self, *args, capture=False, timeout=240, code='COMPOSE'):
         if not self.config.state.get('project'):
-            raise Failure('CONFIG_STATE', 'Run setup with an explicit --device first.')
+            raise Failure('CONFIG_STATE', 'Run setup first.')
         command = ['docker', 'compose', '--project-directory', str(self.root), '--env-file', str(self.root / '.env'),
                    '--project-name', self.config.state['project'], '-f', str(self.root / 'compose.yml')]
         device = self.config.state.get('device')
@@ -398,11 +737,26 @@ class Installer:
         ollama_device = self.config.state.get('ollama_device', 'cpu') if device == 'npu' else device
         if device == 'npu' and ollama_device not in ('cpu', 'arc'):
             raise Failure('CONFIG_STATE', 'Unknown saved Ollama device; restore state or explicitly switch devices.')
-        if ollama_device in gpu.OVERRIDES:
+        uses_ollama = self.config.uses_ollama(device)
+        if uses_ollama and (device == 'cpu' or ollama_device in gpu.GPU_DEVICES):
             command += ['-f', str(self.root / gpu.OVERRIDES[ollama_device])]
         if device == 'npu':
             command += ['-f', str(self.root / gpu.OVERRIDES['npu'])]
         environment = self.environment()
+        environment['COMPOSE_PROFILES'] = ''
+        if device == 'remote' or (device == 'npu' and not uses_ollama):
+            command += ['-f', str(self.root / 'compose.remote.yml')]
+            if device == 'npu':
+                environment['PROJECT_CREATOR_GENERATOR_RUNTIME'] = 'openvino-npu'
+        if network := self.client_network(device):
+            environment['PROJECT_CREATOR_MODELS_NETWORK'] = network
+            command += ['-f', str(self.root / 'compose.models-configurator.yml')]
+        if device == 'none':
+            # Keep pins in .env available for a future explicit switch back to local inference.
+            for key in self.config.values:
+                if key.startswith(('PROJECT_CREATOR_GENERATOR_', 'PROJECT_CREATOR_EMBEDDING_',
+                                   'PROJECT_CREATOR_SUMMARY_', 'PROJECT_CREATOR_RECORD_CLASSIFIER')):
+                    environment[key] = ''
         # Saved selections are authoritative even if .env or the shell drifted.
         selected = self.gpu_id(ollama_device)
         if ollama_device in ('nvidia', 'amd'):
@@ -457,15 +811,21 @@ class Installer:
         if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
             raise Failure('PLATFORM', MESSAGES[self.lang]['prerequisites'])
         version = self.runner.run(['docker', 'compose', 'version', '--short'], capture=True, code='DOCKER')
-        match = re.match(r'v?(\d+)\.(\d+)', version.strip())
-        if not match or tuple(map(int, match.groups())) < (2, 20):
-            raise Failure('DOCKER', 'Install Docker Compose v2.20 or newer using the official Docker instructions.')
+        match = re.match(r'v?(\d+)\.(\d+)(?:\.(\d+))?', version.strip())
+        remote_overlay = device == 'remote' or (device == 'npu' and not self.config.uses_ollama(device))
+        minimum = (2, 20, 2) if remote_overlay else (2, 20, 0)
+        if not match or tuple(int(part or 0) for part in match.groups()) < minimum:
+            required = '.'.join(map(str, minimum))
+            raise Failure('DOCKER', f'Install Docker Compose v{required} or newer for this configuration.')
         try:
             info = json.loads(self.runner.run(['docker', 'info', '--format', '{{json .}}'], capture=True, code='DOCKER'))
         except ValueError:
             raise Failure('DOCKER', 'Invalid Docker Engine diagnostics.') from None
         if info.get('OSType') != 'linux' or 'desktop' in info.get('OperatingSystem', '').lower():
             raise Failure('PLATFORM', 'Use native Linux Docker Engine; Docker Desktop is outside the supported matrix.')
+        if device in ('none', 'remote'):
+            self.say('remote_checks')
+            return
         if device == 'nvidia' and 'nvidia' not in info.get('Runtimes', {}):
             raise Failure('DEVICE_DRIVER', 'Configure NVIDIA Container Toolkit for Docker (nvidia-ctk runtime configure); CLI does not install drivers or restart Docker.')
         memory = {}
@@ -477,7 +837,8 @@ class Installer:
         disk = shutil.disk_usage(self.root).free/gib
         # Already exported NPU weights need much less temporary space on restart.
         exported = (self.npu / 'profile.json').exists()
-        ollama_prepared = bool(self.config.values.get('PROJECT_CREATOR_EMBEDDING_DIGEST') and self.config.values.get('PROJECT_CREATOR_GENERATOR_DIGEST'))
+        ollama_prepared = all(self.config.values.get('PROJECT_CREATOR_'+role+'_DIGEST')
+                              for role in ('EMBEDDING', 'GENERATOR') if self.config.runtime(role, device) == 'ollama')
         minimum_disk = (8 if exported else 50) if device == 'npu' else (6 if ollama_prepared else 24)
         if ram < (20 if device == 'npu' else 8) or ram+swap < (28 if device == 'npu' else 12) or disk < minimum_disk:
             raise Failure('RESOURCES', f'Need RAM >= {20 if device == "npu" else 8} GiB, RAM+swap >= {28 if device == "npu" else 12} GiB and disk >= {minimum_disk} GiB; found {ram:.1f}/{swap:.1f}/{disk:.1f}.')
@@ -830,6 +1191,8 @@ class Installer:
 
     def check_execution(self, role):
         device = self.config.state['device']
+        if self.config.runtime(role) in (None, 'openai-compatible'):
+            return
         if device == 'npu' and role == 'GENERATOR':
             expected = self.config.values.get('PROJECT_CREATOR_NPU_PROFILE')
             if self.npu_health() != {'device': 'NPU', 'profile': expected}:
@@ -856,10 +1219,80 @@ class Installer:
             with urllib.request.urlopen(request, timeout=210) as response:
                 value = json.load(response)
             if value.get('errors') or not value.get('data'):
-                raise Failure('API', 'GraphQL rejected the diagnostic operation; inspect backend logs without publishing secrets.')
+                raise Failure('API', 'GraphQL rejected the operation; inspect backend logs without publishing secrets.')
             return value['data']
         except (OSError, ValueError, urllib.error.URLError):
             raise Failure('API', 'Frontend GraphQL proxy is unavailable or returned invalid JSON.') from None
+
+    def clear_analysis_history(self, project, confirmed):
+        page_size = 100
+        offset = 0
+        runs = {}
+        # Collect IDs before deleting. Deleting while paging shifts subsequent offsets.
+        while True:
+            page = self.graphql(
+                'query($projectId:ID!,$limit:Int!,$offset:Int!){'
+                'analysisHistory(projectId:$projectId,limit:$limit,offset:$offset){id status deletionScheduledFor}}',
+                {'projectId': project, 'limit': page_size, 'offset': offset},
+            )['analysisHistory']
+            runs.update((run['id'], run) for run in page)
+            if len(page) < page_size:
+                break
+            offset += len(page)
+
+        eligible = [run for run in runs.values() if run['status'] in ('completed', 'failed')]
+        self.say('history_counts', project=project, eligible=len(eligible), skipped=len(runs)-len(eligible))
+        if not confirmed:
+            if eligible:
+                self.say('history_preview')
+            return
+
+        deleted = 0
+        try:
+            for run in eligible:
+                variables = {'projectId': project, 'analysisId': run['id']}
+                if run['deletionScheduledFor'] is None:
+                    result = self.graphql(
+                        'mutation($projectId:ID!,$analysisId:ID!){'
+                        'scheduleAnalysisDeletion(projectId:$projectId,analysisId:$analysisId)}', variables)
+                    if result['scheduleAnalysisDeletion'] is not True:
+                        raise Failure('API', 'Scheduling analysis deletion was not confirmed.')
+                result = self.graphql(
+                    'mutation($projectId:ID!,$analysisId:ID!){'
+                    'deleteMarkedAnalysis(projectId:$projectId,analysisId:$analysisId)}', variables)
+                if result['deleteMarkedAnalysis'] is not True:
+                    raise Failure('API', 'Permanent analysis deletion was not confirmed.')
+                deleted += 1
+        finally:
+            self.say('history_deleted', deleted=deleted, eligible=len(eligible))
+
+    def clear_process_graph_cache(self, project, confirmed):
+        scope, count = self.run_cache_operation(['clear-process-graph-cache'], project, confirmed, 'PROCESS_GRAPH_CACHE')
+        self.say('graph_cache_deleted' if confirmed else 'graph_cache_preview', scope=scope, count=count)
+
+    def clear_ai_cache(self, selector, name, project, confirmed):
+        command = ['clear-ai-cache', selector]
+        if selector != '--all':
+            command.append(name)
+        scope, count = self.run_cache_operation(command, project, confirmed, 'AI_CACHE')
+        label = MESSAGES[self.lang]['ai_cache_all_label' if selector == '--all' else 'ai_cache_' + name]
+        self.say('ai_cache_deleted' if confirmed else 'ai_cache_preview', scope=scope, count=count, selection=label)
+
+    def run_cache_operation(self, args, project, confirmed, code):
+        command = ['exec', '-T', 'backend', '/app/server', *args]
+        messages = MESSAGES[self.lang]
+        scope = messages['graph_cache_installation']
+        if project is not None:
+            if not project.strip():
+                raise Failure(code+'_SCOPE', 'Empty --project-id.')
+            command += ['--project-id', project]
+            scope = messages['graph_cache_scope'].format(project=project)
+        if confirmed:
+            command.append('--yes')
+        count = self.compose(*command, capture=True, code=code).strip()
+        if not re.fullmatch(r'[0-9]+', count):
+            raise Failure(code, 'The backend did not return a cache entry count.')
+        return scope, count
 
     def fixture(self, name, texts):
         records = self.config.state.setdefault('fixtures', {})
@@ -901,12 +1334,21 @@ class Installer:
                 requirements.append(result['requirement'])
         if len(requirements) != 2 or len({item['text'] for item in requirements}) != 2:
             raise Failure('FIXTURE_CHANGED', 'Duplicate diagnostic requirements; inspect the diagnostic project.')
+        if self.config.runtime('EMBEDDING') is None:
+            return project, requirements
         for item in requirements:
             result = self.graphql('mutation($p:ID!,$r:ID!){indexRequirement(projectId:$p,requirementId:$r){status version errorCode}}', {'p': project, 'r': item['id']})['indexRequirement']
             if result['status'] != 'ready' or result['version'] != item['version']:
                 raise Failure('INDEX', f'Synthetic requirement indexing failed ({result.get("errorCode", "unknown")}).')
-        # Already-ready indexes do not reload Ollama after a restart; probe explicitly.
-        self.probe_embedding()
+        # An already-ready index can be reused without contacting the embedder.
+        if self.config.runtime('EMBEDDING') == 'openai-compatible':
+            hits = self.graphql('query($p:ID!,$text:String!){searchRequirements(projectId:$p,text:$text,limit:2){requirementId version}}',
+                                {'p': project, 'text': texts[0]})['searchRequirements']
+            expected = {(r['id'], r['version']) for r in requirements}
+            if not hits or any((hit['requirementId'], hit['version']) not in expected for hit in hits):
+                raise Failure('MODEL_SOURCES', 'Embedding search did not return current synthetic sources.')
+        else:
+            self.probe_embedding()
         return project, requirements
 
     def wait_analysis(self, project, result, expected):
@@ -932,7 +1374,16 @@ class Installer:
 
     def verify(self):
         self.config.state['verified'] = False
+        self.config.state['verification'] = {}
         self.config.save()
+        if self.config.runtime('GENERATOR'):
+            self.verify_generation()
+        elif self.config.runtime('EMBEDDING'):
+            self.fixture(*CASES[0])
+        self.config.state['verified'] = True
+        self.config.save()
+
+    def verify_generation(self):
         for name, texts in CASES:
             project, expected = self.fixture(name, texts)
             result = self.graphql('mutation($p:ID!){startProjectAnalysis(projectId:$p,mode:"all"){'+ANALYSIS_FIELDS+'}}', {'p': project})['startProjectAnalysis']
@@ -941,20 +1392,21 @@ class Installer:
             self.check_execution('GENERATOR')
             self.config.state.setdefault('verification', {})[name] = {'project': project, 'checkedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'device': self.config.state['device']}
             self.config.save()
-        self.config.state['verified'] = True
-        self.config.save()
 
-    def up(self):
+    def up(self, *, start_models=True):
         device = self.config.state.get('device')
         if not device:
-            raise Failure('CONFIG_STATE', 'Run setup with an explicit --device first.')
+            raise Failure('CONFIG_STATE', 'Run setup first.')
         self.config.state['verified'] = False
         self.config.state.pop('execution', None)
         self.config.save()
+        self.config.validate_providers(device)
         self.prerequisites(device)
         ollama_device = self.config.state.get('ollama_device', 'cpu') if device == 'npu' else device
-        if device == 'npu' and ollama_device != 'cpu':
+        if device == 'npu' and ollama_device != 'cpu' and self.config.uses_ollama(device):
             self.prerequisites(ollama_device)
+        if start_models:
+            self.check_models(device, start=True)
         if device == 'npu':
             self.step('runtime')
             self.start_npu()
@@ -974,60 +1426,77 @@ class Installer:
             raise Failure('UI', 'Frontend is unavailable; inspect docker compose logs.') from None
         self.graphql('{projects(limit:1,offset:0){id}}')
 
-    def setup(self, device, project=None, switch=False, gpu_id=None, ollama_device=None):
+    def setup(self, device=None, project=None, switch=False, gpu_id=None, ollama_device=None, models_configurator_dir=None):
+        device = device or self.config.state.get('device') or 'none'
         ollama_device = ollama_device or (self.config.state.get('ollama_device') if device == 'npu' else device) or ('cpu' if device == 'npu' else device)
         if device != 'npu' and ollama_device != device:
             raise Failure('CONFIG_STATE', '--ollama-device is only available with --device npu.')
         if gpu_id is not None and ollama_device not in gpu.GPU_DEVICES:
             raise Failure('GPU_SELECTION', '--gpu-id requires arc, nvidia, amd or amd-vulkan.')
+        manager = self.models_directory(models_configurator_dir)
+        self.config.validate_providers(device)
         selected = self.prerequisites(device, gpu_id=gpu_id)
-        if device == 'npu' and ollama_device != 'cpu':
+        if device == 'npu' and ollama_device != 'cpu' and self.config.uses_ollama(device):
             selected = self.prerequisites(ollama_device, gpu_id=gpu_id)
         self.step('config')
         previous_device = self.config.state.get('device')
         self.config.ensure(device, project=project, switch=switch, gpu_id=selected, ollama_device=ollama_device)
         self.config.state['verified'] = False
         self.config.save()
+        self.check_models(device, start=True, initialize=True, directory=manager)
         if previous_device == 'npu' and device != 'npu':
             self.stop_npu()
-        self.step('models')
         # A newly selected NPU profile needs a nonempty profile variable even for parsing
         # the Compose tools service; use a placeholder only until preparation completes.
         if device == 'npu' and not self.config.values.get('PROJECT_CREATOR_NPU_PROFILE'):
             run = self.npu/'run'
             run.mkdir(parents=True, exist_ok=True, mode=0o750)
             self.config.update_env({'PROJECT_CREATOR_NPU_PROFILE': '0'*64, 'NPU_SOCKET_DIR': str(run), 'NPU_SOCKET_GID': str(run.stat().st_gid)})
-        self.compose('up', '-d', '--build', '--wait', 'ollama', timeout=1800)
-        self.compose('pull', 'model-info', timeout=1800, code='TOOLS_DOWNLOAD')
-        self.pin_model(self.config.values.get('PROJECT_CREATOR_EMBEDDING_MODEL') or 'bge-m3:567m', 'EMBEDDING')
-        if device != 'npu':
-            self.pin_model(self.config.values.get('PROJECT_CREATOR_GENERATOR_MODEL') or 'qwen2.5:7b', 'GENERATOR')
-        else:
+        if self.config.uses_ollama(device):
+            self.step('models')
+            self.compose('up', '-d', '--build', '--wait', 'ollama', timeout=1800)
+            pins = [(role, default) for role, default in [('EMBEDDING', 'bge-m3:567m'), ('GENERATOR', 'qwen2.5:7b')]
+                    if self.config.runtime(role) == 'ollama']
+            if pins:
+                self.compose('pull', 'model-info', timeout=1800, code='TOOLS_DOWNLOAD')
+                for role, default in pins:
+                    self.pin_model(self.config.values.get('PROJECT_CREATOR_'+role+'_MODEL') or default, role)
+        elif previous_device and previous_device != device:
+            self.compose('stop', 'ollama')
+        if device == 'npu':
             self.step('npu')
             exported = (self.npu/'profile.json').exists() and (self.npu/'profile.sha256').exists() and (self.npu/'models/qwen2.5-7b-int4').exists()
             self.environments_npu(prepare_export=not exported)
             if not exported:
                 self.download_npu()
                 self.export_npu()
-        self.up()
+        self.up(start_models=False)
 
     def down(self):
         self.compose('down', timeout=300)
         self.stop_npu()
+        if directory := self.models_directory():
+            _, _, project = self.models_configuration(directory)
+            self.validate_models_project(project)
+            self.models_compose(directory, 'stop', timeout=300)
         self.say('stopped')
 
     def doctor(self, device=None):
         if device and self.config.state.get('device') and device != self.config.state['device']:
             raise Failure('DEVICE_CHANGE', 'Doctor cannot reinterpret a saved installation as another device; switch with setup.')
-        device = device or self.config.state.get('device') or 'cpu'
+        device = device or self.config.state.get('device') or 'none'
         self.prerequisites(device)
         ollama_device = self.config.state.get('ollama_device', 'cpu') if device == 'npu' else device
-        if device == 'npu' and ollama_device != 'cpu':
+        if device == 'npu' and ollama_device != 'cpu' and self.config.uses_ollama(device):
             self.prerequisites(ollama_device)
         if self.config.state:
+            self.config.validate_providers(device)
+            self.check_models(device)
             self.compose('config', '--quiet', capture=True)
             self.check_ui()
             for role in ('EMBEDDING', 'GENERATOR'):
+                if self.config.runtime(role) in (None, 'openai-compatible'):
+                    continue
                 if device == 'npu' and role == 'GENERATOR':
                     self.check_execution(role)
                     continue
@@ -1067,21 +1536,51 @@ def main(root=None, argv=None):
     for name in ('setup', 'up', 'down', 'doctor'):
         command = sub.add_parser(name, help=messages[name])
         if name in ('setup', 'doctor'):
-            command.add_argument('--device', choices=gpu.DEVICES, required=name == 'setup', help=messages['device'])
+            command.add_argument('--device', choices=gpu.DEVICES, help=messages['device'])
         if name == 'setup':
             command.add_argument('--project-name', help=messages['project'])
             command.add_argument('--switch-device', action='store_true', help=messages['switch'])
             command.add_argument('--gpu-id', help=messages['gpu_id'])
             command.add_argument('--ollama-device', choices=('cpu', 'arc'), help=messages['ollama_device'])
+            command.add_argument('--models-configurator-dir', type=Path, help=messages['models_configurator_dir'])
+    history = sub.add_parser('clear-analysis-history', help=messages['clear-analysis-history'],
+                             description=messages['clear-analysis-history'], allow_abbrev=False)
+    history.add_argument('--project-id', required=True, help=messages['history_project'])
+    history.add_argument('--yes', action='store_true', help=messages['history_confirm'])
+    graph_cache = sub.add_parser('clear-process-graph-cache', help=messages['clear-process-graph-cache'],
+                                 description=messages['clear-process-graph-cache'], allow_abbrev=False)
+    graph_cache.add_argument('--project-id', help=messages['graph_cache_project'])
+    graph_cache.add_argument('--yes', action='store_true', help=messages['graph_cache_confirm'])
+    ai_cache = sub.add_parser('clear-ai-cache', help=messages['clear-ai-cache'],
+                              description=messages['clear-ai-cache'], allow_abbrev=False)
+    selection = ai_cache.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--section', action='append', choices=('classification-meaning', 'classification-form', 'process-graphs'),
+                           help=messages['ai_cache_section'])
+    selection.add_argument('--group', action='append', choices=('classification', 'diagrams'), help=messages['ai_cache_group'])
+    selection.add_argument('--all', action='count', help=messages['ai_cache_all'])
+    ai_cache.add_argument('--project-id', help=messages['graph_cache_project'])
+    ai_cache.add_argument('--yes', action='store_true', help=messages['ai_cache_confirm'])
     args = parser.parse_args(argv)
+    if args.command == 'clear-ai-cache':
+        names = args.section or args.group or ['all'] * args.all
+        if len(names) != 1:
+            ai_cache.error(messages['ai_cache_single_selector'])
     try:
         app = Installer(root, lang=args.lang)
         if args.command == 'doctor':
             app.doctor(args.device)
+        elif args.command == 'clear-analysis-history':
+            app.clear_analysis_history(args.project_id, args.yes)
+        elif args.command == 'clear-process-graph-cache':
+            app.clear_process_graph_cache(args.project_id, args.yes)
+        elif args.command == 'clear-ai-cache':
+            selector = '--section' if args.section else '--group' if args.group else '--all'
+            app.clear_ai_cache(selector, names[0], args.project_id, args.yes)
         else:
             with locked(root):
                 if args.command == 'setup':
-                    app.setup(args.device, project=args.project_name, switch=args.switch_device, gpu_id=args.gpu_id, ollama_device=args.ollama_device)
+                    app.setup(args.device, project=args.project_name, switch=args.switch_device, gpu_id=args.gpu_id,
+                              ollama_device=args.ollama_device, models_configurator_dir=args.models_configurator_dir)
                 else:
                     getattr(app, args.command)()
         return 0

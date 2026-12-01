@@ -7,9 +7,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/VolkovDani/project-creator/internal/analysis"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
+	"github.com/VolkovDani/project-creator/internal/classification"
+	"github.com/VolkovDani/project-creator/internal/explanation"
+	"github.com/VolkovDani/project-creator/internal/glossary"
+	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/project"
+	"github.com/VolkovDani/project-creator/internal/proposal"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/summary"
+	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
+	"github.com/VolkovDani/project-creator/internal/testcaseimpact"
 	graphql "github.com/graph-gophers/graphql-go"
 	"sync/atomic"
 	"time"
@@ -35,10 +43,21 @@ func WithWorkspace(ctx context.Context, workspace string) context.Context {
 func workspace(ctx context.Context) string { v, _ := ctx.Value(workspaceKey{}).(string); return v }
 
 type Resolver struct {
-	Summaries *summary.Service
-	DB        *sql.DB
-	RAG       *rag.Service
-	Analysis  *analysis.Service
+	ImpactReports     *testcaseimpact.Store
+	ImpactScanner     *testcaseimpact.Scanner
+	TestCaseAssistant *testcaseassistant.Service
+	ChatLimits        *chatlimit.Store
+	BackgroundGraphs  *processgraph.BackgroundRuns
+	ProcessGraphRuns  *processgraph.RunStore
+	ProcessGraphs     processgraph.Generator
+	Proposals         *proposal.Service
+	Explanations      *explanation.Service
+	Classifications   *classification.Service
+	Definitions       glossary.DefinitionGenerator
+	Summaries         *summary.Service
+	DB                *sql.DB
+	RAG               *rag.Service
+	Analysis          *analysis.Service
 }
 
 func (r *Resolver) CreateProject(ctx context.Context, args CreateProjectArgs) (*CreateProjectPayload, error) {

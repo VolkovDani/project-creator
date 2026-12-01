@@ -7,9 +7,10 @@ import {
   type RequirementSummariesByIdsQuery,
   RetryRequirementSummaryDocument,
 } from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
+import { type Locale, summaryErrorMessage, t } from '../../../lib/i18n';
 import { Latest } from '../../../lib/latest';
 import { useInvalidation } from '../../../lib/live';
+import { RequirementMarkdown } from './RequirementMarkdown';
 
 type Summary = RequirementSummariesByIdsQuery['requirementSummariesByIds'][number];
 
@@ -24,15 +25,23 @@ export function useRequirementSummaries(
   );
   const sources = useMemo(() => JSON.parse(sourcesKey) as Array<[string, number]>, [sourcesKey]);
   const ids = useMemo(() => sources.map(([id]) => id), [sources]);
+  const tags = useMemo(
+    () => [
+      `project:${projectId}:summaries`,
+      `project:${projectId}:requirements`,
+      `project:${projectId}:glossary`,
+    ],
+    [projectId],
+  );
   const identity = `${projectId}:${sourcesKey}`;
   const latest = useRef(new Latest());
   const [snapshot, setSnapshot] = useState<{ identity: string; values: Map<string, Summary> }>();
-  const [failure, setFailure] = useState(false);
+  const [failedIdentity, setFailedIdentity] = useState<string>();
   const load = useCallback(async () => {
     const generation = latest.current.begin();
     if (!ids.length) {
       setSnapshot({ identity, values: new Map() });
-      setFailure(false);
+      setFailedIdentity(undefined);
       return;
     }
     try {
@@ -45,34 +54,37 @@ export function useRequirementSummaries(
             projectId,
             requirementIds: ids.slice(offset, offset + 100),
           },
-          { version: identity },
+          { version: identity, tags },
         );
         if (!latest.current.isCurrent(generation)) return;
         for (const summary of result.requirementSummariesByIds)
           values.set(summary.requirementId, summary);
       }
       setSnapshot({ identity, values });
-      setFailure(false);
+      setFailedIdentity(undefined);
     } catch {
-      if (latest.current.isCurrent(generation)) setFailure(true);
+      if (latest.current.isCurrent(generation)) setFailedIdentity(identity);
     }
-  }, [identity, projectId, ids]);
+  }, [identity, projectId, ids, tags]);
   useEffect(() => {
     void load();
     const state = latest.current;
     return () => state.invalidate();
   }, [load]);
   useInvalidation(
-    [`project:${projectId}:summaries`, `project:${projectId}:requirements`],
+    tags,
     () => void load(),
     () => {
       latest.current.invalidate();
       setSnapshot(undefined);
-      setFailure(false);
+      setFailedIdentity(undefined);
     },
   );
+  const failure = failedIdentity === identity;
+  const hasSnapshot = snapshot?.identity === identity;
   return {
-    summaries: snapshot?.identity === identity ? snapshot.values : new Map<string, Summary>(),
+    summaries: hasSnapshot ? snapshot.values : new Map<string, Summary>(),
+    loading: !hasSnapshot && !failure,
     failure,
     retryLoad: load,
   };
@@ -82,19 +94,19 @@ export default function RequirementSummary({
   projectId,
   requirementId,
   requirementVersion,
-  original,
   locale,
   summary,
   loadFailure,
+  loading,
   refresh,
 }: {
   projectId: string;
   requirementId: string;
   requirementVersion: number;
-  original: string;
   locale: Locale;
   summary?: Summary;
   loadFailure: boolean;
+  loading: boolean;
   refresh: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -120,12 +132,30 @@ export default function RequirementSummary({
       if (latest.current.isCurrent(generation)) setBusy(false);
     }
   }
-  const hasText = versionMatches && summary?.status === 'ready' && !!summary.text;
   return (
-    <section aria-label={t(locale, 'summary.section')}>
-      <p className="muted">{t(locale, 'summary.suggestion')}</p>
-      {hasText && displayedSummary?.text ? (
-        <p>{displayedSummary.text}</p>
+    <details className="data-group">
+      <summary>
+        <h3>{t(locale, 'summary.section')}</h3>
+      </summary>
+      {loading ? (
+        <p role="status" className="muted">
+          {t(locale, 'app.loading')}
+        </p>
+      ) : status === 'ready' && displayedSummary?.text ? (
+        <>
+          <p className="muted">
+            {t(
+              locale,
+              displayedSummary.usesOriginal ? 'summary.reusedSource' : 'summary.suggestion',
+            )}
+          </p>
+          <RequirementMarkdown
+            text={displayedSummary.text}
+            locale={locale}
+            projectId={projectId}
+            matches={displayedSummary.glossaryMatches}
+          />
+        </>
       ) : (
         <p
           role={
@@ -140,39 +170,19 @@ export default function RequirementSummary({
           {t(locale, loadFailure ? 'summary.loadError' : `summary.status.${status}`)}
         </p>
       )}
-      {hasText && displayedSummary && !displayedSummary.layaEligible && (
-        <p role="status" className="muted">
-          {t(locale, 'summary.longPreview', { bytes: displayedSummary.byteLength })}
-        </p>
-      )}
       {(summary?.errorCode || actionFailure) && (
         <p role="alert" className="error">
-          {t(locale, actionFailure ? 'summary.actionError' : 'summary.error', {
-            code: summary?.errorCode ?? '',
-          })}
+          {actionFailure
+            ? t(locale, 'summary.actionError')
+            : summaryErrorMessage(locale, summary?.errorCode ?? '')}
         </p>
-      )}
-      {displayedSummary && hasText && (
-        <details>
-          <summary>{t(locale, 'summary.provenance')}</summary>
-          <dl>
-            <dt>{t(locale, 'summary.version')}</dt>
-            <dd>{displayedSummary.version}</dd>
-            <dt>{t(locale, 'summary.profile')}</dt>
-            <dd>{displayedSummary.profile || t(locale, 'summary.unknown')}</dd>
-            <dt>{t(locale, 'summary.origin')}</dt>
-            <dd>{displayedSummary.provenance || t(locale, 'summary.unknown')}</dd>
-            <dt>{t(locale, 'summary.createdAt')}</dt>
-            <dd>{displayedSummary.createdAt}</dd>
-          </dl>
-        </details>
       )}
       {loadFailure && (
         <button type="button" disabled={busy} onClick={() => void refresh()}>
           {t(locale, 'summary.refresh')}
         </button>
       )}
-      {retryable && !loadFailure && (
+      {retryable && !loadFailure && !loading && (
         <button type="button" disabled={busy} onClick={() => void act('retry')}>
           {t(locale, status === 'missing' ? 'summary.generate' : 'summary.retry')}
         </button>
@@ -182,10 +192,6 @@ export default function RequirementSummary({
           {t(locale, 'summary.cancel')}
         </button>
       )}
-      <details>
-        <summary>{t(locale, 'summary.original')}</summary>
-        <p>{original}</p>
-      </details>
-    </section>
+    </details>
   );
 }

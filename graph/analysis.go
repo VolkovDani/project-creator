@@ -9,11 +9,12 @@ import (
 
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/analysis"
+	"github.com/VolkovDani/project-creator/internal/glossary"
 	graphql "github.com/graph-gophers/graphql-go"
 )
 
 func projectAnalysis(value analysis.Run) *ProjectAnalysis {
-	out := &ProjectAnalysis{ClassifierProfile: value.ClassifierProfile, LayaPendingPairs: int32(value.LayaPendingPairs), LayaRunningPairs: int32(value.LayaRunningPairs), LayaCompletedPairs: int32(value.LayaCompletedPairs), LayaFailedPairs: int32(value.LayaFailedPairs), LayaSkippedPairs: int32(value.LayaSkippedPairs), Revision: value.Revision, Mode: value.Mode, SimilarityThreshold: value.SimilarityThreshold, SelectionProfile: value.SelectionProfile, DuplicatePairs: int32(value.DuplicatePairs), ReusedPairs: int32(value.ReusedPairs), NewPairs: int32(value.NewPairs), CompletedPairs: int32(value.CompletedPairs), PendingPairs: int32(value.PendingPairs), RunningPairs: int32(value.RunningPairs), FailedPairs: int32(value.FailedPairs), CollisionPairs: int32(value.CollisionPairs), CompatiblePairs: int32(value.CompatiblePairs), InsufficientPairs: int32(value.InsufficientPairs), GeneratorProvenance: value.GeneratorProvenance, Stage: value.Stage, ProcessedPairs: int32(value.ProcessedPairs), ActivePairId: graphql.ID(value.ActivePairID), Pairs: []*AnalysisPair{}, ReasonCode: value.ReasonCode, MissingRequirementIds: []graphql.ID{}, ID: graphql.ID(value.ID), ProjectId: graphql.ID(value.ProjectID), Status: value.Status, Outcome: value.Outcome, ErrorCode: value.ErrorCode, CreatedAt: value.CreatedAt, CompletedAt: value.CompletedAt, Stale: value.Stale, GeneratorProfile: value.GeneratorProfile, EmbeddingProfile: value.EmbeddingProfile, Sources: []*AnalysisSource{}, Findings: []*AnalysisFinding{}}
+	out := &ProjectAnalysis{GlossaryRevision: value.GlossaryRevision, DeletionScheduledFor: value.DeletionScheduledFor, ClassifierProfile: value.ClassifierProfile, LayaPendingPairs: int32(value.LayaPendingPairs), LayaRunningPairs: int32(value.LayaRunningPairs), LayaCompletedPairs: int32(value.LayaCompletedPairs), LayaFailedPairs: int32(value.LayaFailedPairs), LayaSkippedPairs: int32(value.LayaSkippedPairs), Revision: value.Revision, Mode: value.Mode, SimilarityThreshold: value.SimilarityThreshold, SelectionProfile: value.SelectionProfile, DuplicatePairs: int32(value.DuplicatePairs), ReusedPairs: int32(value.ReusedPairs), NewPairs: int32(value.NewPairs), CompletedPairs: int32(value.CompletedPairs), PendingPairs: int32(value.PendingPairs), RunningPairs: int32(value.RunningPairs), FailedPairs: int32(value.FailedPairs), CollisionPairs: int32(value.CollisionPairs), CompatiblePairs: int32(value.CompatiblePairs), InsufficientPairs: int32(value.InsufficientPairs), GeneratorProvenance: value.GeneratorProvenance, Stage: value.Stage, ProcessedPairs: int32(value.ProcessedPairs), ActivePairId: graphql.ID(value.ActivePairID), Pairs: []*AnalysisPair{}, ReasonCode: value.ReasonCode, MissingRequirementIds: []graphql.ID{}, ID: graphql.ID(value.ID), ProjectId: graphql.ID(value.ProjectID), Status: value.Status, Outcome: value.Outcome, ErrorCode: value.ErrorCode, CreatedAt: value.CreatedAt, CompletedAt: value.CompletedAt, Stale: value.Stale, GeneratorProfile: value.GeneratorProfile, EmbeddingProfile: value.EmbeddingProfile, Sources: []*AnalysisSource{}, Findings: []*AnalysisFinding{}}
 	if value.PossiblePairs != nil {
 		n := int32(*value.PossiblePairs)
 		out.PossiblePairs = &n
@@ -40,6 +41,36 @@ func projectAnalysis(value analysis.Run) *ProjectAnalysis {
 	}
 	return out
 }
+
+func (r *Resolver) projectAnalysisWithMatches(ctx context.Context, run analysis.Run) (*ProjectAnalysis, error) {
+	out := projectAnalysis(run)
+	if err := r.matchPairExplanations(ctx, run.ProjectID, "pairs.explanationMatches", out.Pairs); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *Resolver) matchPairExplanations(ctx context.Context, projectID, selection string, pairs []*AnalysisPair) error {
+	if !graphql.HasSelectedField(ctx, selection) {
+		return nil
+	}
+	var match func(string) []glossary.Match
+	for _, pair := range pairs {
+		if pair.Status != "completed" || pair.IsExactDuplicate || pair.Explanation == "" {
+			continue
+		}
+		if match == nil {
+			terms, err := glossary.List(ctx, r.DB, workspace(ctx), projectID)
+			if err != nil {
+				return errors.New("glossary unavailable")
+			}
+			match = glossary.MatchText(terms)
+		}
+		pair.ExplanationMatches = glossaryMatches(match(pair.Explanation))
+	}
+	return nil
+}
+
 func (r *Resolver) ProjectAnalysis(ctx context.Context, args ProjectAnalysisArgs) (*ProjectAnalysis, error) {
 	if err := consume(ctx); err != nil {
 		return nil, err
@@ -57,7 +88,7 @@ func (r *Resolver) ProjectAnalysis(ctx context.Context, args ProjectAnalysisArgs
 	if run == nil {
 		return nil, nil
 	}
-	return projectAnalysis(*run), nil
+	return r.projectAnalysisWithMatches(ctx, *run)
 }
 
 func (r *Resolver) ProjectAnalysisSummary(ctx context.Context, args ProjectAnalysisSummaryArgs) (*ProjectAnalysisSummary, error) {
@@ -76,7 +107,7 @@ func (r *Resolver) ProjectAnalysisSummary(ctx context.Context, args ProjectAnaly
 		return nil, nil
 	}
 	full := projectAnalysis(*run)
-	return &ProjectAnalysisSummary{ClassifierProfile: full.ClassifierProfile, LayaPendingPairs: full.LayaPendingPairs, LayaRunningPairs: full.LayaRunningPairs, LayaCompletedPairs: full.LayaCompletedPairs, LayaFailedPairs: full.LayaFailedPairs, LayaSkippedPairs: full.LayaSkippedPairs,
+	return &ProjectAnalysisSummary{GlossaryRevision: full.GlossaryRevision, DeletionScheduledFor: full.DeletionScheduledFor, ClassifierProfile: full.ClassifierProfile, LayaPendingPairs: full.LayaPendingPairs, LayaRunningPairs: full.LayaRunningPairs, LayaCompletedPairs: full.LayaCompletedPairs, LayaFailedPairs: full.LayaFailedPairs, LayaSkippedPairs: full.LayaSkippedPairs,
 		Revision: full.Revision, Mode: full.Mode, SimilarityThreshold: full.SimilarityThreshold, PossiblePairs: full.PossiblePairs,
 		NotSelectedPairs: full.NotSelectedPairs, DuplicatePairs: full.DuplicatePairs, ReusedPairs: full.ReusedPairs, NewPairs: full.NewPairs,
 		CompletedPairs: full.CompletedPairs, PendingPairs: full.PendingPairs, RunningPairs: full.RunningPairs, FailedPairs: full.FailedPairs,
@@ -97,11 +128,18 @@ func (r *Resolver) AnalysisRunMetadata(ctx context.Context, args AnalysisRunMeta
 	}
 	return &AnalysisRunMetadata{ID: graphql.ID(run.ID), ProjectId: graphql.ID(run.ProjectID), GeneratorProfile: run.GeneratorProfile, GeneratorProvenance: run.GeneratorProvenance, EmbeddingProfile: run.EmbeddingProfile, SelectionProfile: run.SelectionProfile}, nil
 }
+func (r *Resolver) AnalysisDefaultThreshold(ctx context.Context) (float64, error) {
+	if err := consume(ctx); err != nil {
+		return 0, err
+	}
+	return r.Analysis.DefaultThreshold(), nil
+}
+
 func (r *Resolver) StartProjectAnalysis(ctx context.Context, args StartProjectAnalysisArgs) (*ProjectAnalysis, error) {
 	if err := consume(ctx); err != nil {
 		return nil, err
 	}
-	options, err := analysisOptions(args.Mode, args.Threshold)
+	options, err := analysisOptions(args.Mode, args.Threshold, r.Analysis.DefaultThreshold())
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +147,7 @@ func (r *Resolver) StartProjectAnalysis(ctx context.Context, args StartProjectAn
 	if err != nil {
 		return nil, errors.New("analysis unavailable")
 	}
-	return projectAnalysis(run), nil
+	return r.projectAnalysisWithMatches(ctx, run)
 }
 
 // ReplaceProjectAnalysis applies selection changes to the expected active run.
@@ -117,7 +155,7 @@ func (r *Resolver) ReplaceProjectAnalysis(ctx context.Context, args ReplaceProje
 	if err := consume(ctx); err != nil {
 		return nil, err
 	}
-	options, err := analysisOptions(args.Mode, args.Threshold)
+	options, err := analysisOptions(args.Mode, args.Threshold, r.Analysis.DefaultThreshold())
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +166,7 @@ func (r *Resolver) ReplaceProjectAnalysis(ctx context.Context, args ReplaceProje
 	if err != nil {
 		return nil, errors.New("analysis replacement unavailable")
 	}
-	return projectAnalysis(run), nil
+	return r.projectAnalysisWithMatches(ctx, run)
 }
 
 func (r *Resolver) RetryProjectAnalysis(ctx context.Context, args RetryProjectAnalysisArgs) (*ProjectAnalysis, error) {
@@ -139,7 +177,7 @@ func (r *Resolver) RetryProjectAnalysis(ctx context.Context, args RetryProjectAn
 	if err != nil {
 		return nil, errors.New("analysis retry unavailable")
 	}
-	return projectAnalysis(run), nil
+	return r.projectAnalysisWithMatches(ctx, run)
 }
 
 func analysisPair(pair analysis.PairResult) *AnalysisPair {
@@ -156,7 +194,7 @@ func analysisPair(pair analysis.PairResult) *AnalysisPair {
 	if pair.LayaCheckedAt != "" {
 		checkedAt = &pair.LayaCheckedAt
 	}
-	return &AnalysisPair{DetailsVersion: detailsVersion, IsExactDuplicate: pair.Verdict == "duplicate" && pair.ResultOrigin == "exact_text_v1", LayaErrorCode: pair.LayaErrorCode, LayaStatus: pair.LayaStatus, Preclassification: preclassification, LayaCheckedAt: checkedAt, SelectionReasons: reasons, SimilarityScore: pair.SimilarityScore, ResultOrigin: pair.ResultOrigin, ID: graphql.ID(pair.ID), Position: int32(pair.Position), Status: pair.Status,
+	return &AnalysisPair{GlossaryContext: pairGlossaryHints(pair.GlossaryContext), GlossaryStale: pair.GlossaryStale, DetailsVersion: detailsVersion, IsExactDuplicate: pair.Verdict == "duplicate" && pair.ResultOrigin == "exact_text_v1", LayaErrorCode: pair.LayaErrorCode, LayaStatus: pair.LayaStatus, Preclassification: preclassification, LayaCheckedAt: checkedAt, SelectionReasons: reasons, SimilarityScore: pair.SimilarityScore, ResultOrigin: pair.ResultOrigin, ID: graphql.ID(pair.ID), Position: int32(pair.Position), Status: pair.Status,
 		Left:    &AnalysisSource{ID: graphql.ID(pair.Left.ID), Version: int32(pair.Left.Version), Text: pair.Left.Text},
 		Right:   &AnalysisSource{ID: graphql.ID(pair.Right.ID), Version: int32(pair.Right.Version), Text: pair.Right.Text},
 		Verdict: pair.Verdict, Explanation: pair.Explanation, ErrorCode: pair.ErrorCode,
@@ -177,7 +215,7 @@ func (r *Resolver) AnalysisPairs(ctx context.Context, args AnalysisPairsArgs) ([
 	for _, pair := range pairs {
 		out = append(out, analysisPair(pair))
 	}
-	return out, nil
+	return out, r.matchPairExplanations(ctx, string(args.ProjectId), "explanationMatches", out)
 }
 
 func (r *Resolver) AnalysisPair(ctx context.Context, args AnalysisPairArgs) (*AnalysisPair, error) {
@@ -188,7 +226,8 @@ func (r *Resolver) AnalysisPair(ctx context.Context, args AnalysisPairArgs) (*An
 	if err != nil {
 		return nil, errors.New("analysis unavailable")
 	}
-	return analysisPair(pair), nil
+	out := analysisPair(pair)
+	return out, r.matchPairExplanations(ctx, string(args.ProjectId), "explanationMatches", []*AnalysisPair{out})
 }
 func (r *Resolver) AnalysisHistory(ctx context.Context, args AnalysisHistoryArgs) ([]*ProjectAnalysis, error) {
 	if err := consume(ctx); err != nil {
@@ -201,6 +240,7 @@ func (r *Resolver) AnalysisHistory(ctx context.Context, args AnalysisHistoryArgs
 	if err != nil {
 		return nil, errors.New("analysis unavailable")
 	}
+	addCacheDependency(ctx, "project:"+string(args.ProjectId)+":analysis-history")
 	out := []*ProjectAnalysis{}
 	for _, run := range runs {
 		out = append(out, projectAnalysis(run))
@@ -217,7 +257,10 @@ func (e analysisSelectionError) Extensions() map[string]interface{} {
 	return map[string]interface{}{"fieldErrors": e.fields}
 }
 
-func analysisOptions(mode *string, threshold *float64) (analysis.Options, error) {
+func analysisOptions(mode *string, threshold *float64, defaultThreshold float64) (analysis.Options, error) {
+	if threshold == nil {
+		threshold = &defaultThreshold
+	}
 	normalized, fields := contracts.AnalysisSelection(mode, threshold)
 	if len(fields) > 0 {
 		return analysis.Options{}, analysisSelectionError{fields}
@@ -234,5 +277,34 @@ func (r *Resolver) CancelProjectAnalysis(ctx context.Context, args CancelProject
 	if err != nil {
 		return nil, errors.New("analysis cancellation unavailable")
 	}
-	return projectAnalysis(run), nil
+	return r.projectAnalysisWithMatches(ctx, run)
+}
+
+func (r *Resolver) AnalysisDeletionRetentionDays(ctx context.Context) (int32, error) {
+	if err := consume(ctx); err != nil {
+		return 0, err
+	}
+	return int32(r.Analysis.RetentionDays()), nil
+}
+
+func (r *Resolver) ScheduleAnalysisDeletion(ctx context.Context, args ScheduleAnalysisDeletionArgs) (bool, error) {
+	if err := consume(ctx); err != nil {
+		return false, err
+	}
+	if err := r.Analysis.ScheduleDeletion(ctx, workspace(ctx), string(args.ProjectId), string(args.AnalysisId)); err != nil {
+		return false, errors.New("analysis deletion unavailable")
+	}
+	addCacheDependency(ctx, "project:"+string(args.ProjectId)+":analysis-history")
+	return true, nil
+}
+
+func (r *Resolver) DeleteMarkedAnalysis(ctx context.Context, args DeleteMarkedAnalysisArgs) (bool, error) {
+	if err := consume(ctx); err != nil {
+		return false, err
+	}
+	if err := r.Analysis.DeleteMarked(ctx, workspace(ctx), string(args.ProjectId), string(args.AnalysisId)); err != nil {
+		return false, errors.New("analysis deletion unavailable")
+	}
+	addCacheDependency(ctx, "project:"+string(args.ProjectId)+":analysis-history")
+	return true, nil
 }

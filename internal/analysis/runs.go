@@ -241,7 +241,7 @@ func (s *Service) History(ctx context.Context, workspace, project string, limit,
 // Start preserves the programmatic full-scan entry point. The UI explicitly
 // chooses related by default through StartWithOptions.
 func (s *Service) Start(ctx context.Context, workspace, project string) (Run, error) {
-	return s.StartWithOptions(ctx, workspace, project, Options{Mode: "all", Threshold: contracts.AnalysisConstraints().DefaultThreshold})
+	return s.StartWithOptions(ctx, workspace, project, Options{Mode: "all", Threshold: s.defaultThreshold})
 }
 func (s *Service) StartWithOptions(ctx context.Context, workspace, project string, opts Options) (Run, error) {
 	return s.startWithOptions(ctx, workspace, project, opts, "")
@@ -249,7 +249,7 @@ func (s *Service) StartWithOptions(ctx context.Context, workspace, project strin
 func (s *Service) startWithOptions(ctx context.Context, workspace, project string, opts Options, predecessor string) (Run, error) {
 	empty := Run{ProjectID: project, Sources: []Source{}, Findings: []Finding{}, Pairs: []PairResult{}, MissingRequirementIDs: []string{}}
 	if opts.Mode == "" {
-		opts.Mode, opts.Threshold = contracts.AnalysisDefaults()
+		opts = Options{Mode: contracts.AnalysisConstraints().DefaultMode, Threshold: s.defaultThreshold}
 	}
 	if !contracts.ValidateAnalysisSelection(opts.Mode, opts.Threshold) {
 		return empty, errors.New("invalid analysis selection")
@@ -280,7 +280,7 @@ func (s *Service) startWithOptions(ctx context.Context, workspace, project strin
 		if e != nil {
 			return empty, e
 		}
-		if active.GeneratorProfile == s.generatorProfile() && (opts.Mode == "all" || active.EmbeddingProfile == s.embeddingProfile) && active.Mode == opts.Mode && active.SimilarityThreshold == opts.Threshold && active.signature == sig {
+		if !active.glossaryStale && active.GeneratorProfile == s.generatorProfile() && (opts.Mode == "all" || active.EmbeddingProfile == s.embeddingProfile) && active.Mode == opts.Mode && active.SimilarityThreshold == opts.Threshold && active.signature == sig {
 			if err = tx.Commit(); err != nil {
 				return empty, errStorage
 			}
@@ -289,6 +289,8 @@ func (s *Service) startWithOptions(ctx context.Context, workspace, project strin
 		code := "PROFILE_CHANGED"
 		if active.signature != sig {
 			code = "SOURCE_CHANGED"
+		} else if active.glossaryStale {
+			code = glossaryChangedCode
 		}
 		if err = interruptRun(ctx, tx, workspace, active, code, false); err != nil {
 			return empty, err
@@ -312,6 +314,7 @@ func (s *Service) startWithOptions(ctx context.Context, workspace, project strin
 	r := empty
 	r.ID = id
 	r.Revision = "1"
+	r.GlossaryRevision = "0"
 	r.Status = "running"
 	r.Stage = "checking_index"
 	r.signature = signature
@@ -335,7 +338,7 @@ func (s *Service) startWithOptions(ctx context.Context, workspace, project strin
 	if err != nil {
 		return empty, errStorage
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_sources(run_id,requirement_id,source) SELECT $1,id,jsonb_build_object('id',id,'version',version,'text',text) FROM requirements WHERE workspace=$2 AND project_id=$3`, id, workspace, project)
+	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_sources(run_id,requirement_id,source) SELECT $1,id,jsonb_build_object('id',id,'version',version,'text',text) FROM active_requirements WHERE workspace=$2 AND project_id=$3`, id, workspace, project)
 	if err != nil {
 		return empty, errStorage
 	}
@@ -372,7 +375,7 @@ func (s *Service) Retry(ctx context.Context, workspace, project, id string) (Run
 		return Run{}, err
 	}
 	r, err := scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM analysis_runs WHERE workspace=$1 AND project_id=$2 ORDER BY seq DESC LIMIT 1 FOR UPDATE`, workspace, project))
-	if err != nil || r.ID != id {
+	if err != nil || r.ID != id || r.DeletionScheduledFor != nil || r.glossaryStale {
 		return Run{}, ErrRetryUnavailable
 	}
 	if r.Status == "running" {

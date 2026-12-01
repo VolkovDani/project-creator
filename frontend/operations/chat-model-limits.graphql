@@ -1,0 +1,25 @@
+fragment ChatModelLimitFields on ChatModelLimit {
+  id
+  name
+  roles
+  counting
+  contextTokens
+  maxPromptTokens
+  maxResponseTokens
+  promptTokens
+  responseTokens
+}
+
+query ChatModelLimits($projectId: ID!) {
+  chatModelLimits(projectId: $projectId) {
+    canEdit
+    models { ...ChatModelLimitFields }
+  }
+}
+
+mutation SetChatModelLimit($projectId: ID!, $modelId: ID!, $input: ChatModelLimitInput!) {
+  setChatModelLimit(projectId: $projectId, modelId: $modelId, input: $input) {
+    model { ...ChatModelLimitFields }
+    fieldErrors { path code messageKey params { key value } }
+  }
+}

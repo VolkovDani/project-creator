@@ -2,6 +2,7 @@ package summary
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,7 +32,7 @@ func TestLongPreviewIsSavedAndSkipsOnlyLaya(t *testing.T) {
 	}
 	classifier := &captureClassifier{}
 	final := &optionalFinalGenerator{}
-	analyzer := analysis.New(db, nil, final, "", s.Classifier(classifier))
+	analyzer := analysis.New(db, []string{"a"}, nil, final, "", s.Classifier(classifier))
 	defer analyzer.Close()
 	r, err := analyzer.StartWithOptions(context.Background(), "a", "p", analysis.Options{Mode: "all"})
 	if err != nil {
@@ -90,7 +91,9 @@ func TestUnconfiguredSummariesNeverSendOriginalsToLaya(t *testing.T) {
 
 type validatingSummaryGenerator struct{ fakeGenerator }
 
-func (*validatingSummaryGenerator) ValidateSummary(string) error { return analysis.ErrInvalidSummary }
+func (*validatingSummaryGenerator) ValidateSummary(string) error {
+	return errors.New("custom output rejected")
+}
 
 func TestSummaryPublicationRespectsProviderValidation(t *testing.T) {
 	db := testDB(t)

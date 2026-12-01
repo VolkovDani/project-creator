@@ -2,9 +2,12 @@
 
 [Russian version](intel-npu.md)
 
-Branch `feat/22-intel-npu`, a separate PR for #22; **do not merge until hardware acceptance is complete**. This configuration targets native Linux, Python 3.12, and Docker Engine/Compose v2. The initial hardware check on 2026-10-29 confirmed Qwen generation on the NPU, but one of three examples failed the quality check. After the CLI fix on 2026-10-30, the fixed hardware examples pass; comparison against CPU/GPU remains open for full acceptance. Results are below. The design and dependencies are recorded in [ADR-002](adr/002-openvino-npu.md).
+This guide covers the direct Unix-socket installation. The [standalone Models Configurator runtime](https://github.com/VolkovDani/models-configurator/blob/develop/docs/npu.md) also accepts its existing export and manifest and can run in Docker.
 
-Generation uses OpenVINO GenAI strictly on `NPU`. Embeddings continue to use BGE-M3/1024 in local Ollama on CPU or Intel Arc (`compose.intel.yml`). BGE-M3 compatibility with NPU is unconfirmed; neither model nor dimension is changed. Tokenization runs on CPU. The NPU runtime is a host process owned by the user; the backend connects through a Unix socket, without opening a network port or passing the NPU device to a container.
+This configuration targets native Linux, Python 3.12 and Docker Engine/Compose v2.
+The implementation shipped through PR #24. The dated sections below preserve the initial acceptance results and subsequent fixes. The [device verification report](intel-device-verification.md) covers CPU/GPU/NPU generation and BGE-M3 static windows. The design and dependencies are recorded in [ADR-002](adr/002-openvino-npu.md).
+
+Generation uses OpenVINO GenAI strictly on `NPU`. Embeddings continue to use BGE-M3/1024 in local Ollama on CPU or Intel Arc (`compose.intel.yml`). Standalone BGE-M3 encoder inference was verified on NPU at 128 and 512 tokens. Tokenization runs on CPU. The NPU runtime is a host process owned by the user; the backend connects through a Unix socket, without opening a network port or passing the NPU device to a container.
 
 The local `.npu/` directory is prepared by this guide, not by ordinary `docker compose up`. It is excluded from Git and the Docker build context. Each user creates their own artifacts rather than copying environments from another laptop. Runtime source and pinned requirements live in the repository under `runtime/npu/`. `.npu/` is unnecessary when running only Ollama on CPU/Arc.
 
@@ -186,7 +189,20 @@ This opt-in smoke requires the Go version in go.mod on the host. Also check the 
 
 Record for first and repeated startup: OS/kernel, driver/firmware versions, `pip freeze`, profile, `device_name`, `load_seconds`, total analysis time, prompt tokens, RAM/swap (for example `/usr/bin/time -v` and `free -h`). Confirm NPU execution with a successful request on a pipeline explicitly created with `NPU`, and available driver/monitoring tools—not just `accel0` or health. AUTO/HETERO/CPU/GPU fallback is forbidden in the runtime. Compare CPU/GPU on the same texts, noting different weights/quantization and context separately; identical Qwen names do not mean identical artifacts. Hardware acceptance #22 is not complete until these runs are done.
 
-Diagnostics that avoid exposing source data include `RUNTIME_VERSION_OR_IMPORT`, `NPU_DEVICE_UNAVAILABLE`, `NPU_COMPILE_OR_MODEL`, `PROMPT_LIMIT_OR_TEMPLATE`, `NPU_GENERATION`, `OUTPUT_LIMIT_OR_FINISH`, and `INVALID_JSON_OR_SOURCES` on stderr. At a limit, increase the explicit budget with a new profile or shorten the test data; truncation, JSON repair, and device switching are never automatic.
+Startup and request diagnostics on stderr include `RUNTIME_VERSION_OR_IMPORT`,
+`NPU_DEVICE_UNAVAILABLE`, `NPU_COMPILE_OR_MODEL`, `PROMPT_LIMIT_OR_TEMPLATE`,
+`NPU_GENERATION`, and `INVALID_JSON_OR_SOURCES`.
+
+If a pair returns `INVALID_OUTPUT`, check the latest rejection in
+`logs/npu/runtime.log`. `OUTPUT_TOKEN_LIMIT` means the generated sequence reached
+the profile's token budget. `OUTPUT_NON_STOP` means generation ended below that
+budget with a finish reason other than `STOP`. `OUTPUT_SHAPE` means OpenVINO
+returned an unexpected number of sequences or finish reasons. The record includes
+the prompt token count, output budget, sequence count and finish reason count.
+When available for a single sequence or reason, it also includes `generated_tokens`
+and `finish_reason`. Source text and generated explanations stay out of the log.
+For a confirmed token limit, use a new profile with a larger explicit budget or
+shorten the test data. Truncation, JSON repair, and device switching are never automatic.
 
 ### Results on 2026-10-29 before enabling JSON Schema
 
@@ -232,7 +248,7 @@ Stop the host runtime with Ctrl+C. In another terminal:
 
 ```bash
 export COMPOSE_FILE=compose.yml:compose.intel.yml
-# or compose.yml only for CPU
+# For CPU, use: export COMPOSE_FILE=compose.yml:compose.cpu.yml
 docker compose up -d --build --force-recreate backend
 docker compose up -d --wait
 ```

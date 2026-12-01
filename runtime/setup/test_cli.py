@@ -14,6 +14,17 @@ from unittest.mock import patch
 import cli
 
 
+def managed_classifier_settings(url='http://models-configurator:8317/v1'):
+    return {
+        'PROJECT_CREATOR_RECORD_CLASSIFIER': 'systemone-review',
+        'PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME': 'managed',
+        'PROJECT_CREATOR_RECORD_CLASSIFIER_URL': url,
+        'PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE': 'ollama.decision.' + 'a'*64,
+        'PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL': 'd3:4b',
+        'PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST': 'b'*64,
+    }
+
+
 class ConfigTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -90,16 +101,40 @@ class ConfigTests(unittest.TestCase):
             config.ensure('npu', ollama_device='cpu')
         config.ensure('npu', ollama_device='cpu', switch=True)
 
+    def test_managed_classifier_requires_explicit_local_api_and_profile(self):
+        config = cli.Config(self.root)
+        for suffix, value in (
+            ('RUNTIME', 'unknown'), ('PROFILE', ''), ('PROFILE', 'decision'), ('URL', ''),
+            ('URL', 'http://ollama:11434/v1'), ('URL', 'https://models-configurator:8317/v1'),
+            ('URL', 'http://external.example/v1'), ('URL', 'http://models-configurator:8317'),
+            ('URL', 'http://models-configurator:11434/v1'), ('URL', 'http://models-configurator:8317/v1//'),
+            ('URL', 'http://private@models-configurator:8317/v1'),
+            ('URL', 'http://models-configurator:8317/v1?secret=private'),
+        ):
+            with self.subTest(suffix=suffix, value=value):
+                config.update_env({**managed_classifier_settings(), f'PROJECT_CREATOR_RECORD_CLASSIFIER_{suffix}': value})
+                with self.assertRaisesRegex(cli.Failure, 'CONFIG_PROVIDER.*CLASSIFIER_'+suffix) as error:
+                    config.validate_providers('remote')
+                self.assertNotIn('private', str(error.exception))
+
+    def test_managed_classifier_allows_explicit_loopback_api(self):
+        config = cli.Config(self.root)
+        config.update_env(managed_classifier_settings('http://127.0.0.1:8317/v1'))
+        config.validate_providers('remote')
+        self.assertFalse(config.uses_ollama('remote'))
+
 
 class FakeRunner:
     def __init__(self):
         self.calls = []
         self.responses = {}
         self.envs = []
+        self.directories = []
 
     def run(self, args, *, capture=False, env=None, timeout=120, code='COMMAND', **kwargs):
         self.calls.append([str(arg) for arg in args])
         self.envs.append(env or {})
+        self.directories.append(kwargs.get('cwd'))
         for needle, value in self.responses.items():
             if needle in ' '.join(map(str, args)):
                 if isinstance(value, Exception):
@@ -108,7 +143,7 @@ class FakeRunner:
         return ''
 
 
-class InstallTests(unittest.TestCase):
+class InstallerTestCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -118,6 +153,115 @@ class InstallTests(unittest.TestCase):
         self.runner = FakeRunner()
         self.app = cli.Installer(self.root, runner=self.runner, output=io.StringIO())
         self.app.config.ensure('cpu')
+
+
+class ClearProcessGraphCacheTests(InstallerTestCase):
+    def invoke(self, *options, lang='en'):
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(cli, 'Runner', return_value=self.runner), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = cli.main(self.root, ['--lang', lang, 'clear-process-graph-cache', *options])
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_preview_counts_whole_installation(self):
+        self.runner.responses['/app/server clear-process-graph-cache'] = '12\n'
+        code, output, errors = self.invoke()
+        self.assertEqual((code, errors), (0, ''))
+        self.assertIn('12', output)
+        self.assertIn('--yes', output)
+        command, = self.runner.calls
+        self.assertEqual(command[command.index('exec'):],
+                         ['exec', '-T', 'backend', '/app/server', 'clear-process-graph-cache'])
+        self.assertEqual(command[command.index('--project-name') + 1], self.app.config.state['project'])
+
+    def test_confirmation_clears_only_selected_project(self):
+        self.runner.responses['/app/server clear-process-graph-cache'] = '3\n'
+        code, output, errors = self.invoke('--project-id', 'project-123', '--yes', lang='ru')
+        self.assertEqual((code, errors), (0, ''))
+        self.assertIn('Удалено', output)
+        self.assertIn('project-123', output)
+        self.assertIn('3', output)
+        command, = self.runner.calls
+        self.assertEqual(command[command.index('exec'):],
+                         ['exec', '-T', 'backend', '/app/server', 'clear-process-graph-cache',
+                          '--project-id', 'project-123', '--yes'])
+        for key in ('POSTGRES_PASSWORD', 'PROJECT_CREATOR_TOKEN'):
+            self.assertNotIn(self.app.config.values[key], ' '.join(command) + output)
+
+    def test_empty_explicit_scope_cannot_clear_whole_installation(self):
+        code, output, errors = self.invoke('--project-id', ' ', '--yes')
+        self.assertEqual((code, output), (1, ''))
+        self.assertIn('project ID', errors)
+        self.assertEqual(self.runner.calls, [])
+
+    def test_unexpected_backend_output_is_not_displayed(self):
+        self.runner.responses['/app/server clear-process-graph-cache'] = 'unexpected private data\n'
+        code, output, errors = self.invoke()
+        self.assertEqual((code, output), (1, ''))
+        self.assertIn('PROCESS_GRAPH_CACHE', errors)
+        self.assertNotIn('private data', errors)
+
+
+class ClearAICacheTests(InstallerTestCase):
+    def invoke(self, *options, lang='en'):
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(cli, 'Runner', return_value=self.runner), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = cli.main(self.root, ['--lang', lang, 'clear-ai-cache', *options])
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_preview_reports_selected_section(self):
+        self.runner.responses['/app/server clear-ai-cache'] = '12\n'
+        code, output, errors = self.invoke('--section', 'classification-meaning')
+        self.assertEqual((code, errors), (0, ''))
+        self.assertIn('12', output)
+        self.assertIn('meaning', output)
+        self.assertIn('--yes', output)
+        command, = self.runner.calls
+        self.assertEqual(command[command.index('exec'):],
+                         ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
+                          '--section', 'classification-meaning'])
+
+    def test_confirmed_group_uses_project_and_localized_output(self):
+        self.runner.responses['/app/server clear-ai-cache'] = '3\n'
+        code, output, errors = self.invoke('--group', 'diagrams', '--project-id', 'project-123', '--yes', lang='ru')
+        self.assertEqual((code, errors), (0, ''))
+        self.assertIn('Удалено', output)
+        self.assertIn('project-123', output)
+        self.assertIn('3', output)
+        command, = self.runner.calls
+        self.assertEqual(command[command.index('exec'):],
+                         ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
+                          '--group', 'diagrams', '--project-id', 'project-123', '--yes'])
+
+    def test_invalid_selection_does_not_reach_the_backend(self):
+        for options in ((), ('--all', '--group', 'classification'),
+                        ('--section', 'classification-form', '--section', 'process-graphs'),
+                        ('--section', 'unknown')):
+            with self.subTest(options=options), self.assertRaises(SystemExit) as error:
+                self.invoke(*options, '--yes')
+            self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.runner.calls, [])
+
+    def test_empty_project_does_not_clear_the_installation(self):
+        code, output, errors = self.invoke('--all', '--project-id', ' ', '--yes')
+        self.assertEqual((code, output), (1, ''))
+        self.assertIn('project ID', errors)
+        self.assertEqual(self.runner.calls, [])
+
+
+class InstallTests(InstallerTestCase):
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_compose_passes_analysis_threshold_from_dotenv_to_backend(self):
+        key = 'PROJECT_CREATOR_ANALYSIS_DEFAULT_THRESHOLD'
+        self.app.config.update_env({key: '0.8'})
+        repo = Path(cli.__file__).resolve().parents[2]
+        result = subprocess.run(
+            ['docker', 'compose', '--env-file', str(self.root/'.env'), '-f', str(repo/'compose.yml'),
+             'config', '--format', 'json'],
+            capture_output=True, text=True, check=True, env=self.app.environment())
+        services = json.loads(result.stdout)['services']
+        self.assertEqual(services['backend']['environment'].get(key), '0.8')
 
     def test_compose_is_explicit_preserves_project_and_drops_inherited_override(self):
         with patch.dict(os.environ, {'COMPOSE_FILE': 'evil.yml', 'PROJECT_CREATOR_TOKEN': 'do-not-inherit'}):
@@ -488,6 +632,527 @@ class LogTests(unittest.TestCase):
         self.assertEqual(environment['HF_HUB_DISABLE_IMPLICIT_TOKEN'],'1')
         self.assertEqual(environment['UV_CACHE_DIR'], str(self.app.npu/'uv-cache'))
         self.assertEqual(environment['UV_NO_PROGRESS'],'1')
+
+
+class RemoteInstallTests(InstallerTestCase):
+    def configure_remote(self, *roles):
+        for role in roles:
+            prefix = 'PROJECT_CREATOR_'+role
+            self.app.config.update_env({prefix+'_URL': 'http://inference.local/v1',
+                                        prefix+'_MODEL': role.lower()+'-model',
+                                        prefix+'_API_KEY': 'private-'+role})
+
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_remote_compose_renders_only_app_services_and_scopes_credentials_to_backend(self):
+        self.configure_remote('GENERATOR', 'EMBEDDING')
+        self.app.config.update_env({'PROJECT_CREATOR_EMBEDDING_DIMENSIONS': '1024'})
+        repo = Path(cli.__file__).resolve().parents[2]
+        args = ['docker', 'compose', '--env-file', str(self.root/'.env'), '-f', str(repo/'compose.yml'),
+                '-f', str(repo/'compose.remote.yml'), 'config', '--format', 'json']
+        result = subprocess.run(args, capture_output=True, text=True, env=self.app.environment())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)['services']
+        self.assertEqual(set(services), {'frontend', 'backend', 'postgres'})
+        settings = services['backend']['environment']
+        for role in ('GENERATOR', 'EMBEDDING'):
+            prefix = 'PROJECT_CREATOR_'+role
+            self.assertEqual(settings[prefix+'_RUNTIME'], 'openai-compatible')
+            self.assertEqual(settings[prefix+'_URL'], 'http://inference.local/v1')
+            self.assertEqual(settings[prefix+'_MODEL'], role.lower()+'-model')
+            self.assertEqual(settings[prefix+'_API_KEY'], 'private-'+role)
+            self.assertNotIn('private-', str(services['frontend']) + str(services['postgres']))
+        self.assertEqual(settings['PROJECT_CREATOR_EMBEDDING_DIMENSIONS'], '1024')
+        dependencies = services['backend']['depends_on']
+        self.assertTrue(dependencies['postgres']['required'])
+        self.assertFalse(dependencies['ollama']['required'])
+
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_base_compose_runs_only_core_services(self):
+        repo = Path(cli.__file__).resolve().parents[2]
+        args = ['docker', 'compose', '--env-file', str(self.root/'.env'), '-f', str(repo/'compose.yml')]
+        settings = json.loads(subprocess.check_output(args + ['config', '--format', 'json'], env=self.app.environment()))
+        self.assertEqual(set(settings['services']), {'postgres', 'backend', 'frontend'})
+        self.assertEqual(set(settings['services']['backend']['depends_on']), {'postgres'})
+        local = json.loads(subprocess.check_output(args + ['-f', str(repo/'compose.cpu.yml'), 'config', '--format', 'json'], env=self.app.environment()))
+        self.assertIn('ollama', local['services'])
+        self.assertEqual(local['services']['backend']['depends_on']['ollama']['condition'], 'service_healthy')
+
+    def test_fresh_setup_verifies_ui_without_models(self):
+        self.app.config.state.clear()
+        self.runner.responses = {'version --short': 'v2.30.1', 'docker info': '{"OSType":"linux"}'}
+        with patch.object(self.app, 'check_ui') as ui, patch.object(self.app, 'fixture', side_effect=AssertionError):
+            self.app.setup()
+            self.app.doctor()
+        self.assertEqual(self.app.config.state['device'], 'none')
+        self.assertTrue(self.app.config.state['verified'])
+        self.assertEqual(ui.call_count, 2)
+        self.assertFalse(any(arg in ('pull', 'ollama', 'model-info', '--profile') for cmd in self.runner.calls for arg in cmd))
+
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_remote_single_role_render_preserves_disabled_role_and_network_scope(self):
+        repo = Path(cli.__file__).resolve().parents[2]
+        for role, other in [('GENERATOR', 'EMBEDDING'), ('EMBEDDING', 'GENERATOR')]:
+            with self.subTest(role=role):
+                self.configure_remote(role)
+                self.app.config.update_env({'PROJECT_CREATOR_MODELS_NETWORK': 'model-test'})
+                self.app.config.ensure('remote', switch=True)
+                self.app.compose('config', '--format', 'json')
+                command = [str(repo/Path(arg).name) if arg.endswith('.yml') else arg for arg in self.runner.calls[-1]]
+                result = json.loads(subprocess.check_output(command, env=self.runner.envs[-1]))
+                services = result['services']
+                backend = services['backend']
+                self.assertEqual(set(services), {'postgres', 'frontend', 'backend'})
+                self.assertEqual(backend['environment']['PROJECT_CREATOR_'+role+'_RUNTIME'], 'openai-compatible')
+                self.assertEqual(backend['environment']['PROJECT_CREATOR_'+other+'_RUNTIME'], '')
+                self.assertEqual(set(backend['networks']), {'models', 'default'})
+                self.assertTrue(result['networks']['models']['external'])
+                self.assertEqual(result['networks']['models']['name'], 'model-test')
+                self.assertEqual(set(services['postgres']['networks']), {'default'})
+                self.assertEqual(set(services['frontend']['networks']), {'default'})
+                self.app.config.update_env({'PROJECT_CREATOR_'+role+suffix: '' for suffix in ('_MODEL', '_URL', '_API_KEY')})
+
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_managed_generator_with_local_arc_embeddings(self):
+        repo = Path(cli.__file__).resolve().parents[2]
+        self.configure_remote('GENERATOR')
+        self.app.config.update_env({'PROJECT_CREATOR_MODELS_NETWORK': 'model-test',
+                                    'PROJECT_CREATOR_GENERATOR_RUNTIME': 'openai-compatible'})
+        self.app.config.ensure('arc', switch=True)
+        self.app.compose('config', '--format', 'json')
+        args = [str(repo/Path(arg).name) if arg.endswith('.yml') else arg for arg in self.runner.calls[-1]]
+        services = json.loads(subprocess.check_output(args, env=self.runner.envs[-1]))['services']
+        backend = services['backend']
+        self.assertEqual(set(backend['networks']), {'default', 'models'})
+        self.assertEqual(set(services['ollama']['networks']), {'default'})
+        self.assertEqual(backend['environment']['PROJECT_CREATOR_GENERATOR_RUNTIME'], 'openai-compatible')
+        self.assertIn('ollama', backend['depends_on'])
+        self.assertFalse(backend.get('devices'))
+        self.assertTrue(services['ollama']['devices'])
+
+    def test_remote_single_role_checks_only_selected_capability(self):
+        for role in ('GENERATOR', 'EMBEDDING'):
+            with self.subTest(role=role):
+                self.configure_remote(role)
+                self.app.config.state.update(device='remote', fixtures={'collision': {'project': 'p'}})
+                self.app.config.validate_providers('remote')
+                rows = [dict(id=key, text=text, version=1) for key, text in zip('ab', cli.CASES[0][1])]
+
+                def graphql(query, variables):
+                    if 'requirements(' in query:
+                        return {'requirements': rows}
+                    self.assertEqual(role, 'EMBEDDING', query)
+                    if 'indexRequirement' in query:
+                        return {'indexRequirement': {'status': 'ready', 'version': 1}}
+                    self.assertIn('searchRequirements', query)
+                    return {'searchRequirements': [{'requirementId': 'a', 'version': 1}]}
+
+                with patch.object(self.app, 'graphql', side_effect=graphql), patch.object(self.app, 'ollama', side_effect=AssertionError):
+                    if role == 'GENERATOR':
+                        self.app.fixture(*cli.CASES[0])
+                    else:
+                        self.app.verify()
+                self.app.config.update_env({'PROJECT_CREATOR_'+role+suffix: '' for suffix in ('_MODEL', '_URL', '_API_KEY')})
+
+    def test_default_setup_preserves_existing_cpu_and_none_keeps_model_pins(self):
+        with patch.object(self.app, 'pin_model') as pin, patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'up'):
+            self.app.setup()
+        self.assertEqual(self.app.config.state['device'], 'cpu')
+        self.assertEqual(pin.call_count, 2)
+        self.assertIn(str(self.root/'compose.cpu.yml'), self.runner.calls[-1])
+        values = {**managed_classifier_settings(), 'PROJECT_CREATOR_GENERATOR_MODEL': 'local',
+                  'PROJECT_CREATOR_GENERATOR_DIGEST': 'a'*64, 'COMPOSE_PROFILES': 'local-models'}
+        self.app.config.update_env(values)
+        with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'up'):
+            self.app.setup('none', switch=True)
+        self.app.compose('config')
+        self.assertNotIn(str(self.root/'compose.models-configurator.yml'), self.runner.calls[-1])
+        for key, value in values.items():
+            self.assertEqual(self.app.config.values[key], value)
+            self.assertEqual(self.runner.envs[-1][key], '')
+
+    def test_managed_roles_keep_the_bundled_record_classifier_on_its_device(self):
+        self.configure_remote('GENERATOR', 'EMBEDDING')
+        self.app.config.update_env({'PROJECT_CREATOR_GENERATOR_RUNTIME': 'openai-compatible',
+                                    'PROJECT_CREATOR_EMBEDDING_RUNTIME': 'openai-compatible',
+                                    'PROJECT_CREATOR_MODELS_NETWORK': 'models-configurator-clients'})
+        self.app.config.ensure('arc', switch=True)
+        for mode, runtime, url in [('systemone-review', '', ''), ('laya-review', 'ollama', 'http://ollama:11434')]:
+            with self.subTest(mode=mode, runtime=runtime):
+                self.app.config.update_env({'PROJECT_CREATOR_RECORD_CLASSIFIER': mode,
+                                            'PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME': runtime,
+                                            'PROJECT_CREATOR_RECORD_CLASSIFIER_URL': url})
+                self.app.config.validate_providers('arc')
+                self.app.compose('config')
+                self.assertIn(str(self.root/'compose.intel.yml'), self.runner.calls[-1])
+                self.assertIn(str(self.root/'compose.models-configurator.yml'), self.runner.calls[-1])
+                with self.assertRaisesRegex(cli.Failure, 'CONFIG_PROVIDER'):
+                    self.app.config.validate_providers('remote')
+                self.assertFalse(self.app.config.uses_ollama('none'))
+        for mode, url in [('', ''), ('systemone-review', 'http://127.0.0.1:11434')]:
+            with self.subTest(mode=mode, url=url):
+                self.app.config.update_env({'PROJECT_CREATOR_RECORD_CLASSIFIER': mode,
+                                            'PROJECT_CREATOR_RECORD_CLASSIFIER_URL': url})
+                self.app.config.validate_providers('remote')
+                with self.assertRaisesRegex(cli.Failure, 'CONFIG_PROVIDER'):
+                    self.app.config.validate_providers('arc')
+
+    def test_npu_with_remote_embeddings_retains_ollama_if_local_summaries_use_it(self):
+        self.app.config.ensure('npu', switch=True)
+        self.configure_remote('EMBEDDING')
+        self.app.config.update_env({'PROJECT_CREATOR_EMBEDDING_RUNTIME': 'openai-compatible'})
+        self.app.compose('config')
+        self.assertIn(str(self.root/'compose.remote.yml'), self.runner.calls[-1])
+        self.assertIn(str(self.root/'compose.npu.yml'), self.runner.calls[-1])
+        self.app.config.update_env({'PROJECT_CREATOR_SUMMARY_MODEL': 'local-summary', 'PROJECT_CREATOR_SUMMARY_DIGEST': 'a'*64})
+        self.app.compose('config')
+        self.assertNotIn(str(self.root/'compose.remote.yml'), self.runner.calls[-1])
+
+    def test_remote_overlay_requires_compose_with_optional_dependencies(self):
+        self.runner.responses = {'version --short': 'v2.20.1', 'docker info': '{"OSType":"linux"}'}
+        with self.assertRaisesRegex(cli.Failure, '2.20.2'):
+            self.app.prerequisites('remote')
+        self.runner.responses['version --short'] = '2.20.2'
+        self.app.prerequisites('remote')
+
+    def test_remote_setup_up_and_doctor_skip_local_model_tools_and_resources(self):
+        self.configure_remote('GENERATOR', 'EMBEDDING')
+        self.runner.responses = {'version --short': '2.30.1', 'docker info': '{"OSType":"linux"}'}
+        with patch.object(cli.Path, 'read_text', autospec=True, side_effect=Path.read_text) as read, \
+             patch.object(self.app, 'inspect_gpu', side_effect=AssertionError), \
+             patch.object(self.app, 'pin_model', side_effect=AssertionError), \
+             patch.object(self.app, 'ollama', side_effect=AssertionError), \
+             patch.object(self.app, 'verify') as verify, patch.object(self.app, 'check_ui'):
+            self.app.setup('remote', switch=True)
+            self.app.check_execution('GENERATOR')
+            self.app.up()
+            self.app.doctor()
+        verify.assert_called()
+        self.assertFalse(any(str(args[0]) == '/proc/meminfo' for args, _ in read.call_args_list))
+        for command in self.runner.calls:
+            if '-f' in command:
+                self.assertIn(str(self.root/'compose.remote.yml'), command)
+            self.assertFalse(any(arg in ('pull', 'model-info') for arg in command))
+        state = self.app.config.path.read_text()
+        self.assertNotIn('private-', state + self.app.output.getvalue() + str(self.runner.calls))
+
+    def test_mixed_installation_with_cached_local_role_uses_prepared_disk_minimum(self):
+        self.configure_remote('GENERATOR')
+        self.app.config.update_env({'PROJECT_CREATOR_GENERATOR_RUNTIME': 'openai-compatible',
+                                    'PROJECT_CREATOR_EMBEDDING_DIGEST': 'a'*64})
+        self.runner.responses = {'version --short': 'v2.20.0', 'docker info': '{"OSType":"linux"}'}
+        with patch.object(Path, 'read_text', return_value='MemTotal: 16777216 kB\nSwapTotal: 0 kB'), \
+             patch.object(cli.shutil, 'disk_usage', return_value=SimpleNamespace(free=8*1024**3)):
+            self.app.prerequisites('cpu')
+
+    def test_remote_up_clears_verified_state_when_provider_configuration_is_incomplete(self):
+        self.app.config.state.update(device='remote', verified=True)
+        self.app.config.save()
+        with self.assertRaisesRegex(cli.Failure, 'CONFIG_PROVIDER'):
+            self.app.up()
+        self.assertFalse(cli.Config(self.root).state['verified'])
+        self.assertFalse(self.runner.calls)
+
+    def test_remote_missing_role_config_fails_before_switch_without_echoing_values(self):
+        self.configure_remote('GENERATOR')
+        self.app.config.update_env({'PROJECT_CREATOR_EMBEDDING_MODEL': 'incomplete'})
+        original = self.app.config.path.read_text()
+        with patch.object(self.app, 'prerequisites'), self.assertRaisesRegex(cli.Failure, 'EMBEDDING_URL') as error:
+            self.app.setup('remote', switch=True)
+        self.assertEqual(self.app.config.path.read_text(), original)
+        self.assertNotIn('private-', str(error.exception))
+        self.assertEqual(self.runner.calls, [])
+
+    def test_explicit_remote_role_on_cpu_only_prepares_other_role(self):
+        for role, local, model in [('GENERATOR', 'EMBEDDING', 'bge-m3:567m'), ('EMBEDDING', 'GENERATOR', 'qwen2.5:7b')]:
+            with self.subTest(role=role):
+                self.configure_remote(role)
+                self.app.config.update_env({'PROJECT_CREATOR_'+role+'_RUNTIME': 'openai-compatible'})
+                with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'up'), patch.object(self.app, 'pin_model') as pin:
+                    self.app.setup('cpu')
+                pin.assert_called_once_with(model, local)
+                self.app.config.update_env({'PROJECT_CREATOR_'+role+'_RUNTIME': '', 'PROJECT_CREATOR_'+role+'_MODEL': ''})
+
+    def test_remote_embedding_verification_queries_synthetic_project_on_reused_indexes(self):
+        self.configure_remote('EMBEDDING')
+        self.app.config.update_env({'PROJECT_CREATOR_EMBEDDING_RUNTIME': 'openai-compatible'})
+        self.app.config.state['fixtures'] = {'fixture': {'project': 'p1'}}
+        requirements = [dict(id='a', text='one', version=1), dict(id='b', text='two', version=1)]
+        def graphql(query, variables):
+            if 'requirements(' in query:
+                return {'requirements': requirements}
+            if 'indexRequirement' in query:
+                return {'indexRequirement': {'status': 'ready', 'version': 1}}
+            self.assertIn('searchRequirements', query)
+            self.assertEqual(variables['p'], 'p1')
+            self.assertIn(variables['text'], ['one', 'two'])
+            return {'searchRequirements': [{'requirementId': 'a', 'version': 1}]}
+        with patch.object(self.app, 'graphql', side_effect=graphql) as calls, patch.object(self.app, 'ollama', side_effect=AssertionError):
+            self.app.fixture('fixture', ['one', 'two'])
+        self.assertEqual(calls.call_count, 4)
+
+
+class ModelsConfiguratorTests(InstallerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app.config.state.clear()
+        self.manager = self.root / 'manager checkout'
+        self.manager.mkdir()
+        (self.manager / 'compose.yml').write_text('services: {models-configurator: {}}\n')
+        (self.manager / 'models.example.json').write_text('{"models": []}\n')
+        self.runner.responses = {
+            'version --short': '2.30.1',
+            'docker info': '{"OSType":"linux"}',
+            'compose config --format json': json.dumps({
+                'name': 'manager',
+                'services': {'models-configurator': {'volumes': [
+                    {'type': 'bind', 'source': str(self.manager / 'models.json'), 'target': '/etc/models.json'},
+                ]}},
+                'networks': {'clients': {'name': 'manager-clients'}},
+            }),
+            'compose port models-configurator 8317': '127.0.0.1:18317\n',
+        }
+        ui = patch.object(cli.Installer, 'check_ui')
+        ui.start()
+        self.addCleanup(ui.stop)
+        http = patch.object(cli.http.client, 'HTTPConnection')
+        self.http = http.start()
+        self.addCleanup(http.stop)
+        response = self.http.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"object":"list","data":[]}'
+
+    def inventory(self, *models):
+        response = self.http.return_value.getresponse.return_value
+        response.read.return_value = json.dumps({'object': 'list', 'data': models}).encode()
+        return response
+
+    def decision_inventory(self, settings):
+        profile = settings['PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE']
+        response = self.inventory({'id': profile, 'provider': 'ollama', 'role': 'decision'})
+        ready = {'id': profile, 'provider': 'ollama', 'role': 'decision', 'reachability': 'reachable',
+                 'installed': True, 'listed': None, 'loaded': False}
+        return response, ready
+
+    def test_setup_cli_starts_empty_manager_and_reuses_saved_checkout(self):
+        (self.manager / '.env').write_text('MODELS_PORT=18317\nCOMPOSE_FILE=compose.yml:compose.override.yml\n')
+        with patch.object(cli, 'Installer', return_value=self.app), patch.dict(os.environ, {
+            'COMPOSE_FILE': 'other.yml', 'MODELS_CONFIG': 'other.json', 'PROJECT_CREATOR_TOKEN': 'secret',
+        }):
+            self.assertEqual(cli.main(self.root, ['setup', '--models-configurator-dir', str(self.manager)]), 0)
+        self.assertEqual(self.app.config.state['models_configurator_dir'], str(self.manager))
+        self.assertEqual(self.app.config.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.app.config.state['device'], 'none')
+        self.assertTrue(self.app.config.state['verified'])
+        self.assertEqual((self.manager / 'models.json').read_text(), '{"models": []}\n')
+        manager_up = self.runner.calls.index(['docker', 'compose', 'up', '-d', '--build', '--wait'])
+        app_up = next(i for i, args in enumerate(self.runner.calls) if '--wait-timeout' in args)
+        self.assertLess(manager_up, app_up)
+        self.assertEqual(self.runner.directories[manager_up], self.manager)
+        self.assertFalse({'COMPOSE_FILE', 'MODELS_CONFIG', 'PROJECT_CREATOR_TOKEN'} & self.runner.envs[manager_up].keys())
+        self.http.assert_called_with('127.0.0.1', 18317, timeout=2)
+
+        fresh_app = cli.Installer(self.root, runner=self.runner, output=io.StringIO())
+        self.runner.calls.clear()
+        fresh_app.up()
+        self.assertIn(['docker', 'compose', 'up', '-d', '--build', '--wait'], self.runner.calls)
+        self.assertFalse(any('pull' in args or 'ollama' in args for args in self.runner.calls))
+
+    def test_public_example_inventory_is_readable_to_container_under_private_umask(self):
+        previous_umask = os.umask(0o077)
+        try:
+            self.app.setup(models_configurator_dir=self.manager)
+        finally:
+            os.umask(previous_umask)
+        self.assertEqual((self.manager / 'models.json').stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.app.config.path.stat().st_mode & 0o777, 0o600)
+
+    def test_customized_example_inventory_is_not_copied(self):
+        (self.manager / 'models.example.json').write_text('{"models":[{"name":"private-profile"}]}\n')
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR.*empty'):
+            self.app.setup(models_configurator_dir=self.manager)
+        self.assertFalse((self.manager / 'models.json').exists())
+
+    def test_managed_provider_uses_rendered_network_without_changing_role_configuration(self):
+        models = self.manager / 'models.json'
+        models.write_text('{"models": [{"name":"chosen"}]}\n')
+        models.chmod(0o640)
+        self.app.config.update_env({
+            'PROJECT_CREATOR_EMBEDDING_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_EMBEDDING_MODEL': 'immutable-profile',
+        })
+        self.inventory({'id': 'immutable-profile', 'provider': 'ollama', 'role': 'embeddings'})
+        with patch.object(self.app, 'verify'):
+            self.app.setup('remote', models_configurator_dir=self.manager)
+        self.assertEqual(models.read_text(), '{"models": [{"name":"chosen"}]}\n')
+        self.assertEqual(models.stat().st_mode & 0o777, 0o640)
+        app_up = next(i for i, args in enumerate(self.runner.calls) if '--wait-timeout' in args)
+        self.assertIn(str(self.root / 'compose.models-configurator.yml'), self.runner.calls[app_up])
+        self.assertEqual(self.runner.envs[app_up]['PROJECT_CREATOR_MODELS_NETWORK'], 'manager-clients')
+        self.assertEqual(self.app.config.values['PROJECT_CREATOR_EMBEDDING_MODEL'], 'immutable-profile')
+        self.assertNotIn('PROJECT_CREATOR_GENERATOR_MODEL', self.app.config.values)
+
+    def test_managed_classifier_only_starts_on_manager_network_without_ollama(self):
+        settings = managed_classifier_settings()
+        self.app.config.update_env(settings)
+        response, ready = self.decision_inventory(settings)
+        status = json.dumps({'models': [ready]}).encode()
+        response.read.side_effect = [response.read.return_value,
+                                     json.dumps({'models': [{**ready, 'installed': False}]}).encode(), status,
+                                     response.read.return_value, status]
+        with patch.object(self.app, 'ollama', side_effect=AssertionError), patch.object(cli.time, 'sleep') as sleep:
+            self.app.setup('remote', models_configurator_dir=self.manager)
+            self.app.doctor()
+        sleep.assert_called_once_with(0.5)
+        app_up = next(i for i, args in enumerate(self.runner.calls) if '--wait-timeout' in args)
+        self.assertIn(str(self.root / 'compose.remote.yml'), self.runner.calls[app_up])
+        self.assertIn(str(self.root / 'compose.models-configurator.yml'), self.runner.calls[app_up])
+        self.assertEqual(self.runner.envs[app_up]['PROJECT_CREATOR_MODELS_NETWORK'], 'manager-clients')
+        self.assertFalse(any('ollama' in args or 'model-info' in args for args in self.runner.calls))
+        self.assertTrue(self.app.config.state['verified'])
+        self.assertEqual({key: self.app.config.values[key] for key in settings}, settings)
+
+    @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
+    def test_managed_classifier_compose_preserves_settings_without_bundling_ollama(self):
+        settings = managed_classifier_settings()
+        self.app.config.update_env({**settings, 'PROJECT_CREATOR_MODELS_NETWORK': 'manager-clients'})
+        self.app.config.ensure('remote', switch=True)
+        self.app.compose('config', '--format', 'json')
+        repo = Path(cli.__file__).resolve().parents[2]
+        args = [str(repo/Path(arg).name) if arg.endswith('.yml') else arg for arg in self.runner.calls[-1]]
+        result = json.loads(subprocess.check_output(args, env=self.runner.envs[-1]))
+        services = result['services']
+        self.assertEqual(set(services), {'postgres', 'frontend', 'backend'})
+        self.assertEqual(set(services['backend']['networks']), {'default', 'models'})
+        self.assertEqual(result['networks']['models']['name'], 'manager-clients')
+        environment = services['backend']['environment']
+        self.assertEqual({key: environment[key] for key in settings}, settings)
+        self.assertEqual(environment['PROJECT_CREATOR_GENERATOR_RUNTIME'], '')
+        self.assertEqual(environment['PROJECT_CREATOR_EMBEDDING_RUNTIME'], '')
+
+    def test_managed_classifier_with_local_roles_keeps_ollama_for_those_roles(self):
+        settings = managed_classifier_settings()
+        self.app.config.update_env(settings)
+        response, ready = self.decision_inventory(settings)
+        response.read.side_effect = [response.read.return_value, json.dumps({'models': [ready]}).encode()]
+        with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'pin_model') as pin, patch.object(self.app, 'verify'):
+            self.app.setup('cpu', models_configurator_dir=self.manager)
+        app_up = next(i for i, args in enumerate(self.runner.calls) if '--wait-timeout' in args)
+        self.assertIn(str(self.root / 'compose.cpu.yml'), self.runner.calls[app_up])
+        self.assertIn(str(self.root / 'compose.models-configurator.yml'), self.runner.calls[app_up])
+        self.assertEqual(self.runner.envs[app_up]['PROJECT_CREATOR_MODELS_NETWORK'], 'manager-clients')
+        self.assertTrue(any(args[-1] == 'ollama' for args in self.runner.calls))
+        self.assertEqual([call.args for call in pin.call_args_list], [('bge-m3:567m', 'EMBEDDING'), ('qwen2.5:7b', 'GENERATOR')])
+
+    def test_managed_classifier_rejects_profile_of_another_role(self):
+        settings = managed_classifier_settings()
+        self.app.config.update_env(settings)
+        self.inventory({'id': settings['PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE'], 'provider': 'ollama', 'role': 'chat'})
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR.*RECORD_CLASSIFIER_PROFILE.*decision'):
+            self.app.setup('remote', models_configurator_dir=self.manager)
+        self.assertFalse(any('--wait-timeout' in args for args in self.runner.calls))
+
+    def test_doctor_is_read_only_and_down_stops_manager_after_app(self):
+        self.app.setup(models_configurator_dir=self.manager)
+        state = self.app.config.path.stat().st_mtime_ns
+        self.runner.calls.clear()
+        self.app.doctor()
+        self.assertIn(['docker', 'compose', 'port', 'models-configurator', '8317'], self.runner.calls)
+        self.assertFalse(any({'up', 'stop', 'down', 'pull'} & set(args) for args in self.runner.calls))
+        self.assertEqual(self.app.config.path.stat().st_mtime_ns, state)
+        self.runner.calls.clear()
+        self.app.down()
+        self.assertEqual(self.runner.calls[0][-1], 'down')
+        self.assertEqual(self.runner.calls[-1], ['docker', 'compose', 'stop'])
+        self.assertTrue((self.manager / 'models.json').is_file())
+
+    def test_manager_start_failure_never_starts_application(self):
+        self.runner.responses['compose up -d'] = cli.Failure('MODELS_CONFIGURATOR', 'Manager failed.')
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR'):
+            self.app.setup(models_configurator_dir=self.manager)
+        self.assertFalse(any('--wait-timeout' in args for args in self.runner.calls))
+        self.assertFalse(self.app.config.state['verified'])
+
+    def test_down_refuses_to_stop_a_changed_manager_project(self):
+        self.app.setup(models_configurator_dir=self.manager)
+        model = json.loads(self.runner.responses['compose config --format json'])
+        model['name'] = 'another-project'
+        self.runner.responses['compose config --format json'] = json.dumps(model)
+        self.runner.calls.clear()
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR.*project name'):
+            self.app.down()
+        self.assertEqual(self.runner.calls[0][-1], 'down')
+        self.assertFalse(any('stop' in args for args in self.runner.calls))
+
+    def test_setup_preserves_link_when_original_manager_is_running(self):
+        self.app.setup(models_configurator_dir=self.manager)
+        another = self.root / 'another checkout'
+        another.mkdir()
+        (another / 'compose.yml').touch()
+        self.runner.responses['label=com.docker.compose.project=manager'] = 'running-container\n'
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR.*down'):
+            self.app.setup(models_configurator_dir=another)
+        self.assertEqual(cli.Config(self.root).state['models_configurator_dir'], str(self.manager))
+
+    def test_bundled_classifier_starts_ollama_without_pulling_diagnostics_when_roles_are_managed(self):
+        self.app.config.update_env({
+            'PROJECT_CREATOR_GENERATOR_RUNTIME': 'openai-compatible',
+            'PROJECT_CREATOR_GENERATOR_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_GENERATOR_MODEL': 'chat-profile',
+            'PROJECT_CREATOR_EMBEDDING_RUNTIME': 'openai-compatible',
+            'PROJECT_CREATOR_EMBEDDING_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_EMBEDDING_MODEL': 'embeddings-profile',
+            'PROJECT_CREATOR_RECORD_CLASSIFIER': 'laya-review',
+        })
+        self.inventory({'id': 'chat-profile', 'provider': 'ollama', 'role': 'chat'},
+                       {'id': 'embeddings-profile', 'provider': 'ollama', 'role': 'embeddings'})
+        with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'verify'):
+            self.app.setup('cpu', models_configurator_dir=self.manager)
+        self.assertTrue(any(args[-1] == 'ollama' for args in self.runner.calls))
+        self.assertFalse(any('model-info' in args for args in self.runner.calls))
+
+    def test_managed_socket_waits_for_bge_weights_and_accepts_reachable_unloaded_npu(self):
+        self.app.config.update_env({
+            'PROJECT_CREATOR_GENERATOR_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_GENERATOR_MODEL': 'npu-profile',
+            'PROJECT_CREATOR_EMBEDDING_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_EMBEDDING_MODEL': 'bge-profile',
+        })
+        response = self.inventory({'id': 'npu-profile', 'provider': 'openvino-npu', 'role': 'chat'},
+                                  {'id': 'bge-profile', 'provider': 'openvino-bge', 'role': 'embeddings'})
+        npu = {'id': 'npu-profile', 'reachability': 'reachable', 'listed': True, 'loaded': False}
+        bge = {'id': 'bge-profile', 'reachability': 'reachable', 'listed': True, 'loaded': False}
+        response.read.side_effect = [
+            response.read.return_value,
+            json.dumps({'models': [npu, bge]}).encode(),
+            json.dumps({'models': [npu, {**bge, 'loaded': True}]}).encode(),
+        ]
+        with patch.object(self.app, 'verify'), patch.object(cli.time, 'sleep') as sleep:
+            self.app.setup('remote', models_configurator_dir=self.manager)
+        self.assertEqual(
+            [call.args for call in self.http.return_value.request.call_args_list],
+            [('GET', '/v1/models'), ('GET', '/status'), ('GET', '/status')],
+        )
+        sleep.assert_called_once()
+
+    def test_missing_linked_manager_profile_blocks_application_start(self):
+        self.app.config.update_env({
+            'PROJECT_CREATOR_GENERATOR_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_GENERATOR_MODEL': 'missing-profile',
+        })
+        with patch.object(self.app, 'verify'), self.assertRaisesRegex(cli.Failure, 'MODELS_CONFIGURATOR.*GENERATOR'):
+            self.app.setup('remote', models_configurator_dir=self.manager)
+        self.assertFalse(any('--wait-timeout' in args for args in self.runner.calls))
+
+    def test_manual_manager_missing_network_gets_actionable_diagnostic(self):
+        self.app.config.update_env({
+            'PROJECT_CREATOR_GENERATOR_URL': 'http://models-configurator:8317/v1',
+            'PROJECT_CREATOR_GENERATOR_MODEL': 'immutable-profile',
+            'PROJECT_CREATOR_MODELS_NETWORK': 'manually-managed',
+        })
+        self.runner.responses['network inspect'] = cli.Failure('MODELS_NETWORK', 'Network unavailable.')
+        with self.assertRaisesRegex(cli.Failure, 'MODELS_NETWORK.*--models-configurator-dir'):
+            self.app.setup('remote')
+        self.assertFalse(any('--wait-timeout' in args for args in self.runner.calls))
 
 
 class VerifyTests(InstallTests):

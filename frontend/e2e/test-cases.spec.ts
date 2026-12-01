@@ -350,6 +350,37 @@ test('explains how to prepare citation sources in an empty picker', async ({ pag
   await expect(link).toHaveAttribute('target', '_blank');
 });
 
+test('citation help prefers the space above and stays visible near the top edge', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto(`${base}/test-cases?mode=create`);
+  const addCriterion = page.getByRole('button', { name: 'Добавить критерий' });
+  for (let i = 0; i < 5; i++) await addCriterion.click();
+  await page.getByRole('button', { name: 'Добавить цитату' }).click();
+  const help = page.getByRole('button', { name: 'Какие требования можно цитировать?' });
+  const tip = page.getByRole('tooltip');
+  await help.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await help.hover();
+  const edges = () =>
+    tip.evaluate((el) => {
+      const trigger = el.previousElementSibling?.getBoundingClientRect();
+      if (!trigger) throw new Error('Missing citation help button');
+      const box = el.getBoundingClientRect();
+      return {
+        above: box.bottom <= trigger.top + 1,
+        below: box.top >= trigger.bottom - 1,
+        visible: box.top >= 0 && box.bottom <= window.innerHeight,
+      };
+    });
+  await expect.poll(edges).toMatchObject({ above: true, visible: true });
+  await help.focus();
+  await help.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect.poll(edges).toMatchObject({ below: true, visible: true });
+  await page.getByRole('textbox', { name: 'Критерий прохождения' }).first().click();
+  await expect(tip).toBeHidden();
+});
+
 test('saves expectation evidence separately from case coverage', async ({ page }) => {
   const { writes } = await fixture(page);
   await page.goto(`${base}/test-cases?mode=create`);

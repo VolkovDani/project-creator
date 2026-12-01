@@ -578,7 +578,7 @@ Open **Test cases** from the project menu to create or edit a case manually. Ent
 
 From a confirmed business requirement, create a case or attach a saved case. You can link the whole requirement or a selected passage. The case and the requirement both show the coverage link. For each expected outcome, attach evidence separately by selecting a passage in a saved original.
 
-In the citation picker, open “Which requirements can I cite?” for classification and version requirements. When the list is empty, the requirements link opens in a new tab so the draft stays open.
+In the citation picker, open “Which requirements can I cite?” for classification and version requirements. The tooltip opens above the button when space permits. When the list is empty, the requirements link opens in a new tab so the draft stays open.
 
 Use the source reader to designate a confirmed, eligible revision as effective. A new draft leaves the existing effective revision in place. If no revision has been designated, the reader shows its status as unknown. Each citation opens the exact saved revision and highlights its Unicode character range. The reader also provides a link to the current effective revision. Archiving preserves the saved source. Permanent deletion makes the source unavailable to existing links.
 

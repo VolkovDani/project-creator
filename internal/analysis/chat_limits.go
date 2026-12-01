@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
@@ -83,10 +85,38 @@ func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *c
 	if npu {
 		counting = "exact"
 	}
-	return &compatibleChatLimits{
+	limits := &compatibleChatLimits{
 		chatModelLimits: newChatModelLimits(model, counting, "compatible\n"+client.Identity()),
 		managedNPU:      npu, managedOllama: localManagedChat && strings.HasPrefix(model, "ollama."),
 	}
+	if limits.managedOllama || limits.managedNPU {
+		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {
+			return managedProfileBudget(ctx, client, limits.managedOllama)
+		}
+	}
+	return limits
+}
+
+// The profile supplies its own completion reserve when the request omits a cap.
+// Token counting needs a valid chat request but no project or user content.
+func managedProfileBudget(ctx context.Context, client *oaicompat.Client, ollama bool) chatlimit.Budget {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	request := compatibleChatBody(client, []map[string]string{{"role": "user", "content": "."}}, "token_limits", map[string]any{"type": "object"})
+	request.MaxCompletionTokens = 0
+	budget, err := readCompatibleChatBudget(ctx, client, request)
+	if err != nil || (!ollama && !*budget.Exact) || budget.MaxInputTokens > math.MaxInt32 || budget.MaxCompletionTokens > math.MaxInt32 {
+		return chatlimit.Budget{}
+	}
+	out := chatlimit.Budget{MaxPromptTokens: budget.MaxInputTokens, MaxResponseTokens: budget.MaxCompletionTokens}
+	if ollama {
+		if budget.MaxInputTokens > math.MaxInt32-budget.MaxCompletionTokens {
+			return chatlimit.Budget{}
+		}
+		out.ContextTokens = budget.MaxInputTokens + budget.MaxCompletionTokens
+		out.MaxPromptTokens = out.ContextTokens - 1
+	}
+	return out
 }
 
 func chatBudgetUnsupported(err error) bool {

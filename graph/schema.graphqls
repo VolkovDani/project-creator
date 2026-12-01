@@ -1,4 +1,4 @@
-type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int }
+type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int maxPromptTokens: Int maxResponseTokens: Int contextTokens: Int }
 type ChatModelLimits { canEdit: Boolean! models: [ChatModelLimit!]! }
 input ChatModelLimitInput { promptTokens: Int responseTokens: Int }
 type ChatModelLimitPayload { model: ChatModelLimit fieldErrors: [FieldError!]! }

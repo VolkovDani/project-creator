@@ -44,21 +44,22 @@ func TestInstallationLimitsPersistAndReset(t *testing.T) {
 	if got, err := store.Lookup(ctx, model.ID); err != nil || got != (Limits{}) {
 		t.Fatalf("default: %+v, %v", got, err)
 	}
-	want := Limits{PromptTokens: 200, ResponseTokens: 80}
-	if err := store.Set(ctx, "owner", model.ID, want); err != nil {
-		t.Fatal(err)
+	prompt, response := int32(200), int32(80)
+	want := Limits{PromptTokens: int(prompt), ResponseTokens: int(response)}
+	if settings, err := store.Set(ctx, "owner", model.ID, &prompt, &response); err != nil || len(settings.RangeErrors) > 0 {
+		t.Fatalf("save: %v, %v", settings.RangeErrors, err)
 	}
-	if err := store.Set(ctx, "owner", model.ID, want); err != nil {
-		t.Fatal(err)
+	if settings, err := store.Set(ctx, "owner", model.ID, &prompt, &response); err != nil || len(settings.RangeErrors) > 0 {
+		t.Fatalf("save: %v, %v", settings.RangeErrors, err)
 	}
-	if err := store.Set(ctx, "other", model.ID, Limits{}); err == nil {
+	if _, err := store.Set(ctx, "other", model.ID, nil, nil); err == nil {
 		t.Fatal("non-owner changed limits")
 	}
 	reopened := New(db, []Model{model}, "owner")
 	if got, err := reopened.Lookup(ctx, model.ID); err != nil || got != want {
 		t.Fatalf("saved: %+v, %v", got, err)
 	}
-	if err := reopened.Set(ctx, "owner", model.ID, Limits{}); err != nil {
+	if _, err := reopened.Set(ctx, "owner", model.ID, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Lookup(ctx, model.ID); err != nil || got != (Limits{}) {

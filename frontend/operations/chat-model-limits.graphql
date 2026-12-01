@@ -3,6 +3,9 @@ fragment ChatModelLimitFields on ChatModelLimit {
   name
   roles
   counting
+  contextTokens
+  maxPromptTokens
+  maxResponseTokens
   promptTokens
   responseTokens
 }

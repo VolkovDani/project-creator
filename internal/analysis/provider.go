@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VolkovDani/project-creator/contracts"
+	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 )
 
@@ -149,6 +150,9 @@ func NewOllama(baseURL, model, digest string) (*Ollama, error) {
 	transport.Proxy = nil
 	baseURL = strings.TrimRight(baseURL, "/")
 	limits := newChatModelLimits(model, "estimated", "ollama\n"+baseURL+"\n"+model+"\n"+digest)
+	limits.model.ReadBudget = func(context.Context) chatlimit.Budget {
+		return chatlimit.Budget{MaxPromptTokens: ollamaContextTokens - ollamaResponseTokens, MaxResponseTokens: ollamaResponseTokens}
+	}
 	return &Ollama{chatModelLimits: limits, baseURL: baseURL, model: model, digest: digest, profile: profile, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
 }
 func (o *Ollama) Profile() string    { return o.profile }

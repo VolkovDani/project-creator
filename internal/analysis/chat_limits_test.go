@@ -340,3 +340,51 @@ func TestManagedGraphPlansBatchesAgainstTheOperatorCap(t *testing.T) {
 		t.Fatalf("oversized batch should split: %v", err)
 	}
 }
+
+func TestSettingsReadManagedProfileBudgetWithoutAnOverride(t *testing.T) {
+	for _, provider := range []string{"ollama", "openvino-npu"} {
+		t.Run(provider, func(t *testing.T) {
+			id := provider + ".sample." + pinnedDigest
+			available := true
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body compatibleChatRequest
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.URL.Path != "/v1/chat/token-count" || body.Model != id || body.MaxCompletionTokens != 0 || len(body.Messages) == 0 {
+					t.Errorf("unexpected budget probe: %s %+v, %v", r.URL.Path, body, err)
+				}
+				if !available {
+					w.WriteHeader(http.StatusNotImplemented)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"model": id, "input_tokens": 42, "max_input_tokens": 31744, "max_completion_tokens": 1024, "exact": provider == "openvino-npu"})
+			}))
+			defer server.Close()
+			model, err := NewSummaryOpenAICompatible(server.URL+"/v1", id, "", "en")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := chatlimit.Budget{MaxPromptTokens: 31744, MaxResponseTokens: 1024}
+			if provider == "ollama" {
+				want.ContextTokens = 32768
+				want.MaxPromptTokens = 32767
+			}
+			if got := model.ChatModel().Budget(t.Context()); got != want {
+				t.Fatalf("profile budget %+v, want %+v", got, want)
+			}
+			available = false
+			if got := model.ChatModel().Budget(t.Context()); got != (chatlimit.Budget{}) {
+				t.Fatalf("unavailable budget: %+v", got)
+			}
+		})
+	}
+}
+
+func TestSettingsReadDirectAdapterBudget(t *testing.T) {
+	model, err := NewOllama("http://localhost:11434", "qwen2.5:7b", pinnedDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := chatlimit.Budget{MaxPromptTokens: ollamaContextTokens - ollamaResponseTokens, MaxResponseTokens: ollamaResponseTokens}
+	if got := model.ChatModel().Budget(t.Context()); got != want {
+		t.Fatalf("direct Ollama: %+v", got)
+	}
+}

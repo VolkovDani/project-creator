@@ -28,7 +28,12 @@ export default function TokenLimitsPage() {
   } = useProject();
   const projectTag = `project:${projectId}`;
   const load = useCallback(
-    () => query(ChatModelLimitsDocument, { projectId }, { tags: [limitsTag, projectTag] }),
+    () =>
+      query(
+        ChatModelLimitsDocument,
+        { projectId },
+        { tags: [limitsTag, projectTag], cache: false },
+      ),
     [projectId, projectTag],
   );
   const { data, loading, error, reload } = useResource(load, [limitsTag, projectTag]);
@@ -89,6 +94,21 @@ function ModelForm({
   const modelRoles = model.roles.filter((role) => roles.has(role));
   const savedValue = (field: Field) => String(model[field] ?? '');
   const value = (field: Field) => draft[field] ?? savedValue(field);
+  const responseReserve =
+    value('responseTokens') === '' ? model.maxResponseTokens : Number(value('responseTokens'));
+  const sharedBudgetHint =
+    model.contextTokens != null &&
+    responseReserve != null &&
+    Number.isInteger(responseReserve) &&
+    responseReserve > 0 &&
+    responseReserve < model.contextTokens &&
+    (model.maxResponseTokens == null || responseReserve <= model.maxResponseTokens)
+      ? t(locale, 'chatLimits.sharedBudget', {
+          reserve: responseReserve.toLocaleString(locale),
+          prompt: (model.contextTokens - responseReserve).toLocaleString(locale),
+          total: model.contextTokens.toLocaleString(locale),
+        })
+      : '';
   const changed = fields.some((field) => value(field) !== savedValue(field));
 
   async function save(input: ChatModelLimitInput) {
@@ -129,7 +149,7 @@ function ModelForm({
           messageKey: 'chatLimits.invalidTokens',
           params: [
             { key: 'min', value: constraints.minTokens },
-            { key: 'max', value: constraints.maxTokens },
+            { key: 'max', value: Number(control.max) },
           ],
         });
       } else {
@@ -160,6 +180,10 @@ function ModelForm({
           {fields.map((field) => {
             const fieldErrors = errors.filter((error) => error.path.at(-1) === field);
             const errorId = `${id}-${field}-error`;
+            const rangeId = `${id}-${field}-range`;
+            const ceiling =
+              field === 'promptTokens' ? model.maxPromptTokens : model.maxResponseTokens;
+            const max = ceiling ?? constraints.maxTokens;
             return (
               <div key={field}>
                 <label>
@@ -168,12 +192,12 @@ function ModelForm({
                     name={field}
                     type="number"
                     min={constraints.minTokens}
-                    max={constraints.maxTokens}
+                    max={max}
                     step={1}
                     placeholder={t(locale, 'chatLimits.default')}
                     value={value(field)}
                     aria-invalid={fieldErrors.length > 0 || undefined}
-                    aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
+                    aria-describedby={fieldErrors.length > 0 ? `${rangeId} ${errorId}` : rangeId}
                     onChange={(event) => {
                       setDraft({ ...draft, [field]: event.currentTarget.value });
                       setErrors(errors.filter((error) => error.path.at(-1) !== field));
@@ -181,6 +205,13 @@ function ModelForm({
                     }}
                   />
                 </label>
+                <small className="muted" id={rangeId}>
+                  {t(locale, ceiling == null ? 'chatLimits.unknownRange' : 'chatLimits.range', {
+                    min: constraints.minTokens,
+                    max: max.toLocaleString(locale),
+                  })}
+                  {field === 'promptTokens' && sharedBudgetHint && ` ${sharedBudgetHint}`}
+                </small>
                 {fieldErrors.length > 0 && (
                   <p id={errorId} className="error" role="alert">
                     {fieldErrors.map((error) => fieldErrorMessage(locale, error)).join(' ')}

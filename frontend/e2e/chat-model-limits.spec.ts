@@ -11,6 +11,9 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
       name: 'Local chat',
       roles: ['analysis'],
       counting: 'exact',
+      contextTokens: 4097,
+      maxPromptTokens: 4096,
+      maxResponseTokens: 1024,
       promptTokens: null,
       responseTokens: 256,
     },
@@ -19,6 +22,9 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
       name: 'Compatible chat',
       roles: ['summaries'],
       counting: 'estimated',
+      contextTokens: null,
+      maxPromptTokens: null,
+      maxResponseTokens: null,
       promptTokens: null,
       responseTokens: null,
     },
@@ -121,6 +127,31 @@ test('opens token limits from the technical overview', async ({ page }) => {
   await expect(page).toHaveURL(url);
   await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Local chat' })).toBeVisible();
+});
+
+test('describes the available range before editing and rejects a value above the model ceiling', async ({
+  page,
+}) => {
+  const { writes } = await mockSettings(page);
+  const local = page.getByRole('group', { name: 'Local chat' });
+  const prompt = local.getByRole('spinbutton').first();
+  const response = local.getByRole('spinbutton').last();
+  await expect(prompt).toHaveAccessibleDescription(/1.*4\s?096/);
+  await expect(response).toHaveAccessibleDescription(/1.*1\s?024/);
+  await expect(response).toHaveAttribute('max', '1024');
+  await expect(prompt).toHaveAccessibleDescription(/256.*3\s?841/);
+  await response.fill('');
+  await expect(prompt).toHaveAccessibleDescription(/1\s?024.*3\s?073/);
+  await response.fill('1');
+  await expect(prompt).toHaveAccessibleDescription(/резерве 1 .*4\s?096/);
+  await response.fill('1025');
+  await local.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(local.getByRole('alert')).toContainText('1024');
+  expect(writes).toEqual([]);
+  const remote = page.getByRole('group', { name: 'Compatible chat' });
+  await expect(remote.getByRole('spinbutton').first()).toHaveAccessibleDescription(
+    /Предел модели неизвестен/,
+  );
 });
 
 test('validates, saves, reloads and restores the limits for an individual chat model', async ({

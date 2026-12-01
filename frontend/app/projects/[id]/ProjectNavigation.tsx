@@ -61,6 +61,8 @@ export function ProjectNavigation({
   const sidebar = useRef<HTMLElement>(null);
   const indexing = pathname === `${base}/indexing`;
   const history = pathname === `${base}/technical/analysis-history`;
+  const tokenLimits = pathname === `${base}/technical/token-limits`;
+  const technicalChild = indexing || history || tokenLimits;
   const technical = pathname === `${base}/technical`;
   const externalProposals = pathname === `${base}/analysis/external-proposals`;
 
@@ -180,7 +182,7 @@ export function ProjectNavigation({
               </Link>
             </>
           )}
-          {(indexing || history) && (
+          {technicalChild && (
             <>
               <span aria-hidden="true">/</span>
               <Link href={`${base}/technical`} onNavigate={onNavigate}>
@@ -233,9 +235,9 @@ export function ProjectNavigation({
                   t(locale, 'nav.technical'),
                   t(locale, 'ui.technicalHelp'),
                   'technical',
-                  technical ? 'page' : indexing || history ? 'location' : undefined,
+                  technical ? 'page' : technicalChild ? 'location' : undefined,
                 )}
-                {(technical || indexing || history) && (
+                {(technical || technicalChild) && (
                   <ul>
                     <li>
                       {sectionEntry(
@@ -253,6 +255,15 @@ export function ProjectNavigation({
                         t(locale, 'analysis.historyHelp'),
                         'analysis',
                         history ? 'page' : undefined,
+                      )}
+                    </li>
+                    <li>
+                      {sectionEntry(
+                        `${base}/technical/token-limits`,
+                        t(locale, 'chatLimits.title'),
+                        t(locale, 'chatLimits.sectionHelp'),
+                        'technical',
+                        tokenLimits ? 'page' : undefined,
                       )}
                     </li>
                   </ul>

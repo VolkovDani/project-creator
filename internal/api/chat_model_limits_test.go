@@ -14,7 +14,9 @@ type settingsTestSummarizer struct {
 }
 
 func (*settingsTestSummarizer) ChatModel() chatlimit.Model {
-	return chatlimit.Model{ID: "sample", Name: "Sample", Counting: "estimated"}
+	return chatlimit.Model{ID: "sample", Name: "Sample", Counting: "estimated", ReadBudget: func(context.Context) chatlimit.Budget {
+		return chatlimit.Budget{MaxPromptTokens: 200, MaxResponseTokens: 64}
+	}}
 }
 func (g *settingsTestSummarizer) SetChatLimits(lookup func(context.Context, string) (chatlimit.Limits, error)) {
 	g.lookup = lookup
@@ -34,7 +36,7 @@ func TestChatModelLimitAccessAndValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	query := `{chatModelLimits(projectId:"a"){canEdit models{id name counting roles promptTokens}}}`
+	query := `{chatModelLimits(projectId:"a"){canEdit models{id name counting roles promptTokens maxPromptTokens maxResponseTokens contextTokens}}}`
 	mutation := `mutation {setChatModelLimit(projectId:"a",modelId:"sample",input:{promptTokens:100}){model{promptTokens} fieldErrors{code}}}`
 	for _, q := range []string{query, mutation} {
 		if got := summaryRequest(t, server, "token-b", q); got["errors"] == nil {
@@ -50,6 +52,30 @@ func TestChatModelLimitAccessAndValidation(t *testing.T) {
 	}
 	if got := summaryRequest(t, server, "token-a", `mutation {setChatModelLimit(projectId:"a",modelId:"sample",input:{promptTokens:0}){fieldErrors{path code messageKey params{key value}}}}`); got["errors"] != nil || len(got["data"].(map[string]any)["setChatModelLimit"].(map[string]any)["fieldErrors"].([]any)) != 1 {
 		t.Fatalf("validation: %v", got)
+	}
+	got := summaryRequest(t, server, "token-a", query)
+	if got["errors"] != nil {
+		t.Fatal(got)
+	}
+	listed := got["data"].(map[string]any)["chatModelLimits"].(map[string]any)["models"].([]any)[0].(map[string]any)
+	if listed["maxPromptTokens"] != float64(200) || listed["maxResponseTokens"] != float64(64) || listed["contextTokens"] != nil {
+		t.Fatalf("listed limits: %v", listed)
+	}
+	invalid := summaryRequest(t, server, "token-a", `mutation {setChatModelLimit(projectId:"a",modelId:"sample",input:{promptTokens:201,responseTokens:65}){model{id} fieldErrors{path code params{key value}}}}`)
+	if invalid["errors"] != nil {
+		t.Fatal(invalid)
+	}
+	payload := invalid["data"].(map[string]any)["setChatModelLimit"].(map[string]any)
+	fields := payload["fieldErrors"].([]any)
+	if payload["model"] != nil || len(fields) != 2 {
+		t.Fatalf("over-budget settings: %v", payload)
+	}
+	for i, maxValue := range []float64{200, 64} {
+		field := fields[i].(map[string]any)
+		params := field["params"].([]any)
+		if field["code"] != "INVALID_RANGE" || params[1].(map[string]any)["value"] != maxValue {
+			t.Fatalf("range error: %v", field)
+		}
 	}
 	if got := summaryRequest(t, server, "token-a", mutation); got["errors"] != nil {
 		t.Fatal(got)

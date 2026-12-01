@@ -14,7 +14,7 @@ type TestCaseDraft { title: String! role: String! initialState: String! precondi
 type TestCaseAssistanceFinding { status: String! fieldId: String! fieldQuote: String! otherFieldId: String! otherFieldQuote: String! role: String! state: String! preconditions: String! reason: String! proposal: String! question: String! questionKey: String! questionDetails: String! citations: [TestCaseAssistanceCitation!]! }
 type TestCaseAssistancePayload { status: String! provenance: String! draft: TestCaseDraft findings: [TestCaseAssistanceFinding!]! }
 
-type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int }
+type ChatModelLimit { id: ID! name: String! roles: [String!]! counting: String! promptTokens: Int responseTokens: Int maxPromptTokens: Int maxResponseTokens: Int contextTokens: Int }
 type ChatModelLimits { canEdit: Boolean! models: [ChatModelLimit!]! }
 input ChatModelLimitInput { promptTokens: Int responseTokens: Int }
 type ChatModelLimitPayload { model: ChatModelLimit fieldErrors: [FieldError!]! }

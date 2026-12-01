@@ -3,6 +3,48 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type TestCaseImpactCase struct {
+	ID    graphql.ID
+	Title string
+}
+type TestCaseImpactCitation struct {
+	RequirementId graphql.ID
+	Version       int32
+	Start         int32
+	End           int32
+	Quote         string
+}
+type TestCaseImpactEdit struct {
+	ID            graphql.ID
+	CaseId        graphql.ID
+	CaseTitle     string
+	FieldId       string
+	Before        string
+	After         string
+	Role          string
+	State         string
+	Preconditions string
+	Reason        string
+	Decision      string
+	Citations     []*TestCaseImpactCitation
+}
+type TestCaseImpactReport struct {
+	ID               graphql.ID
+	RequirementId    graphql.ID
+	PreviousVersion  int32
+	EffectiveVersion int32
+	Incomplete       bool
+	Examined         []*TestCaseImpactCase
+	Candidates       []*TestCaseImpactCase
+	Edits            []*TestCaseImpactEdit
+}
+type TestCaseImpactPayload struct {
+	Status string
+	Report *TestCaseImpactReport
+}
+type TestCaseImpactDecisionPayload struct {
+	Status string
+}
 type TestCaseAssistanceInput struct {
 	ProjectId     graphql.ID
 	Mode          TestCaseAssistanceMode
@@ -537,6 +579,10 @@ type EffectiveRequirementRevisionPayload struct {
 	Source      *TestCaseSource
 	FieldErrors []*FieldError
 }
+type TestCaseImpactArgs struct {
+	ProjectId graphql.ID
+	ID        graphql.ID
+}
 type ChatModelLimitsArgs struct {
 	ProjectId graphql.ID
 }
@@ -742,6 +788,17 @@ type ProjectsArgs struct {
 type ProjectsConnectionArgs struct {
 	First *int32
 	After *string
+}
+type StartTestCaseImpactArgs struct {
+	ProjectId     graphql.ID
+	RequirementId graphql.ID
+	Locale        string
+}
+type DecideTestCaseImpactEditArgs struct {
+	ProjectId graphql.ID
+	ReportId  graphql.ID
+	EditId    graphql.ID
+	Decision  TestCaseImpactDecision
 }
 type RequestTestCaseAssistanceArgs struct {
 	Input TestCaseAssistanceInput

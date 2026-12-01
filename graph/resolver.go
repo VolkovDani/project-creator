@@ -17,6 +17,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/summary"
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
+	"github.com/VolkovDani/project-creator/internal/testcaseimpact"
 	graphql "github.com/graph-gophers/graphql-go"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,8 @@ func WithWorkspace(ctx context.Context, workspace string) context.Context {
 func workspace(ctx context.Context) string { v, _ := ctx.Value(workspaceKey{}).(string); return v }
 
 type Resolver struct {
+	ImpactReports     *testcaseimpact.Store
+	ImpactScanner     *testcaseimpact.Scanner
 	TestCaseAssistant *testcaseassistant.Service
 	ChatLimits        *chatlimit.Store
 	BackgroundGraphs  *processgraph.BackgroundRuns

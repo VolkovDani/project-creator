@@ -7,18 +7,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [section = 'overview', child] = useSelectedLayoutSegments();
   const history = section === 'technical' && child === 'analysis-history';
   const externalProposals = section === 'analysis' && child === 'external-proposals';
+  const impact = section === 'test-cases' && child === 'impact';
   const titleKey = history
     ? 'analysis.history'
     : externalProposals
       ? 'externalProposals.title'
-      : `nav.${section}`;
+      : impact
+        ? 'caseImpact.title'
+        : `nav.${section}`;
   const descriptionKey = history
     ? 'analysis.historyHelp'
     : externalProposals
       ? 'externalProposals.help'
-      : section === 'overview'
-        ? undefined
-        : `ui.${section}Help`;
+      : impact
+        ? 'caseImpact.help'
+        : section === 'overview'
+          ? undefined
+          : `ui.${section}Help`;
   return (
     <>
       <PageMetadata titleKey={titleKey} descriptionKey={descriptionKey} />

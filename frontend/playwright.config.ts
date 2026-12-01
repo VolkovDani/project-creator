@@ -10,6 +10,7 @@ export default defineConfig({
     'external-proposals.spec.ts',
     'chat-model-limits.spec.ts',
     'test-cases.spec.ts',
+    'test-case-impact.spec.ts',
   ],
   timeout: 30000,
   fullyParallel: false,

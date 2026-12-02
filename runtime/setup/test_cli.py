@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -432,6 +433,14 @@ class NPUProfileUpgradeTests(InstallerTestCase):
         archived = self.app.npu/'profiles'/(self.old_id+'.json')
         self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
 
+
+    def test_upgrade_with_python_310_hashlib(self):
+        # The host installer can run on Python 3.10, before hashlib.file_digest.
+        with patch.object(self.runtime, 'hashlib', spec=['sha256']) as host_hashlib:
+            host_hashlib.sha256 = hashlib.sha256
+            self.app.export_npu()
+        self.assertEqual(self.profile.read_text().strip(),
+                         self.runtime.profile_id(self.runtime.strict_json(self.manifest.read_bytes())))
 
     def test_mismatch_and_changed_weights_do_not_replace_pins(self):
         self.profile.write_text('c'*64)

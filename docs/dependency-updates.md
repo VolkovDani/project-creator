@@ -195,6 +195,8 @@ returned no advisories on the check date. OpenVINO listed only CPU on this
 host. Physical NPU inference, cancellation/recovery and the production Qwen
 export remain to be verified on the NPU laptop.
 
+On the Intel Core Ultra 7 268V laptop, commit `1342ba8` passed all 14 comparison cases on both the migrated INT4 export and a fresh production export. After cancellation, the next generation completed in 17.37 s and 18.23 s respectively. The fresh production export took 41.84 s.
+
 **Existing direct installation.** From this revision, run
 `./project-creator setup --device npu` on an idle installation. Setup verifies
 the old profile and weight hashes, retains the original export provenance and
@@ -205,6 +207,8 @@ Configurator deployment pinned to NumPy 2.5.4 can use that archived file as
 that only runs `up` can still use the old manifest with its matching packages.
 Setup reuses existing exported weights and skips the exporter environment in
 this case.
+
+Profile migration also works when the installer runs under system Python 3.10.
 
 **Fresh production export.** To exercise the updated exporter on the NPU laptop,
 use a separate clean checkout at the same commit, with 50 GiB free and the

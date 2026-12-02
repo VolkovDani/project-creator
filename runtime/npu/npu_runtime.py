@@ -124,7 +124,10 @@ def inventory(model, hashes=True):
         name = path.relative_to(model).as_posix()
         if hashes:
             with path.open('rb') as stream:
-                result[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+                digest = hashlib.sha256()
+                while chunk := stream.read(1024 * 1024):
+                    digest.update(chunk)
+                result[name] = digest.hexdigest()
         else:
             result[name] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
     if not REQUIRED_FILES <= result.keys():

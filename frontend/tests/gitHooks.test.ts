@@ -16,7 +16,7 @@ test('repository Git hooks work with the pinned Biome', {
   // A nested Node test runner must not inherit its parent's worker context.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, ['--test', fileURLToPath(suite)], {
+  const result = spawnSync('node', ['--test', fileURLToPath(suite)], {
     cwd: fileURLToPath(new URL('../../', import.meta.url)),
     env,
     encoding: 'utf8',

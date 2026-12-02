@@ -8,9 +8,9 @@ Docker Engine with Compose v2 (the `docker compose` command), or Docker Desktop
 with Linux containers, is required. Go and Node.js are not needed on the host to
 run the application. Run commands from the repository root. The default services are PostgreSQL, backend and frontend. A device override adds the bundled Ollama runtime.
 
-The configuration pins Go 1.26.10, Node.js 26.13.1 on Debian Bookworm,
-PostgreSQL 16 with pgvector 0.8.7, and Ollama 0.40.16. Models are downloaded
-separately:
+The configuration pins Go 1.26.10, Bun 1.4.5 on Alpine 3.23 for the frontend,
+Node.js 26.13.1 for the model-info tool, PostgreSQL 16 with pgvector 0.8.7, and
+Ollama 0.40.16. Models are downloaded separately:
 
 | Purpose | Model | Weight download size |
 | --- | --- | --- |
@@ -33,6 +33,10 @@ file size is not the same as RAM/VRAM consumption. Check actual usage with
 `docker stats` and `docker compose exec ollama ollama ps`.
 
 ### First run and model download
+
+Run `docker login dhi.io` before the first frontend build or an upgrade that
+pulls new base images. Sign in with a free Docker account. Docker credentials
+stay with the Docker client. [Docker registry authentication](https://docs.docker.com/dhi/how-to/use/)
 
 ```bash
 cp .env.example .env

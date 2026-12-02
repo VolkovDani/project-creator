@@ -68,9 +68,10 @@
   with Biome: from `frontend/`, run
   `./node_modules/.bin/biome check --write <paths>` without `--unsafe`. Do not
   replace formatting with manual whitespace edits or format unrelated files.
-- The frontend package manager is pinned to Bun 1.4.4 in `frontend/package.json`;
-  use `bun install --frozen-lockfile` and `bun run <script>`. Node.js 26 remains
-  required for unit tests, repository scripts, and the production Next.js server.
+- The frontend pins Bun 1.4.5 in `frontend/package.json`. Use
+  `bun install --frozen-lockfile` and `bun run <script>` for GraphQL generation,
+  frontend unit tests, the production build, and the Next.js server. Use
+  Node.js 26 for repository scripts, Git hook integration checks, and Playwright.
 - After cloning and installing dependencies, install the tracked Git hook:
   `cd frontend && bun install --frozen-lockfile && bun run hooks:install`. It is stored in
   `.githooks/pre-commit`; the `core.hooksPath` setting is local to each clone

@@ -15,10 +15,12 @@ The application runs locally for one user and needs no cloud API keys.
 ## Quick start
 
 Use native x86_64 Linux, Python 3 and Docker Engine with Compose 2.20 or later.
+A free Docker account is required to pull the frontend's hardened base images.
 
 ```bash
 git clone --branch develop https://github.com/VolkovDani/project-creator.git
 cd project-creator
+docker login dhi.io
 ./project-creator setup
 ```
 

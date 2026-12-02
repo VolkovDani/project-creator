@@ -175,3 +175,60 @@ proposed by Dependabot.
 - [Dependabot configuration options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
 - [Dependabot and GitHub Actions permissions](https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-on-actions)
 - [GitHub Actions billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage)
+
+## NPU dependency refresh (2026-12-02)
+
+The direct runtime pins NumPy 2.5.5. The exporter pins Optimum Intel 2.3.0
+and Transformers 5.15.1. This is the latest non-yanked stable Transformers
+release in Optimum Intel's declared range (`>=4.51,<5.16`). It covers the
+security update in #142 and both advisories tracked by #144. Transformers
+5.24.0 proposed by #355 falls outside that range. [Optimum Intel release metadata](https://pypi.org/pypi/optimum-intel/2.3.0/json),
+[Transformers release](https://pypi.org/project/transformers/5.15.1/),
+[NumPy release](https://pypi.org/project/numpy/2.5.5/), [hardware and default-branch follow-up #144](https://github.com/VolkovDani/project-creator/issues/144).
+
+Fresh Linux x86_64 CPython 3.12.14 installations passed `uv pip check` (64 export
+packages and five runtime packages). The native CPU torchvision NMS and exporter
+import passed. A randomly initialized two-layer Qwen2 model exported offline
+with the production INT4 settings, then OpenVINO GenAI generated three tokens
+on CPU. An OSV query for the 66 distinct resolved PyPI name/version pairs
+returned no advisories on the check date. OpenVINO listed only CPU on this
+host. Physical NPU inference, cancellation/recovery and the production Qwen
+export remain to be verified on the NPU laptop.
+
+**Existing direct installation.** From this revision, run
+`./project-creator setup --device npu` on an idle installation. Setup verifies
+the old profile and weight hashes, retains the original export provenance and
+writes a new profile for the updated runtime. It archives the previous manifest
+in `.npu/profiles/<previous-profile-sha256>.json`. A separate Models
+Configurator deployment pinned to NumPy 2.5.4 can use that archived file as
+`MODELS_NPU_MANIFEST` with its existing `MODELS_NPU_PROFILE`. An installation
+that only runs `up` can still use the old manifest with its matching packages.
+Setup reuses existing exported weights and skips the exporter environment in
+this case.
+
+**Fresh production export.** To exercise the updated exporter on the NPU laptop,
+use a separate clean checkout at the same commit, with 50 GiB free and the
+application ports available. From that checkout run the commands below. The
+separate Compose project and checkout keep the existing weights, configuration
+and volumes available.
+
+```bash
+mkdir -p .npu
+printf '%s\n' a09a35458c702b33eeacc393d103063234e8bc28 > .npu/source-revision.txt
+./project-creator setup --device npu --project-name npu457
+```
+
+**Device checks for either installation.** Run from the checkout serving the idle
+test runtime. The cancellation probe deliberately interrupts one generation.
+Record the application commit, model revision, profile, package freeze, device,
+driver and results with [the NPU laptop verification guide](intel-npu.en.md#5-laptop-verification-and-recording-results).
+
+```bash
+set -o pipefail
+mkdir -p logs/npu/457
+export PROJECT_CREATOR_NPU_SOCKET="$PWD/.npu/run/runtime.sock"
+export PROJECT_CREATOR_NPU_PROFILE="$(cat .npu/profile.sha256)"
+NPU_REAL_SMOKE=1 NPU_REAL_CANCEL_SMOKE=1 \
+  go test ./internal/analysis -run '^TestOpenVINORealNPU' -v -count=1 -timeout=15m \
+  2>&1 | tee logs/npu/457/hardware.log
+```

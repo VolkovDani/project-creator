@@ -43,6 +43,12 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.manifest()
 
+    def test_manifest_versions_match_runtime_requirements(self):
+        requirements = Path(npu.__file__).with_name('requirements.txt').read_text()
+        pins = dict(line.split('==') for line in requirements.splitlines()
+                    if line and not line.startswith('#'))
+        self.assertEqual(self.manifest()['runtime'], pins)
+
     def test_runtime_and_device_are_pinned(self):
         manifest = self.manifest()
         npu.validate_manifest(manifest)
@@ -50,6 +56,15 @@ class ModelTests(unittest.TestCase):
                            ('runtime', {'openvino': 'latest'})]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 npu.validate_manifest(dict(manifest, **{key: value}))
+
+    def test_legacy_profile_requires_the_original_installed_versions(self):
+        manifest = self.manifest()
+        manifest['runtime'] = dict(manifest['runtime'], numpy='2.5.4')
+        npu.validate_manifest(manifest)
+        with patch.object(npu.importlib.metadata, 'version', side_effect=manifest['runtime'].__getitem__):
+            npu.verify_runtime_versions(manifest)
+            with self.assertRaises(ValueError):
+                npu.verify_runtime_versions(self.manifest())
 
     def test_profile_requires_schema_constrained_generation(self):
         manifest = self.manifest()

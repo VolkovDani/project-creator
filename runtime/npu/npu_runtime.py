@@ -49,9 +49,10 @@ def requirement_text_max_length():
 
 REQUIREMENT_TEXT_MAX_LENGTH = requirement_text_max_length()
 
-VERSIONS = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
-            'openvino-tokenizers': '2026.4.1.0', 'numpy': '2.5.4',
-            'openvino-telemetry': '2025.2.0'}
+LEGACY_VERSIONS = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
+                   'openvino-tokenizers': '2026.4.1.0', 'numpy': '2.5.4',
+                   'openvino-telemetry': '2025.2.0'}
+VERSIONS = dict(LEGACY_VERSIONS, numpy='2.5.5')
 MAX_BODY = 65536
 MAX_CONFIRMED_GLOSSARY_BYTES = 3072
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -137,7 +138,7 @@ def validate_manifest(value):
     if not isinstance(value, dict) or set(value) != expected:
         raise ValueError('invalid manifest fields')
     if (type(value['version']) is not int or value['version'] != 2 or value['device'] != 'NPU'
-            or value['runtime'] != VERSIONS or value['output_format'] != 'json-schema-v1'):
+            or value['runtime'] not in (VERSIONS, LEGACY_VERSIONS) or value['output_format'] != 'json-schema-v1'):
         raise ValueError('unsupported manifest device or runtime')
     if not isinstance(value['revision'], str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', value['revision']):
         raise ValueError('source revision must be an immutable commit hash')
@@ -290,15 +291,19 @@ def format_prompt(tokenizer, request, limit):
     return encoded, count
 
 
+def verify_runtime_versions(manifest):
+    for package, expected in manifest['runtime'].items():
+        if importlib.metadata.version(package) != expected:
+            raise ValueError('runtime version differs from pinned profile')
+
+
 def worker(connection, model, manifest, cache):
     """Only this child imports OpenVINO; parent can terminate native inference."""
     try:
         os.environ['HF_HUB_OFFLINE'] = '1'
         os.environ['TRANSFORMERS_OFFLINE'] = '1'
         stage = 'RUNTIME_VERSION_OR_IMPORT'
-        for package, expected in VERSIONS.items():
-            if importlib.metadata.version(package) != expected:
-                raise ValueError('runtime version differs from pinned profile')
+        verify_runtime_versions(manifest)
         import openvino as ov
         import openvino_genai as genai
         stage = 'NPU_DEVICE_UNAVAILABLE'

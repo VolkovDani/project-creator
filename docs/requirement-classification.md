@@ -34,7 +34,9 @@ Existing records start as `unclassified`. The `confirmRequirementClassification`
 
 With the default configuration, users classify and confirm records manually. Set `PROJECT_CREATOR_RECORD_CLASSIFIER=systemone-review` to process new, edited and existing records with a local System One model.
 
-A new local model is compatible when Ollama 0.40.16 reports the `decision` capability and a positive `num_ctx` in its model parameters. To select it, supply only its exact tag and full SHA-256 manifest digest from the local `/api/tags` response. For the known Laya and D3 manifests, the adapter also verifies the GGUF format, llama.cpp runner and model-specific metadata. The example below selects `d3:4b`, whose model parameters specify `num_ctx 4096`.
+A new local model is compatible when Ollama 0.40.16 or 0.40.18 reports the `decision` capability and a positive `num_ctx` in its model parameters. To select it, supply only its exact tag and full SHA-256 manifest digest from the local `/api/tags` response. For the known Laya and D3 manifests, the adapter also verifies the GGUF format, llama.cpp runner and model-specific metadata. The example below selects `d3:4b`, whose model parameters specify `num_ctx 4096`.
+
+Direct classification defaults to 0.40.18 for the bundled `ollama` service and 0.40.16 for a standalone loopback endpoint. Set `PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION` when the endpoint uses the other supported version. The version is checked before classification and identifies the queue and cached results.
 
 ```dotenv
 PROJECT_CREATOR_RECORD_CLASSIFIER=systemone-review

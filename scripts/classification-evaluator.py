@@ -164,8 +164,8 @@ def local_report(args, corpus, contract, corpus_bytes, contract_bytes):
         raise ValueError("Input policy byte limits must be in [4,65536]")
     runtime = bench.LocalLaya(args.port, args.digest)
     version = runtime.request("/api/version")["version"]
-    if version != bench.OLLAMA_VERSION:
-        raise ValueError(f"Expected Ollama {bench.OLLAMA_VERSION} for the verified SystemOne input policy")
+    if version not in bench.OLLAMA_VERSIONS:
+        raise ValueError(f"Expected Ollama {' or '.join(bench.OLLAMA_VERSIONS)} for the verified SystemOne input policy")
     bench.check_pin(runtime.request("/api/tags"), runtime.digest)
     show = runtime.request("/api/show", {"model": bench.MODEL})
     details = show.get("details", {})

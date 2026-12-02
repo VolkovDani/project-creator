@@ -3,7 +3,7 @@
 services:
   ollama:
     profiles: !reset []
-    image: project-creator-ollama-intel:0.40.16
+    image: project-creator-ollama-intel:0.40.18
     pull_policy: build
     build:
       context: .

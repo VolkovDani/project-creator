@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -398,6 +399,73 @@ class InstallTests(InstallerTestCase):
         self.assertEqual(export_env['TMPDIR'], str(self.root / '.npu' / 'export-tmp'))
         self.assertEqual(export_env['HF_HUB_OFFLINE'], '1')
         self.assertTrue((self.root / '.npu/models/qwen2.5-7b-int4/SOURCE-LICENSE').exists())
+
+
+class NPUProfileUpgradeTests(InstallerTestCase):
+    def setUp(self):
+        super().setUp()
+        from runtime.npu import npu_runtime as runtime
+        self.runtime = runtime
+        self.model = self.app.npu/'models/qwen2.5-7b-int4'
+        self.model.mkdir(parents=True)
+        for name in runtime.REQUIRED_FILES:
+            (self.model/name).write_bytes(b'original')
+        self.original = runtime.create_manifest(self.model, 'example', 'b'*40, 'license',
+                                                'historic export', 1024, 256)
+        self.original['runtime'] = dict(self.original['runtime'], numpy='2.5.4')
+        self.manifest = self.app.npu/'profile.json'
+        self.profile = self.app.npu/'profile.sha256'
+        self.manifest.write_bytes(runtime.canonical(self.original))
+        self.old_id = runtime.profile_id(self.original)
+        self.profile.write_text(self.old_id)
+
+    def test_existing_export_is_upgraded_in_setup(self):
+        with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'check_models'), \
+                patch.object(self.app.config, 'uses_ollama', return_value=False), \
+                patch.object(self.app, 'environments_npu') as environments, \
+                patch.object(self.app, 'download_npu', side_effect=AssertionError), patch.object(self.app, 'up'):
+            self.app.setup('npu', switch=True)
+            environments.assert_called_once_with(prepare_export=False)
+        updated = self.runtime.strict_json(self.manifest.read_bytes())
+        self.assertEqual(updated, dict(self.original, runtime=self.runtime.VERSIONS))
+        self.assertEqual(self.profile.read_text().strip(), self.runtime.profile_id(updated))
+        self.assertNotEqual(self.old_id, self.runtime.profile_id(updated))
+        archived = self.app.npu/'profiles'/(self.old_id+'.json')
+        self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
+
+
+    def test_upgrade_with_python_310_hashlib(self):
+        # The host installer can run on Python 3.10, before hashlib.file_digest.
+        with patch.object(self.runtime, 'hashlib', spec=['sha256']) as host_hashlib:
+            host_hashlib.sha256 = hashlib.sha256
+            self.app.export_npu()
+        self.assertEqual(self.profile.read_text().strip(),
+                         self.runtime.profile_id(self.runtime.strict_json(self.manifest.read_bytes())))
+
+    def test_mismatch_and_changed_weights_do_not_replace_pins(self):
+        self.profile.write_text('c'*64)
+        with self.assertRaises(cli.Failure):
+            self.app.export_npu()
+        self.assertEqual(self.profile.read_text(), 'c'*64)
+        self.profile.write_text(self.old_id)
+        (self.model/'openvino_model.bin').write_bytes(b'changed')
+        with self.assertRaises(cli.Failure):
+            self.app.export_npu()
+        self.assertEqual(self.runtime.strict_json(self.manifest.read_bytes()), self.original)
+        self.assertEqual(self.profile.read_text(), self.old_id)
+
+    def test_interrupted_upgrade_recovers_the_profile_digest(self):
+        self.manifest.write_bytes(self.runtime.canonical(dict(self.original, runtime=self.runtime.VERSIONS)))
+        self.app.export_npu()
+        self.assertEqual(self.profile.read_text().strip(),
+                         self.runtime.profile_id(self.runtime.strict_json(self.manifest.read_bytes())))
+
+    def test_new_export_command_uses_the_copied_freeze_for_package_versions(self):
+        self.app.config.state['source'] = {'revision': 'b'*40}
+        self.runner.responses = {'--export-command': 'a'*64}
+        self.app.manifest(self.model)
+        command = self.runner.calls[-1]
+        self.assertTrue(command[command.index('--export-command')+1].startswith('TMPDIR='))
 
 
 class LogTests(unittest.TestCase):

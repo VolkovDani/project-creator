@@ -178,3 +178,66 @@ updater их игнорирует.
 - [Параметры конфигурации Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
 - [Dependabot и права GitHub Actions](https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-on-actions)
 - [Биллинг и использование GitHub Actions](https://docs.github.com/en/actions/concepts/billing-and-usage)
+
+## Обновление зависимостей NPU (2026-12-02)
+
+Для прямого runtime закреплена NumPy 2.5.5. Для экспорта закреплены
+Optimum Intel 2.3.0 и Transformers 5.15.1. Это последняя стабильная
+неотозванная версия Transformers в диапазоне Optimum Intel
+(`>=4.51,<5.16`). Она включает исправление из #142 и исправления обеих
+уязвимостей из #144. Предложенная в #355 версия Transformers 5.24.0 выходит
+за пределы диапазона. [Метаданные Optimum Intel](https://pypi.org/pypi/optimum-intel/2.3.0/json),
+[релиз Transformers](https://pypi.org/project/transformers/5.15.1/),
+[релиз NumPy](https://pypi.org/project/numpy/2.5.5/), [проверка оборудования и основной ветки в #144](https://github.com/VolkovDani/project-creator/issues/144).
+
+В новых окружениях Linux x86_64 с CPython 3.12.14 прошла проверка
+`uv pip check` (64 пакета для экспорта и пять для runtime). Успешно выполнены
+нативная CPU-операция torchvision NMS и импорт экспортера. Двухслойная Qwen2
+со случайными весами прошла офлайн-экспорт с рабочими настройками INT4,
+затем OpenVINO GenAI сгенерировал три токена на CPU. На дату проверки OSV
+не вернул записей об уязвимостях для 66 различных пар «пакет PyPI, версия»
+в этих окружениях. На этом хосте OpenVINO обнаружил только CPU. Запуск на
+физическом NPU, отмену с восстановлением и экспорт рабочей модели Qwen
+предстоит проверить на ноутбуке с NPU.
+
+На ноутбуке с Intel Core Ultra 7 268V коммит `1342ba8` прошёл все 14 проверок сравнения как на прежнем INT4-экспорте после миграции, так и на новом экспорте рабочей модели. После отмены следующая генерация завершилась за 17,37 и 18,23 с соответственно. Новый экспорт рабочей модели занял 41,84 с.
+
+**Существующая прямая установка.** На этой ревизии запустите
+`./project-creator setup --device npu`, когда установка свободна. Установщик
+проверяет старый профиль и хеши весов, сохраняет сведения об исходном экспорте
+и записывает новый профиль для обновлённого runtime. Старый манифест сохраняется
+в `.npu/profiles/<SHA256-прежнего-профиля>.json`. Отдельная установка Models
+Configurator с NumPy 2.5.4 может использовать этот файл в `MODELS_NPU_MANIFEST`
+с прежним `MODELS_NPU_PROFILE`. При выполнении только `up` прежний манифест
+работает с соответствующими ему версиями пакетов. При наличии готовых весов
+установщик использует их повторно и пропускает окружение экспортера.
+
+Миграция профиля также работает при запуске установщика под системным Python 3.10.
+
+**Новый экспорт рабочей модели.** Для проверки обновлённого экспортера на
+ноутбуке с NPU используйте отдельную чистую копию репозитория на том же коммите.
+Требуются 50 ГиБ свободного места и доступные порты приложения. Из новой копии
+выполните команды ниже. Отдельные проект Compose и каталог репозитория
+позволяют сохранить прежние веса, конфигурацию и тома.
+
+```bash
+mkdir -p .npu
+printf '%s\n' a09a35458c702b33eeacc393d103063234e8bc28 > .npu/source-revision.txt
+./project-creator setup --device npu --project-name npu457
+```
+
+**Проверки устройства для обеих установок.** Запускайте команды из той копии
+репозитория, где работает свободный тестовый runtime. Проверка отмены
+преднамеренно прерывает одну генерацию. Запишите коммит приложения, ревизию
+модели, профиль, версии установленных пакетов, устройство, драйвер и результаты
+по [руководству для ноутбука с NPU](intel-npu.md#5-проверка-на-ноутбуке-и-запись-результатов).
+
+```bash
+set -o pipefail
+mkdir -p logs/npu/457
+export PROJECT_CREATOR_NPU_SOCKET="$PWD/.npu/run/runtime.sock"
+export PROJECT_CREATOR_NPU_PROFILE="$(cat .npu/profile.sha256)"
+NPU_REAL_SMOKE=1 NPU_REAL_CANCEL_SMOKE=1 \
+  go test ./internal/analysis -run '^TestOpenVINORealNPU' -v -count=1 -timeout=15m \
+  2>&1 | tee logs/npu/457/hardware.log
+```

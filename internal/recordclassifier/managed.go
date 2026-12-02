@@ -29,7 +29,7 @@ func NewManaged(base, profileID, model, digest string) (*Adapter, error) {
 	if host != "localhost" && !net.ParseIP(host).IsLoopback() && !(host == "models-configurator" && u.Port() == "8317") {
 		return nil, errors.New("managed record classifier requires loopback or models-configurator:8317")
 	}
-	return newAdapter(base, model, digest, profileID)
+	return newAdapter(base, model, digest, profileID, "")
 }
 
 func (a *Adapter) managedDecision(ctx context.Context, q question, source string) (answer, usage, string, error) {

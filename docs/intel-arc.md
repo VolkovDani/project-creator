@@ -1,7 +1,9 @@
 # Запуск на Intel Arc / Core Ultra
 
+**English:** [Running on Intel Arc / Core Ultra](intel-arc.en.md).
+
 Вариант для ноутбука Intel Core Ultra 7 268V со встроенной Intel Arc:
-нативный Linux Docker Engine + Compose v2, Ollama 0.40.16 через Vulkan.
+нативный Linux Docker Engine + Compose v2, Ollama через Vulkan. Версию образа см. в [описании профилей Compose](compose.ru.md).
 Docker Desktop VM/WSL2 здесь не проверены; проброс `/dev/dri` предназначен
 для нативного Linux. NPU процессора этот вариант не использует.
 

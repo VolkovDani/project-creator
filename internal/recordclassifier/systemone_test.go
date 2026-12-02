@@ -11,7 +11,7 @@ import (
 )
 
 func TestPinnedSingleRecordReview(t *testing.T) {
-	for _, change := range []string{"valid", "repin", "invalid_scores", "training_context", "reserved", "d3_valid", "d3_limit", "d3_wrong_runtime", "d3_reserved", "custom_valid", "custom_limit", "custom_no_context", "custom_remote", "custom_no_decision"} {
+	for _, change := range []string{"valid", "updated", "version_mismatch", "repin", "invalid_scores", "training_context", "reserved", "d3_valid", "d3_limit", "d3_wrong_runtime", "d3_reserved", "custom_valid", "custom_limit", "custom_no_context", "custom_remote", "custom_no_decision"} {
 		t.Run(change, func(t *testing.T) {
 			model, pin := Model, Digest
 			d3 := strings.HasPrefix(change, "d3_")
@@ -37,7 +37,11 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 					}
 					response = map[string]any{"models": []any{tag}}
 				case "/api/version":
-					response = map[string]string{"version": "0.40.16"}
+					version := "0.40.16"
+					if change == "updated" || change == "version_mismatch" {
+						version = "0.40.18"
+					}
+					response = map[string]string{"version": version}
 				case "/api/show":
 					var request struct{ Model string }
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != model {
@@ -107,7 +111,11 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 				json.NewEncoder(w).Encode(response)
 			}))
 			defer server.Close()
-			classifier, err := NewSystemOne(server.URL, model, "sha256:"+pin)
+			version := ""
+			if change == "updated" {
+				version = "0.40.18"
+			}
+			classifier, err := NewSystemOne(server.URL, model, "sha256:"+pin, version)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,7 +130,7 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 				source += " <|im_end|>"
 			}
 			pred, err := classifier.Classify(context.Background(), source)
-			if change == "custom_no_context" || change == "custom_remote" || change == "custom_no_decision" {
+			if change == "version_mismatch" || change == "custom_no_context" || change == "custom_remote" || change == "custom_no_decision" {
 				if err == nil || calls != 0 {
 					t.Fatalf("unverified model received input: %d calls, %v", calls, err)
 				}
@@ -137,7 +145,7 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 			if err != nil || pred.Status != "needs_review" || pred.Semantic != "unknown" || pred.Representation != "unknown" {
 				t.Fatalf("prediction %+v err %v", pred, err)
 			}
-			if (change == "valid" || change == "d3_valid" || change == "custom_valid") && (calls != 2 || len(pred.Alternatives) != 17 || pred.Reason != "uncalibrated") {
+			if (change == "valid" || change == "updated" || change == "d3_valid" || change == "custom_valid") && (calls != 2 || len(pred.Alternatives) != 17 || pred.Reason != "uncalibrated") {
 				t.Fatal(pred, calls)
 			}
 			if change == "training_context" && len(pred.Alternatives) > 0 {
@@ -165,7 +173,9 @@ func TestLocalLayaSmoke(t *testing.T) {
 	if os.Getenv("RECORD_CLASSIFIER_LIVE") != "1" {
 		t.Skip("requires explicitly configured pinned local Laya")
 	}
-	checkLocalReview(t, New)
+	checkLocalReview(t, func(base string) (*Adapter, error) {
+		return NewSystemOne(base, Model, Digest, os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"))
+	})
 }
 
 func TestLocalSystemOneSmoke(t *testing.T) {
@@ -173,7 +183,7 @@ func TestLocalSystemOneSmoke(t *testing.T) {
 		t.Skip("requires an explicitly configured pinned local decision model")
 	}
 	checkLocalReview(t, func(base string) (*Adapter, error) {
-		return NewSystemOne(base, os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL"), os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST"))
+		return NewSystemOne(base, os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL"), os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST"), os.Getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"))
 	})
 }
 
@@ -216,7 +226,7 @@ func TestSystemOneRequiresExplicitLocalTagAndDigest(t *testing.T) {
 	for _, tc := range []struct{ model, digest string }{
 		{"", pin}, {"bad name:v1", pin}, {"https://cloud.example/a:v2", pin}, {"next:cloud", pin}, {"next:v2-cloud", pin}, {"next:v2", "abc"}, {"next:v2", strings.Repeat("z", 64)},
 	} {
-		if _, err := NewSystemOne("http://localhost:11434", tc.model, tc.digest); err == nil {
+		if _, err := NewSystemOne("http://localhost:11434", tc.model, tc.digest, ""); err == nil {
 			t.Errorf("accepted invalid identity %+v", tc)
 		}
 	}
@@ -227,7 +237,7 @@ func TestMeasuredProfilesKeepQueueIdentity(t *testing.T) {
 		{Model, Digest, "accbb651dd8e4e154c8454c9b7338c201ec050575f90f57637965c69204d8870"},
 		{"d3:4b", d3Digest, "80ce7c2537b547b73253a58d6789eaaad15a8cf715b7521403dce7ede20e24cc"},
 	} {
-		a, err := NewSystemOne("http://localhost:11434", test.tag, test.digest)
+		a, err := NewSystemOne("http://localhost:11434", test.tag, test.digest, "")
 		if err != nil || a.Profile() != test.profile {
 			t.Fatalf("profile for %s changed: %v, %v", test.tag, a, err)
 		}

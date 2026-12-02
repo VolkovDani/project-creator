@@ -3,6 +3,7 @@ package assistantmcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -169,7 +170,22 @@ func (b backend) save(ctx context.Context, req *mcp.CallToolRequest, in saveInpu
 			result.SaveExternalProposal.FieldErrors[i].Path = append([]string{"input", "glossarySources"}, field.Path[3:]...)
 		}
 	}
-	return &mcp.CallToolResult{IsError: result.SaveExternalProposal.Proposal == nil}, result.SaveExternalProposal, nil
+	return toolResult(result.SaveExternalProposal, result.SaveExternalProposal.Proposal == nil)
+}
+
+// The SDK fills both content fields for successful typed results only.
+func toolResult[T any](value T, isError bool) (*mcp.CallToolResult, T, error) {
+	if !isError {
+		return nil, value, nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, value, err
+	}
+	return &mcp.CallToolResult{
+		IsError: true, StructuredContent: json.RawMessage(data),
+		Content: []mcp.Content{&mcp.TextContent{Text: string(data)}},
+	}, value, nil
 }
 
 func (cfg Config) endpoint() string {

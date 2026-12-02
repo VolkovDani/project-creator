@@ -80,6 +80,7 @@ var modelTag = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a
 type Adapter struct {
 	model, digest string
 	managedID     string
+	ollamaVersion string
 	measured      measuredProfile
 	base          string
 	client        *http.Client
@@ -87,14 +88,10 @@ type Adapter struct {
 	profile       string
 }
 
-func New(base string) (*Adapter, error) { return NewSystemOne(base, Model, Digest) }
+func New(base string) (*Adapter, error) { return NewSystemOne(base, Model, Digest, "") }
 
 // NewSystemOne configures one local decision model pinned to an installed Ollama manifest.
-func NewSystemOne(base, model, digest string) (*Adapter, error) {
-	a, err := newAdapter(base, model, digest, "")
-	if err != nil {
-		return nil, err
-	}
+func NewSystemOne(base, model, digest, version string) (*Adapter, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 		return nil, errors.New("record classifier requires a local HTTP origin")
@@ -103,11 +100,22 @@ func NewSystemOne(base, model, digest string) (*Adapter, error) {
 	if ip := net.ParseIP(host); host != "localhost" && host != "ollama" && (ip == nil || !ip.IsLoopback()) {
 		return nil, errors.New("record classifier requires loopback or the local ollama service")
 	}
+	// Standalone installations keep their queue identity until the runtime pin changes.
+	if version == "" {
+		version = "0.40.16"
+	}
+	if version != "0.40.16" && version != "0.40.18" {
+		return nil, errors.New("unsupported Ollama version for record classification")
+	}
+	a, err := newAdapter(base, model, digest, "", version)
+	if err != nil {
+		return nil, err
+	}
 	a.measured = measuredProfiles[a.digest]
 	return a, nil
 }
 
-func newAdapter(base, model, digest, managedID string) (*Adapter, error) {
+func newAdapter(base, model, digest, managedID, ollamaVersion string) (*Adapter, error) {
 	digest = strings.TrimPrefix(digest, "sha256:")
 	rawDigest, err := hex.DecodeString(digest)
 	if err != nil || len(rawDigest) != sha256.Size {
@@ -126,13 +134,13 @@ func newAdapter(base, model, digest, managedID string) (*Adapter, error) {
 	if err := json.Unmarshal(flatQuestions, &questions); err != nil {
 		return nil, err
 	}
-	runtime := "ollama0.40.16"
+	runtime := "ollama" + ollamaVersion
 	if managedID != "" {
 		runtime = "models-configurator-decisions-v1:" + managedID
 	}
 	hash := sha256.Sum256(append([]byte(model+":"+digest+":taxonomy2:"+runtime+":review-only-v1:"), flatQuestions...))
 	return &Adapter{
-		model: model, digest: digest, managedID: managedID, base: strings.TrimRight(base, "/"), questions: questions, profile: hex.EncodeToString(hash[:]),
+		model: model, digest: digest, managedID: managedID, ollamaVersion: ollamaVersion, base: strings.TrimRight(base, "/"), questions: questions, profile: hex.EncodeToString(hash[:]),
 		client: &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
@@ -243,7 +251,7 @@ func (a *Adapter) verifyRuntime(ctx context.Context) (int, error) {
 	if err := a.request(ctx, "/api/show", payload, &show); err != nil {
 		return 0, err
 	}
-	if version.Version != "0.40.16" || !slices.Contains(show.Capabilities, "decision") || show.RemoteHost != "" || show.RemoteModel != "" {
+	if version.Version != a.ollamaVersion || !slices.Contains(show.Capabilities, "decision") || show.RemoteHost != "" || show.RemoteModel != "" {
 		return 0, errors.New("unsupported local decision runtime")
 	}
 	measured := a.measured

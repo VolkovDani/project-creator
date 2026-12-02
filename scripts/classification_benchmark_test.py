@@ -129,7 +129,7 @@ class BenchmarkTest(unittest.TestCase):
             def do_GET(self):
                 calls.append(self.path)
                 if self.path == '/api/version':
-                    self.reply({'version': '0.40.16'})
+                    self.reply({'version': self.server.runtime_version})
                 else:
                     self.reply({'models': [{'name': bench.MODEL, 'digest': digest}]})
 
@@ -157,26 +157,33 @@ class BenchmarkTest(unittest.TestCase):
             try:
                 path = Path(temp, 'frozen.json')
                 path.write_text(json.dumps(self.corpus), encoding='utf-8')
-                result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/classification-evaluator.py'),
-                    '--run-local', '--examples', str(path), '--contract', str(ROOT / 'contracts/classification.json'),
-                    '--port', str(server.server_port), '--digest', digest, '--target-precision', '.9',
-                    '--min-accepted', '1', '--full-state-bytes', '512'], capture_output=True, text=True, env={'PATH': ''})
-                self.assertEqual(result.returncode, 0, result.stderr)
-                report = json.loads(result.stdout)
-                self.assertEqual(report['provenance']['ollama_version'], '0.40.16')
-                self.assertEqual(report['provenance']['digest'], 'sha256:' + digest)
-                self.assertEqual(report['results']['flat']['semantic']['holdout']['unavailable'], ['h'])
-                self.assertIsNotNone(report['provenance']['examples_sha256'])
-                paired = report['view_comparison']['holdout']['semantic']
-                self.assertEqual(paired['records'], 1)
-                self.assertEqual(paired['longer_than_marker_window'], 1)
-                self.assertEqual(paired['full_available'], 0)
-                self.assertEqual(paired['marker_available'], 1)
-                self.assertEqual(paired['paired_ids'], [])
-                for i, call in enumerate(calls):
-                    if call == '/v1/systemone':
-                        self.assertEqual(calls[i - 1], '/api/tags')
-                        self.assertEqual(calls[i + 1], '/api/tags')
+                for version in ('0.40.16', '0.40.18', '0.40.19'):
+                    calls.clear()
+                    server.runtime_version = version
+                    result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/classification-evaluator.py'),
+                        '--run-local', '--examples', str(path), '--contract', str(ROOT / 'contracts/classification.json'),
+                        '--port', str(server.server_port), '--digest', digest, '--target-precision', '.9',
+                        '--min-accepted', '1', '--full-state-bytes', '512'], capture_output=True, text=True, env={'PATH': ''})
+                    if version == '0.40.19':
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(calls, ['/api/version'])
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report['provenance']['ollama_version'], version)
+                    self.assertEqual(report['provenance']['digest'], 'sha256:' + digest)
+                    self.assertEqual(report['results']['flat']['semantic']['holdout']['unavailable'], ['h'])
+                    self.assertIsNotNone(report['provenance']['examples_sha256'])
+                    paired = report['view_comparison']['holdout']['semantic']
+                    self.assertEqual(paired['records'], 1)
+                    self.assertEqual(paired['longer_than_marker_window'], 1)
+                    self.assertEqual(paired['full_available'], 0)
+                    self.assertEqual(paired['marker_available'], 1)
+                    self.assertEqual(paired['paired_ids'], [])
+                    for i, call in enumerate(calls):
+                        if call == '/v1/systemone':
+                            self.assertEqual(calls[i - 1], '/api/tags')
+                            self.assertEqual(calls[i + 1], '/api/tags')
             finally:
                 server.shutdown()
                 thread.join()

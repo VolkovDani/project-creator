@@ -40,7 +40,7 @@ go build -o /tmp/models-configurator-test ./cmd/models-configurator
 MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run 'Test(ModelManagerWorkerIntegration|CompatibleProvidersWithoutLocalRuntime)$'
 ```
 
-To exercise the decision adapter through the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/recordclassifier -run '^TestManagedDecisionManagerIntegration$'`. The test uses a synthetic local Ollama endpoint and compares both review axes. Record both source revisions with the result.
+To exercise the decision adapter through the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/recordclassifier -run '^TestManaged(VLLM)?DecisionManagerIntegration$'`. The tests exercise both review axes against synthetic local Ollama and vLLM endpoints and reject a mismatched artifact digest. Record both source revisions with the result.
 
 To verify independent classification assessment through the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run '^TestModelManagerAssessmentIntegration$'`. The test uses an NPU runtime stub and checks GraphQL access, source evidence and cache reuse.
 

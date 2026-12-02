@@ -57,6 +57,7 @@ func startTestManager(t *testing.T, binary string, profiles []map[string]string,
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, binary, "-config", config, "-listen", address)
 	cmd.Env = env
+	cmd.Env = append(cmd.Environ(), "MODELS_HISTORY_PATH="+filepath.Join(filepath.Dir(config), "history.jsonl"))
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		cancel()

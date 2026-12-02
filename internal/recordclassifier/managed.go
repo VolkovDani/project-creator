@@ -10,8 +10,10 @@ import (
 	"strings"
 )
 
-// The decision API currently exposes only pinned local Ollama profiles.
-var managedProfileID = regexp.MustCompile(`^ollama\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.[a-f0-9]{64}$`)
+// Route only explicitly supported manager providers.
+var managedProfileID = regexp.MustCompile(`^(ollama|vllm)\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.[a-f0-9]{64}$`)
+
+var vllmModelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$`)
 
 // NewManaged uses the manager's immutable ID for routing and the artifact identity for review records.
 func NewManaged(base, profileID, model, digest string) (*Adapter, error) {

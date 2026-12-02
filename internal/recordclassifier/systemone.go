@@ -114,7 +114,11 @@ func newAdapter(base, model, digest, managedID string) (*Adapter, error) {
 		return nil, errors.New("record classifier requires a full SHA256 digest")
 	}
 	tag := strings.ToLower(model)
-	if !modelTag.MatchString(model) || strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud") {
+	if strings.HasPrefix(managedID, "vllm.") {
+		if !vllmModelID.MatchString(model) {
+			return nil, errors.New("record classifier requires the configured vLLM model ID")
+		}
+	} else if !modelTag.MatchString(model) || strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud") {
 		return nil, errors.New("record classifier requires an explicit local model:tag")
 	}
 	digest = hex.EncodeToString(rawDigest)

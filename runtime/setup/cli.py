@@ -354,7 +354,7 @@ class Config:
 
     def validate_managed_classifier(self):
         profile = self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE', '')
-        if not re.fullmatch(r'ollama\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.[a-f0-9]{64}', profile):
+        if not re.fullmatch(r'(?:ollama|vllm)\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.[a-f0-9]{64}', profile):
             raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE to the immutable decision profile ID.')
         endpoint = self.values.get('PROJECT_CREATOR_RECORD_CLASSIFIER_URL', '')
         try:
@@ -639,7 +639,8 @@ class Installer:
             profile = model['id']
             kind = profiles.get(profile)
             if kind == 'decision':
-                if model.get('role') == 'decision' and model.get('installed') is True:
+                field = 'listed' if profile.startswith('vllm.') else 'installed'
+                if model.get('role') == 'decision' and model.get(field) is True:
                     ready.add(profile)
             # BGE needs its weights loaded. NPU may reload on demand after a cancelled request.
             elif model.get('listed') is True and (kind != 'openvino-bge' or model.get('loaded') is True):

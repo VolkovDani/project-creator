@@ -41,6 +41,7 @@ for (const [device, file] of [['nvidia', 'compose.gpu.yml'], ['amd', 'compose.am
       assert.deepEqual(o.devices.map(d => [d.source, d.target]), [['/dev/kfd', '/dev/kfd'], ['/dev/dri', '/dev/dri']]);
       assert.ok(!o.deploy?.resources?.reservations?.devices);
     } else {
+      assert.equal(o.environment.OLLAMA_IGPU_ENABLE, '1');
       assert.equal(o.image, 'project-creator-ollama-amd-vulkan:0.40.18');
       assert.equal(o.pull_policy, 'build');
       assert.equal(o.build.dockerfile, 'Dockerfile.ollama-amd-vulkan');

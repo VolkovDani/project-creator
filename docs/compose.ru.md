@@ -178,7 +178,7 @@ CLI поддерживает нативный Linux x86_64, Python 3 и Docker E
 | `arc` | Intel Arc dGPU/iGPU, в том числе Core Ultra 7 268V; Ollama 0.40.18/Vulkan | Intel Linux graphics, доступ к `/dev/dri`; [инструкция Arc](intel-arc.md). Intel ICD изолирован от AMD/NVIDIA. Новая логика выбора проверена тестами без GPU. |
 | `nvidia` | Поддерживаемая NVIDIA GPU; Ollama 0.40.18/CUDA | NVIDIA driver и Container Toolkit, `nvidia-smi`; аппаратная проверка новой CLI-интеграции ещё не выполнена. |
 | `amd` (ROCm) | Только AMD dGPU/iGPU из матрицы Ollama 0.40.18; `ollama/ollama:0.40.18-rocm` | ROCm 7, `rocminfo`, `/dev/kfd` и `/dev/dri`. Строгая проверка GFX target; аппаратная приёмка не проведена. |
-| `amd-vulkan` (RADV) | AMD dGPU/iGPU с работоспособным Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, доступный `/dev/dri/renderD*` и поддержка Vulkan в драйвере. ROCm и `/dev/kfd` не требуются. Более широкий, но **не универсальный** вариант; аппаратная приёмка не проведена. |
+| `amd-vulkan` (RADV) | AMD dGPU/iGPU с работоспособным Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, доступный `/dev/dri/renderD*` и поддержка Vulkan в драйвере. ROCm и `/dev/kfd` не требуются. Профиль включает встроенные GPU через `OLLAMA_IGPU_ENABLE=1`. Ниже описана проверка на хосте с Radeon 780M. |
 | `npu` | Intel NPU; OpenVINO GenAI, embeddings на CPU | Фиксированные аппаратные примеры на Core Ultra 7 268V проходят; результаты и ограничения — в [инструкции NPU](intel-npu.md). |
 
 **Нельзя гарантировать работу на любой AMD GPU или любом Ryzen APU.** Для ROCm
@@ -202,6 +202,15 @@ devices укажите `--gpu-id 0` (или иной **индекс Vulkan из 
 несовместимы, установка завершится ошибкой; автоматического переключения на
 ROCm или CPU нет. Встроенная графика использует общую системную память,
 поэтому даже доступный Vulkan не гарантирует загрузку обеих моделей.
+
+2 декабря 2026 года Go-адаптеры прошли проверки классификации Laya,
+эмбеддингов BGE-M3 и сравнения требований Qwen2.5:7b с закреплёнными моделями
+и нативной Ollama 0.40.18 на Radeon 780M (Mesa RADV 26.1.1). В режиме CPU все
+три модели показали ноль байт на GPU. С настройками устройства из профиля AMD
+Vulkan Ollama сообщила о 820 877 720, 689 187 061 и 6 608 251 780 байтах на
+GPU соответственно. Без `OLLAMA_IGPU_ENABLE=1` Ollama пропустила встроенный
+GPU. На хосте проверяли адаптеры напрямую. Полный сценарий установки через
+CLI на этом оборудовании ещё не проверен.
 
 Для смены устройства или адаптера повторите `setup` с `--switch-device`.
 Данные и закреплённые модели сохраняются. `setup`/`up` проверяют GPU offload

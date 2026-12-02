@@ -12,6 +12,7 @@ services:
       - /dev/dri:/dev/dri
     environment:
       OLLAMA_VULKAN: '1'
+      OLLAMA_IGPU_ENABLE: '1'
       CUDA_VISIBLE_DEVICES: '-1'
       ROCR_VISIBLE_DEVICES: '-1'
       VK_DRIVER_FILES: /etc/project-creator-amd-vulkan.json

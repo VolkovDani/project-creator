@@ -355,7 +355,11 @@ CLI проверяет наличие NVIDIA runtime в Docker и драйвер
 `setup` завершится ошибкой; не обещаем работу на любой Radeon/Ryzen APU.
 Подробности: [Vulkan в Ollama v0.40.18](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx)
 и [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html).
-Проект не проводил аппаратную приёмку AMD/NVIDIA на этой версии CLI.
+Профиль AMD Vulkan задаёт `OLLAMA_IGPU_ENABLE=1`, чтобы Ollama использовала
+встроенные GPU. Go-адаптеры прошли проверки классификации, эмбеддингов и
+генерации с нативной Ollama 0.40.18 на Radeon 780M. Полная установка через CLI
+на этой GPU и аппаратная приёмка ROCm и NVIDIA ещё не проверены.
+[Измерения на хосте](compose.ru.md#gpu-и-встроенная-графика-матрица-запуска)
 
 Intel-профиль загружает только Intel Mesa ICD; AMD Vulkan — только AMD RADV ICD:
 другие производители не участвуют в обнаружении. При нескольких Intel render devices явно задайте

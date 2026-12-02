@@ -178,7 +178,7 @@ CLI поддерживает нативный Linux x86_64, Python 3 и Docker E
 | `arc` | Intel Arc dGPU/iGPU, в том числе Core Ultra 7 268V; Ollama 0.40.18/Vulkan | Intel Linux graphics, доступ к `/dev/dri`; [инструкция Arc](intel-arc.md). Intel ICD изолирован от AMD/NVIDIA. Новая логика выбора проверена тестами без GPU. |
 | `nvidia` | Поддерживаемая NVIDIA GPU; Ollama 0.40.18/CUDA | NVIDIA driver и Container Toolkit, `nvidia-smi`; аппаратная проверка новой CLI-интеграции ещё не выполнена. |
 | `amd` (ROCm) | Только AMD dGPU/iGPU из матрицы Ollama 0.40.18; `ollama/ollama:0.40.18-rocm` | ROCm 7, `rocminfo`, `/dev/kfd` и `/dev/dri`. Строгая проверка GFX target; аппаратная приёмка не проведена. |
-| `amd-vulkan` (RADV) | AMD dGPU/iGPU с работоспособным Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, доступный `/dev/dri/renderD*` и поддержка Vulkan в драйвере. ROCm и `/dev/kfd` не требуются. Профиль включает встроенные GPU через `OLLAMA_IGPU_ENABLE=1`. Ниже описана проверка на хосте с Radeon 780M. |
+| `amd-vulkan` (RADV) | AMD dGPU/iGPU с работоспособным Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, доступный `/dev/dri/renderD*` и поддержка Vulkan в драйвере. ROCm и `/dev/kfd` не требуются. Профиль включает встроенные GPU и по умолчанию использует устройство Vulkan 0. Ниже описаны проверки на Radeon 780M. |
 | `npu` | Intel NPU; OpenVINO GenAI, embeddings на CPU | Фиксированные аппаратные примеры на Core Ultra 7 268V проходят; результаты и ограничения — в [инструкции NPU](intel-npu.md). |
 
 **Нельзя гарантировать работу на любой AMD GPU или любом Ryzen APU.** Для ROCm
@@ -209,8 +209,17 @@ ROCm или CPU нет. Встроенная графика использует
 три модели показали ноль байт на GPU. С настройками устройства из профиля AMD
 Vulkan Ollama сообщила о 820 877 720, 689 187 061 и 6 608 251 780 байтах на
 GPU соответственно. Без `OLLAMA_IGPU_ENABLE=1` Ollama пропустила встроенный
-GPU. На хосте проверяли адаптеры напрямую. Полный сценарий установки через
-CLI на этом оборудовании ещё не проверен.
+GPU.
+
+На том же компьютере `./project-creator setup --device amd-vulkan` и
+`./project-creator doctor` успешно завершились в отдельном проекте Compose с
+заранее установленными весами. Драйвер Radeon ICD из Ubuntu Mesa 25.2.8 внутри
+контейнера выбрал GPU 0. Пустая маска видимости скрывала GPU, поэтому при
+пропущенном индексе профиль использует 0. Установка проверила UI/API, эмбеддинги
+BGE-M3 и три синтетических примера Qwen2.5 на конфликт, совместимость и
+недостаточность сведений. Для обеих моделей Ollama сообщила те же объёмы памяти
+на GPU, что и на хосте. Фронтенд использовал закреплённый публичный образ Bun
+1.4.5 из CI, поскольку реестр DHI потребовал авторизацию.
 
 Для смены устройства или адаптера повторите `setup` с `--switch-device`.
 Данные и закреплённые модели сохраняются. `setup`/`up` проверяют GPU offload

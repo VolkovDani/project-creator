@@ -17,8 +17,8 @@ services:
       ROCR_VISIBLE_DEVICES: '-1'
       VK_DRIVER_FILES: /etc/project-creator-amd-vulkan.json
       VK_ICD_FILENAMES: /etc/project-creator-amd-vulkan.json
-      # Numeric Vulkan ID from the container logs; blank uses automatic discovery.
-      GGML_VK_VISIBLE_DEVICES: ${GGML_VK_VISIBLE_DEVICES:-}
+      # The AMD ICD enumerates the first device as 0. An empty mask hides all GPUs.
+      GGML_VK_VISIBLE_DEVICES: ${GGML_VK_VISIBLE_DEVICES:-0}
   backend:
     depends_on:
       ollama:

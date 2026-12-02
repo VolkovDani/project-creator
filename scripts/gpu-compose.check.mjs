@@ -10,6 +10,16 @@ test('CPU and custom Vulkan images pin the same Ollama release', () => {
   }
 });
 
+test('AMD Vulkan defaults to the first device and preserves an explicit index', () => {
+  for (const [configured, expected] of [['', '0'], ['2', '2']]) {
+    const result = spawnSync('docker', ['compose', '-f', 'compose.yml', '-f', 'compose.amd-vulkan.yml', 'config', '--format', 'json'], {
+      encoding: 'utf8', env: {...process.env, POSTGRES_PASSWORD: 'test-only', PROJECT_CREATOR_TOKEN: 'test-only', GGML_VK_VISIBLE_DEVICES: configured},
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.equal(JSON.parse(result.stdout).services.ollama.environment.GGML_VK_VISIBLE_DEVICES, expected);
+  }
+});
+
 // Run in containers CI: Compose config needs neither a GPU nor a running daemon.
 for (const [device, file] of [['nvidia', 'compose.gpu.yml'], ['amd', 'compose.amd.yml'], ['amd-vulkan', 'compose.amd-vulkan.yml']]) {
   test(`${device} profile isolates the chosen GPU backend and preserves local data`, () => {

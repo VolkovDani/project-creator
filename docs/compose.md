@@ -185,7 +185,7 @@ is confirmed by a separate real `setup`/`up` run.
 | `arc` | Intel Arc dGPU/iGPU, including Core Ultra 7 268V; Ollama 0.40.18/Vulkan | Intel Linux graphics, access to `/dev/dri`; [Arc guide](intel-arc.en.md). Intel ICD is isolated from AMD/NVIDIA. New selection logic checked with tests without a GPU. |
 | `nvidia` | Supported NVIDIA GPU; Ollama 0.40.18/CUDA | NVIDIA driver and Container Toolkit, `nvidia-smi`; hardware check of the new CLI integration not yet completed. |
 | `amd` (ROCm) | Only AMD dGPU/iGPU in the Ollama 0.40.18 matrix; `ollama/ollama:0.40.18-rocm` | ROCm 7, `rocminfo`, `/dev/kfd` and `/dev/dri`. Strict GFX target check; hardware acceptance not performed. |
-| `amd-vulkan` (RADV) | AMD dGPU/iGPU with working Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, available `/dev/dri/renderD*`, and Vulkan support in the driver. ROCm and `/dev/kfd` are not required. The profile enables integrated GPUs with `OLLAMA_IGPU_ENABLE=1`. See the Radeon 780M host check below. |
+| `amd-vulkan` (RADV) | AMD dGPU/iGPU with working Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, available `/dev/dri/renderD*`, and Vulkan support in the driver. ROCm and `/dev/kfd` are not required. The profile enables integrated GPUs and defaults to Vulkan device 0. See the Radeon 780M checks below. |
 | `npu` | Intel NPU; OpenVINO GenAI, embeddings on CPU | Fixed hardware examples pass on Core Ultra 7 268V; results and limitations are in the [NPU guide](intel-npu.en.md). |
 
 **Operation on every AMD GPU or Ryzen APU cannot be guaranteed.** For ROCm,
@@ -214,8 +214,16 @@ BGE-M3 embedding and Qwen2.5:7b comparison smoke tests with the native Ollama
 0.40.18 release on a Radeon 780M (Mesa RADV 26.1.1). On CPU, all three reported
 zero GPU bytes. With the AMD Vulkan profile’s device settings, Ollama reported
 820,877,720, 689,187,061 and 6,608,251,780 GPU bytes respectively. Without
-`OLLAMA_IGPU_ENABLE=1`, Ollama skipped the integrated GPU. This host check
-exercised the adapters directly. Full CLI setup on this hardware remains unverified.
+`OLLAMA_IGPU_ENABLE=1`, Ollama skipped the integrated GPU.
+
+On the same machine, `./project-creator setup --device amd-vulkan` and
+`./project-creator doctor` passed with preloaded weights in an isolated Compose
+project. The Radeon ICD from the container’s Ubuntu Mesa 25.2.8 selected GPU 0.
+An empty visibility mask hid the GPU, so the profile defaults to 0 when the
+index is omitted. Setup verified the UI/API, BGE-M3 embeddings and the Qwen2.5
+collision, compatible and insufficient-evidence fixtures. Ollama reported the
+same GPU byte counts for both models as on the host. The frontend used the
+pinned public Bun 1.4.5 image from CI because the DHI registry required authentication.
 
 To change the device or adapter, run `setup` again with `--switch-device`. Data
 and pinned models are preserved. `setup`/`up` check GPU offload separately for

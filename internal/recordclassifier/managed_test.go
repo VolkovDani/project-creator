@@ -223,3 +223,38 @@ func TestManagedDecisionDelegatesUpstreamBodyLimit(t *testing.T) {
 		t.Fatalf("manager did not evaluate the upstream body limit: %+v, %v, %d calls", got, err, calls.Load())
 	}
 }
+
+func TestManagedVLLMDecisionIdentity(t *testing.T) {
+	const base = "http://models-configurator:8317/v1"
+	const id = "vllm.review." + d3Digest
+	const model = "vllm-sr/d3-mini"
+	digest := strings.Repeat("3", 64)
+	adapter, err := NewManaged(base, id, model, "sha256:"+digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adapter.Model() != model || adapter.Digest() != digest || adapter.QuestionVersion() != questionVersion {
+		t.Fatalf("lost artifact or taxonomy identity: %+v", adapter)
+	}
+	for _, cfg := range [][3]string{
+		{"vllm.other." + d3Digest, model, digest},
+		{id, model, d3Digest},
+		{id, "custom-alias", digest},
+	} {
+		other, err := NewManaged(base, cfg[0], cfg[1], cfg[2])
+		if err != nil || other.Profile() == adapter.Profile() {
+			t.Fatalf("independent vLLM profile %+v: %v", cfg, err)
+		}
+	}
+	for _, cfg := range [][3]string{
+		{testManagedID, model, digest}, {id, model, strings.Repeat("a", 40)},
+		{id, "bad alias", digest}, {"vllm.review.short", model, digest},
+	} {
+		if _, err := NewManaged(base, cfg[0], cfg[1], cfg[2]); err == nil {
+			t.Errorf("accepted invalid decision configuration %+v", cfg)
+		}
+	}
+	if _, err := NewManaged("https://external.example/v1", id, model, digest); err == nil {
+		t.Fatal("accepted remote manager")
+	}
+}

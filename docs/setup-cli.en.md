@@ -64,6 +64,8 @@ PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST=<full artifact SHA-256>
 
 The model tag and digest describe the verified artifact. The profile ID identifies its deployment in Models Configurator. For `laya-review`, the application uses the pinned Laya tag and digest, and the profile ID must select that same artifact. See [local decision model setup](https://github.com/VolkovDani/models-configurator/blob/develop/docs/decision-models.md).
 
+For a D3 model served by vLLM, keep the same managed runtime and URL. Copy the full `vllm.` decision profile ID to `PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE`, the exact served model name (for example `d3-mini`) to `PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL`, and the verified artifact manifest’s full SHA-256 to `PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST`. The manager operator verifies the weights, tokenizer and configuration against this manifest. The model inventory reports the served name. Each classification sends the requirement text and both review questions to the selected deployment through the manager.
+
 When all model roles use the manager API, use `./project-creator setup --device remote --switch-device --models-configurator-dir ../models-configurator` to switch an existing installation. The manager remains local. The classification workflow keeps confirmed decisions and records the managed profile for new work. Existing installations can continue using `PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=ollama` with their direct local Ollama endpoint.
 
 ## Remote generation and embeddings

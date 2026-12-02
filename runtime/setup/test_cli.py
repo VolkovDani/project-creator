@@ -991,6 +991,26 @@ class ModelsConfiguratorTests(InstallerTestCase):
         self.assertEqual(self.app.config.values['PROJECT_CREATOR_EMBEDDING_MODEL'], 'immutable-profile')
         self.assertNotIn('PROJECT_CREATOR_GENERATOR_MODEL', self.app.config.values)
 
+    def test_managed_vllm_decision_uses_listed_model_for_setup_and_doctor(self):
+        settings = managed_classifier_settings()
+        profile = 'vllm.review.' + 'c'*64
+        settings.update(PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE=profile,
+                        PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL='vllm-sr/d3-mini')
+        self.app.config.update_env(settings)
+        item = {'id': profile, 'provider': 'vllm', 'role': 'decision'}
+        inventory = self.inventory(item)
+        status = {'models': [{**item, 'reachability': 'reachable', 'listed': True, 'installed': None}]}
+        missing = {'models': [{**status['models'][0], 'listed': False}]}
+        inventory.read.side_effect = [inventory.read.return_value, json.dumps(missing).encode(),
+                                      json.dumps(status).encode(), inventory.read.return_value,
+                                      json.dumps(status).encode()]
+        with patch.object(self.app, 'ollama', side_effect=AssertionError), patch.object(cli.time, 'sleep') as sleep:
+            self.app.setup('remote', models_configurator_dir=self.manager)
+            self.app.doctor()
+        sleep.assert_called_once_with(0.5)
+        self.assertEqual({key: self.app.config.values[key] for key in settings}, settings)
+        self.assertFalse(any('ollama' in args for args in self.runner.calls))
+
     def test_managed_classifier_only_starts_on_manager_network_without_ollama(self):
         settings = managed_classifier_settings()
         self.app.config.update_env(settings)

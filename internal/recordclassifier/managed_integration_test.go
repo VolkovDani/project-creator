@@ -29,7 +29,9 @@ func TestManagedDecisionManagerIntegration(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	base, id := startDecisionManager(t, binary, upstream.URL)
+	base, id := startDecisionManager(t, binary, map[string]string{
+		"name": "decision-review", "provider": "ollama", "base_url": upstream.URL, "role": "decision", "model": Model, "digest": Digest,
+	})
 	managed, err := NewManaged(base, id, Model, Digest)
 	if err != nil {
 		t.Fatal(err)
@@ -62,12 +64,71 @@ func TestManagedDecisionManagerIntegration(t *testing.T) {
 	}
 }
 
-func startDecisionManager(t *testing.T, binary, upstream string) (string, string) {
-	t.Helper()
-	profiles := []map[string]string{
-		{"name": "decision-review", "provider": "ollama", "base_url": upstream, "role": "decision", "model": Model, "digest": Digest},
+func TestManagedVLLMDecisionManagerIntegration(t *testing.T) {
+	binary := os.Getenv("MODELS_CONFIGURATOR_TEST_BIN")
+	if binary == "" {
+		t.Skip("set MODELS_CONFIGURATOR_TEST_BIN to run the cross-repository vLLM decision test")
 	}
-	data, err := json.Marshal(map[string]any{"models": profiles})
+	const model = "vllm-sr/d3-mini"
+	const digest = "d6263ee1e006ad543b2ca2bc443d7defe3719c637f3db255dfec38dd17a27b4e"
+	var questions map[string]struct{ Wire testChoiceQuestion }
+	if err := json.Unmarshal(flatQuestions, &questions); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
+			json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": []map[string]any{{"id": model, "object": "model", "max_model_len": 4096}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/systemone":
+			var req struct {
+				Model, State string
+				Questions    map[string]testChoiceQuestion
+			}
+			call := calls.Add(1)
+			axis := "semantic"
+			if call == 2 {
+				axis = "representation"
+			}
+			err := json.NewDecoder(r.Body).Decode(&req)
+			q := req.Questions["classification"]
+			if err != nil || req.Model != model || req.State != testManagedSource || len(req.Questions) != 1 || !reflect.DeepEqual(q, questions[axis].Wire) {
+				t.Errorf("unexpected vLLM decision request: %+v, %v", req, err)
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"object": "structured_decision", "model": model,
+				"answers": map[string]any{"classification": testDecisionAnswer(q)}, "usage": map[string]int{"input_tokens": 58, "output_tokens": 0}})
+		default:
+			t.Errorf("unexpected vLLM request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	base, id := startDecisionManager(t, binary, map[string]string{
+		"name": "review", "provider": "vllm", "base_url": upstream.URL + "/v1", "role": "decision", "model": model, "digest": digest,
+	})
+	adapter, err := NewManaged(base, id, model, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := adapter.Classify(t.Context(), testManagedSource)
+	if err != nil || calls.Load() != 2 || got.Status != "needs_review" || got.Reason != "uncalibrated" || got.Semantic != "unknown" || got.Representation != "unknown" || len(got.Alternatives) != 17 {
+		t.Fatalf("unexpected two-axis review: %+v (%d calls): %v", got, calls.Load(), err)
+	}
+	wrong, err := NewManaged(base, id, model, Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrong.Classify(t.Context(), testManagedSource); err == nil || calls.Load() != 2 {
+		t.Fatal("mismatched artifact reached inference or was accepted")
+	}
+}
+
+func startDecisionManager(t *testing.T, binary string, profile map[string]string) (string, string) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"models": []map[string]string{profile}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +147,7 @@ func startDecisionManager(t *testing.T, binary, upstream string) (string, string
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, binary, "-config", config, "-listen", address)
 	cmd.Env = []string{}
+	cmd.Env = append(cmd.Environ(), "MODELS_HISTORY_PATH="+filepath.Join(filepath.Dir(config), "history.jsonl"))
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -106,7 +168,7 @@ func startDecisionManager(t *testing.T, binary, upstream string) (string, string
 		}
 		err = json.NewDecoder(res.Body).Decode(&inventory)
 		res.Body.Close()
-		if err != nil || res.StatusCode != http.StatusOK || len(inventory.Data) != 1 || inventory.Data[0].Role != "decision" || inventory.Data[0].Model != Model {
+		if err != nil || res.StatusCode != http.StatusOK || len(inventory.Data) != 1 || inventory.Data[0].Role != "decision" || inventory.Data[0].Model != profile["model"] {
 			t.Fatalf("unexpected manager inventory: %+v HTTP %d: %v", inventory, res.StatusCode, err)
 		}
 		return base, inventory.Data[0].ID

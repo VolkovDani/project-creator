@@ -135,6 +135,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+      - name: Log in to Docker Hardened Images
+        if: env.USE_PUBLIC_BUN_IMAGE != 'true'
+        env:
+          DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
+        run: |
+          if [ -z "$DHI_USERNAME" ] || [ -z "$DHI_TOKEN" ]; then
+            echo "::error::Set the DHI_USERNAME and DHI_TOKEN Actions secrets before building the frontend."
+            exit 1
+          fi
+          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USERNAME" --password-stdin
       - name: Decide whether to build optional Vulkan images
         id: vulkan
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
@@ -211,17 +222,6 @@ jobs:
           tags: project-creator-ci-smoke-backend:latest
           cache-from: type=gha,version=2,scope=ci-backend-v1
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,version=2,scope=ci-backend-v1,mode=max,ignore-error=true,timeout=60s' || '' }}
-      - name: Log in to Docker Hardened Images
-        if: env.USE_PUBLIC_BUN_IMAGE != 'true'
-        env:
-          DHI_USERNAME: ${{ vars.DHI_USERNAME }}
-          DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
-        run: |
-          if [ -z "$DHI_USERNAME" ] || [ -z "$DHI_TOKEN" ]; then
-            echo "::error::Set the DHI_USERNAME variable and DHI_TOKEN secret before building the frontend."
-            exit 1
-          fi
-          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USERNAME" --password-stdin
       - name: Build frontend with cached layers
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

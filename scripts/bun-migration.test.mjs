@@ -43,6 +43,9 @@ test('Docker and GitHub workflows install from the frozen Bun lockfile', () => {
     assert.match(content, /oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2\.2\.0/);
     assert.match(content, /bun install --frozen-lockfile/);
     assert.match(content, /bun audit/);
+    assert.ok(content.includes('DHI_USERNAME: ${{ secrets.DHI_USERNAME }}'));
+    assert.ok(content.includes('DHI_TOKEN: ${{ secrets.DHI_TOKEN }}'));
+    assert.match(content, /docker login dhi\.io --username "\$DHI_USERNAME" --password-stdin/);
     assert.match(content, /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/);
     assert.match(content, /path: ~\/\.bun\/install\/cache/);
     assert.match(content, /hashFiles\('frontend\/bun\.lock'\)/);

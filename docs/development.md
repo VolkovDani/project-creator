@@ -412,9 +412,9 @@ local checkout uses Node.js 26 for repository scripts, the Git hook integration
 check, and Playwright.
 
 Same-repository CI and the release workflow authenticate to `dhi.io` using the
-repository Actions variable `DHI_USERNAME` and the read-only PAT in the
-`DHI_TOKEN` Actions secret. Fork and Dependabot pull requests build and run the
-same frontend on the pinned public Alpine Bun image.
+repository Actions secrets `DHI_USERNAME` (Docker ID) and `DHI_TOKEN` (read-only
+PAT). Fork and Dependabot pull requests build and run the same frontend on the
+pinned public Alpine Bun image.
 
 The [dependency update guide](dependency-updates.md) records the Bun package
 manager, provenance, security, and benchmark assessment.

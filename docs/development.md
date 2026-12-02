@@ -154,6 +154,11 @@ Shared dictionaries are `contracts/i18n/ru.json` and `en.json`. They contain UI
 text and validation errors; `params.max` is passed separately from the text. The
 server and UI use the key and do not parse translated strings.
 
+## Project access
+
+For installations with a trusted authentication gateway, see
+[project access configuration](project-access.md).
+
 ## PostgreSQL and running the API
 
 The storage decision is documented in [ADR-001](adr/001-postgresql-pgvector.md).

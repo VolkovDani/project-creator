@@ -15,6 +15,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/processgraphcache"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 	"github.com/VolkovDani/project-creator/internal/proposal"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/storage"
@@ -59,6 +60,7 @@ func NewWithSummaryProviders(path string, tokens map[string]string, embedder rag
 }
 
 type Config struct {
+	ProjectAccess                *projectaccess.Policy
 	InstallationOwnerWorkspace   string
 	Classifier                   classification.Classifier
 	Embedder                     rag.Embedder
@@ -199,10 +201,11 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	}
 	h := &relay.Handler{Schema: schema}
 	return &Server{stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/graphql" && r.URL.Path != "/events" {
+		if r.URL.Path != "/graphql" && r.URL.Path != "/events" && r.URL.Path != "/healthz" {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		auth := r.Header.Get("Authorization")
 		if !strings.HasPrefix(auth, "Bearer ") {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -218,6 +221,28 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		if ws == "" {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
+		}
+		if r.URL.Path == "/healthz" {
+			serveReadiness(db, w, r)
+			return
+		}
+		identities := r.Header.Values(projectaccess.UserIDHeader)
+		if cfg.ProjectAccess == nil {
+			if len(identities) != 0 {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+		} else {
+			if len(identities) != 1 {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			principal, ok := cfg.ProjectAccess.Lookup(ws, identities[0])
+			if !ok {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			r = r.WithContext(projectaccess.WithPrincipal(r.Context(), principal))
 		}
 		if r.URL.Path == "/events" {
 			if r.Method != http.MethodGet {
@@ -235,21 +260,46 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			return
 		}
 		var request struct {
-			Query string `json:"query"`
+			Query         string         `json:"query"`
+			OperationName string         `json:"operationName"`
+			Variables     map[string]any `json:"variables"`
 		}
 		if err = json.Unmarshal(body, &request); err != nil {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		if err = validateQueryBudget(request.Query); err != nil {
+		doc, err := parseBoundedQuery(request.Query)
+		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"errors":[{"message":"invalid or oversized query"}]}`))
 			return
 		}
+		principal, _ := projectaccess.FromContext(r.Context())
+		if principal.Restricted() && (len(schema.ValidateWithVariables(request.Query, request.Variables)) != 0 ||
+			!authorizeViewer(doc, request.OperationName, request.Variables, principal)) {
+			w.Header().Set("X-Project-Creator-Access-Denied", "project")
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		serveTaggedGraphQL(h, w, r.WithContext(graph.WithBudget(graph.WithWorkspace(r.Context(), ws))))
 	})}, nil
+}
+
+func serveReadiness(db *sql.DB, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var exists int
+	err := db.QueryRowContext(r.Context(), "SELECT 1 FROM projects LIMIT 1").Scan(&exists)
+	if err != nil && err != sql.ErrNoRows {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.h.ServeHTTP(w, r) }
 func (s *Server) Close() error {

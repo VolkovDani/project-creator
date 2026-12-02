@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/api"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
 func main() {
@@ -42,7 +43,14 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		if err := healthcheck(ctx, "http://127.0.0.1:8080/graphql", os.Getenv("PROJECT_CREATOR_TOKEN")); err != nil {
+		token := os.Getenv("PROJECT_CREATOR_TOKEN")
+		var err error
+		if _, enabled := os.LookupEnv("PROJECT_CREATOR_PROJECT_ACCESS_FILE"); enabled {
+			err = accessHealthcheck(ctx, "http://127.0.0.1:8080/healthz", token)
+		} else {
+			err = healthcheck(ctx, "http://127.0.0.1:8080/graphql", token)
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -61,6 +69,18 @@ func main() {
 	}
 	if strings.TrimSpace(token) != token {
 		log.Fatal("token must not contain edge whitespace")
+	}
+	var projectAccess *projectaccess.Policy
+	if accessPath, enabled := os.LookupEnv("PROJECT_CREATOR_PROJECT_ACCESS_FILE"); enabled {
+		file, err := os.Open(accessPath)
+		if err != nil {
+			log.Fatal("cannot read project access file: ", err)
+		}
+		projectAccess, err = projectaccess.Parse(file)
+		file.Close()
+		if err != nil {
+			log.Fatal("invalid project access file: ", err)
+		}
 	}
 	embedder, err := configuredEmbedder(os.Getenv)
 	if err != nil {
@@ -95,7 +115,8 @@ func main() {
 		log.Fatal(err)
 	}
 	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
-		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
+		ProjectAccess: projectAccess,
+		Embedder:      embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
 		InstallationOwnerWorkspace: "default", SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
 	})
 	if err != nil {

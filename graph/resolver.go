@@ -13,6 +13,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/project"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 	"github.com/VolkovDani/project-creator/internal/proposal"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/summary"
@@ -93,6 +94,10 @@ func (r *Resolver) Project(ctx context.Context, args ProjectArgs) (*Project, err
 	if err := consume(ctx); err != nil {
 		return nil, err
 	}
+	principal, _ := projectaccess.FromContext(ctx)
+	if !principal.Allows(string(args.ID)) {
+		return nil, nil
+	}
 	p := &Project{}
 	err := r.DB.QueryRowContext(ctx, `SELECT id,name,goal,description,created_at,updated_at FROM projects WHERE workspace=$1 AND id=$2`, workspace(ctx), args.ID).Scan(&p.ID, &p.Name, &p.Goal, &p.Description, &p.CreatedAt, &p.UpdatedAt)
 	if err == sql.ErrNoRows {
@@ -110,7 +115,10 @@ func (r *Resolver) Projects(ctx context.Context, args ProjectsArgs) ([]*Project,
 	if args.Limit < 1 || args.Limit > 100 || args.Offset < 0 {
 		return nil, errors.New("invalid pagination")
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,goal,description,created_at,updated_at FROM projects WHERE workspace=$1 ORDER BY created_at,id LIMIT $2 OFFSET $3`, workspace(ctx), args.Limit, args.Offset)
+	principal, _ := projectaccess.FromContext(ctx)
+	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,goal,description,created_at,updated_at FROM projects
+		WHERE workspace=$1 AND ($2::text[] IS NULL OR id=ANY($2::text[])) ORDER BY created_at,id LIMIT $3 OFFSET $4`,
+		workspace(ctx), principal.ProjectIDs(), args.Limit, args.Offset)
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}

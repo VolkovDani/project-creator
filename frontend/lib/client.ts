@@ -7,16 +7,16 @@ let sessionEpoch = 0;
 export function clientSessionVersion() {
   return sessionEpoch;
 }
-export function clearClientSession() {
+export function clearClientSession(reload = true) {
   sessionEpoch++;
   unauthorized = false;
-  clientCache.reset();
+  clientCache.reset(true, reload);
 }
-export function rejectClientSession() {
+export function rejectClientSession(reload = true) {
   if (!unauthorized) {
     unauthorized = true;
     sessionEpoch++;
-    clientCache.reset();
+    clientCache.reset(true, reload);
   }
 }
 function ensureSession(epoch: number) {
@@ -56,7 +56,10 @@ export async function query<T, V>(
       signal: options?.signal,
     });
     ensureSession(epoch);
-    if (response.status === 401 || response.status === 403) {
+    const projectDenied =
+      response.status === 403 &&
+      response.headers.get('x-project-creator-access-denied') === 'project';
+    if (response.status === 401 || (response.status === 403 && !projectDenied)) {
       rejectClientSession();
       throw Error('unauthorized');
     }

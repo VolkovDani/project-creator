@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
 const defaultConnectionSize = 40
@@ -58,7 +60,10 @@ func (r *Resolver) ProjectsConnection(ctx context.Context, args ProjectsConnecti
 	if err != nil {
 		return nil, err
 	}
-	curScope := workspace(ctx)
+	workspaceID := workspace(ctx)
+	principal, _ := projectaccess.FromContext(ctx)
+	curScope := principal.CursorScope(workspaceID)
+	projectIDs := principal.ProjectIDs()
 	var key, id string
 	if args.After != nil {
 		cursor, e := decodeConnectionCursor(*args.After, "projects", curScope)
@@ -73,15 +78,16 @@ func (r *Resolver) ProjectsConnection(ctx context.Context, args ProjectsConnecti
 	}
 	defer tx.Rollback()
 	var total int32
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM projects WHERE workspace=$1`, curScope).Scan(&total); err != nil {
+	const accessibleProjects = ` FROM projects WHERE workspace=$1 AND ($2::text[] IS NULL OR id=ANY($2::text[]))`
+	if err = tx.QueryRowContext(ctx, `SELECT count(*)`+accessibleProjects, workspaceID, projectIDs).Scan(&total); err != nil {
 		return nil, errors.New("storage failure")
 	}
-	query := `SELECT id,name,goal,description,created_at,updated_at FROM projects WHERE workspace=$1`
+	query := `SELECT id,name,goal,description,created_at,updated_at` + accessibleProjects
 	var rows *sql.Rows
 	if args.After == nil {
-		rows, err = tx.QueryContext(ctx, query+` ORDER BY created_at,id LIMIT $2`, curScope, first+1)
+		rows, err = tx.QueryContext(ctx, query+` ORDER BY created_at,id LIMIT $3`, workspaceID, projectIDs, first+1)
 	} else {
-		rows, err = tx.QueryContext(ctx, query+` AND (created_at,id)>($2,$3) ORDER BY created_at,id LIMIT $4`, curScope, key, id, first+1)
+		rows, err = tx.QueryContext(ctx, query+` AND (created_at,id)>($3,$4) ORDER BY created_at,id LIMIT $5`, workspaceID, projectIDs, key, id, first+1)
 	}
 	if err != nil {
 		return nil, errors.New("storage failure")

@@ -183,7 +183,7 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', done, { once: true });
   });
 async function stream(signal: AbortSignal) {
-  const session = clientSessionVersion();
+  let session = clientSessionVersion();
   let attempt = 0;
   let connectedBefore = false;
   while (!signal.aborted && session === clientSessionVersion()) {
@@ -196,15 +196,17 @@ async function stream(signal: AbortSignal) {
         priority: 'low',
         signal,
       });
-      if (signal.aborted) break;
+      if (signal.aborted || session !== clientSessionVersion()) {
+        await response.body?.cancel().catch(() => {});
+        break;
+      }
       if (response.status === 401 || response.status === 403) {
         cursor = undefined;
         clearUpdates();
-        rejectClientSession();
-        throw Error('unauthorized');
+        rejectClientSession(false);
+        break;
       }
       if (!response.ok || !response.body) throw Error('events unavailable');
-      if (session !== clientSessionVersion()) break;
       processGraphSession = session;
       if (connectedBefore || attempt > 0) {
         for (const listeners of processGraphListeners.values())
@@ -213,8 +215,27 @@ async function stream(signal: AbortSignal) {
       connectedBefore = true;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let managed = false;
+      const clearDisconnectedAccess = () => {
+        if (!managed || session !== clientSessionVersion()) return;
+        managed = false;
+        cursor = undefined;
+        // Keep private data cleared until a connection confirms access again.
+        clearClientSession(false);
+        session = clientSessionVersion();
+      };
+      signal.addEventListener('abort', clearDisconnectedAccess, { once: true });
       const parser = new SSEParser((frame) => {
         if (session !== clientSessionVersion()) return;
+        if (frame.event === 'access.reset') {
+          managed = true;
+          cursor = undefined;
+          clearClientSession();
+          session = clientSessionVersion();
+          processGraphSession = session;
+          attempt = 0;
+          return;
+        }
         if (frame.event === 'process_graph.progress') {
           let progress: ReturnType<typeof parseProcessGraphProgress>;
           try {
@@ -273,6 +294,8 @@ async function stream(signal: AbortSignal) {
           if (!signal.aborted) parser.push(decoder.decode(value, { stream: true }));
         }
       } finally {
+        signal.removeEventListener('abort', clearDisconnectedAccess);
+        clearDisconnectedAccess();
         if (!signal.aborted && session === clientSessionVersion()) disconnectProcessGraphs();
         await reader.cancel().catch(() => {});
         reader.releaseLock();
@@ -305,9 +328,9 @@ export function useInvalidation(tags: string[], reload: () => void, clear: () =>
   callbacks.current = { reload, clear };
   const key = JSON.stringify(tags);
   useEffect(() => {
-    const stop = clientCache.subscribe(JSON.parse(key), (reset) => {
+    const stop = clientCache.subscribe(JSON.parse(key), (reset, reload) => {
       if (reset) callbacks.current.clear();
-      callbacks.current.reload();
+      if (reload) callbacks.current.reload();
     });
     const disconnect = connectLive();
     return () => {

@@ -1,5 +1,5 @@
 type Entry = { data: unknown; tags: string[] };
-type Listener = { tags: string[]; callback: (reset: boolean) => void };
+type Listener = { tags: string[]; callback: (reset: boolean, reload: boolean) => void };
 export class TaggedCache {
   private entries = new Map<string, Entry>();
   private reads = new Map<string, Promise<unknown>>();
@@ -23,7 +23,7 @@ export class TaggedCache {
       )
     );
   }
-  subscribe(tags: string[], callback: (reset: boolean) => void) {
+  subscribe(tags: string[], callback: Listener['callback']) {
     const item = { tags, callback };
     this.listeners.add(item);
     return () => {
@@ -70,20 +70,21 @@ export class TaggedCache {
     }
     this.evict(tags);
     const intersects = (values: string[]) => values.some((tag) => tags.includes(tag));
-    for (const listener of this.listeners) if (intersects(listener.tags)) listener.callback(false);
+    for (const listener of this.listeners)
+      if (intersects(listener.tags)) listener.callback(false, true);
   }
   evict(tags: string[]) {
     this.recordInvalidation(tags);
     const intersects = (values: string[]) => values.some((tag) => tags.includes(tag));
     for (const [key, value] of this.entries) if (intersects(value.tags)) this.entries.delete(key);
   }
-  reset(clear = true) {
+  reset(clear = true, reload = true) {
     this.epoch++;
     this.entries.clear();
     this.reads.clear();
     this.invalidations = [];
     this.seen.clear();
-    for (const listener of this.listeners) listener.callback(clear);
+    for (const listener of this.listeners) listener.callback(clear, reload);
   }
   private recordInvalidation(tags: string[]) {
     this.invalidations.push({ serial: ++this.serial, tags: [...tags] });

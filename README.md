@@ -15,10 +15,12 @@ Project Creator помогает находить противоречия в б
 ## Быстрый старт
 
 Для установки нужны нативный Linux x86_64, Python 3 и Docker Engine с Compose 2.20 или новее.
+Для загрузки защищённых базовых образов фронтенда нужна бесплатная учётная запись Docker.
 
 ```bash
 git clone --branch develop https://github.com/VolkovDani/project-creator.git
 cd project-creator
+docker login dhi.io
 ./project-creator setup
 ```
 

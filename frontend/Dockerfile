@@ -1,22 +1,25 @@
 # syntax=docker/dockerfile:1
-FROM node:26.13.1-bookworm-slim AS build
-ARG BUN_VERSION=1.4.4
+ARG BUN_BUILD_IMAGE=dhi.io/bun:1.4.5-alpine3.23-dev@sha256:6ef3f818c7c7daca3ceda662417afbb26de861258876e1b11eda0a65bc8edb21
+ARG BUN_RUNTIME_IMAGE=dhi.io/bun:1.4.5-alpine3.23@sha256:409441b93a6cdd52fe64b552cf0386f57935a298648973c3f94e9e5836b98612
+
+FROM ${BUN_BUILD_IMAGE} AS build
+USER 0:0
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app/frontend
-RUN npm install --global --no-audit --no-fund --allow-scripts=bun "bun@${BUN_VERSION}"
 COPY frontend/package.json frontend/bun.lock ./
-RUN --mount=type=cache,target=/root/.bun/install/cache,id=project-creator-bun-${BUN_VERSION} bun install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.bun/install/cache,id=project-creator-bun-1.4.5 bun install --frozen-lockfile
 COPY contracts /app/contracts
 COPY graph /app/graph
 COPY frontend /app/frontend
 RUN bun run codegen && bun run build
 
-FROM node:26.13.1-bookworm-slim AS runtime
+FROM ${BUN_RUNTIME_IMAGE} AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
-COPY --from=build --chown=node:node /app/frontend/.next/standalone ./
-COPY --from=build --chown=node:node /app/frontend/.next/static ./frontend/.next/static
-COPY --from=build --chown=node:node /app/frontend/public ./frontend/public
-USER node
+COPY --from=build --chown=65532:65532 /app/frontend/.next/standalone ./
+COPY --from=build --chown=65532:65532 /app/frontend/.next/static ./frontend/.next/static
+COPY --from=build --chown=65532:65532 /app/frontend/public ./frontend/public
+USER 65532:65532
 EXPOSE 3000
-CMD ["node", "frontend/server.js"]
+ENTRYPOINT []
+CMD ["bun", "frontend/server.js"]

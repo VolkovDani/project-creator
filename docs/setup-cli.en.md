@@ -2,7 +2,11 @@
 
 [Russian version](setup-cli.md)
 
-From the root of the cloned repository:
+Before running `setup` or rebuilding the frontend with `up`, authenticate to
+the Docker Hardened Images registry with `docker login dhi.io`. Use the Docker
+client account that will run the CLI. [Docker registry authentication](https://docs.docker.com/dhi/how-to/use/)
+
+Run the CLI from the root of the cloned repository.
 
 On a fresh installation, `./project-creator setup` starts PostgreSQL, the backend and the frontend and checks the UI/API. It downloads no model weights. On an existing CLI installation, the same command reuses the saved device. Use `setup --device none --switch-device` to switch back to CRUD while preserving data and model pins.
 

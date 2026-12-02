@@ -7,26 +7,33 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const packageJson = JSON.parse(read('frontend/package.json'));
 
 test('frontend pins Bun and commits a Bun lockfile instead of npm lockfiles', () => {
-  assert.equal(packageJson.packageManager, 'bun@1.4.4');
+  assert.equal(packageJson.packageManager, 'bun@1.4.5');
   assert.deepEqual(packageJson.trustedDependencies, []);
   assert.equal(existsSync(new URL('frontend/bun.lock', root)), true);
   assert.equal(existsSync(new URL('frontend/package-lock.json', root)), false);
 });
 
-test('frontend build keeps deterministic unit tests on Node before the production build', () => {
-  assert.equal(packageJson.scripts.test, 'node --experimental-strip-types --test tests/*.test.ts');
-  assert.equal(packageJson.scripts.prebuild, 'node --experimental-strip-types --test tests/*.test.ts');
+test('frontend generates GraphQL types, runs unit tests and serves Next.js with Bun', () => {
+  assert.equal(packageJson.scripts.codegen, 'bun codegen.ts');
+  assert.equal(packageJson.scripts.test, 'bun test ./tests');
+  assert.equal(packageJson.scripts.prebuild, 'bun run test');
   assert.equal(packageJson.scripts.build, 'bun --bun next build');
+  assert.equal(packageJson.scripts.start, 'bun --bun next start -H 127.0.0.1');
 });
 
 test('Docker and GitHub workflows install from the frozen Bun lockfile', () => {
   const dockerfile = read('frontend/Dockerfile');
   assert.match(dockerfile, /bun install --frozen-lockfile/);
   assert.doesNotMatch(dockerfile, /npm ci/);
-  assert.match(dockerfile, /bun run build/);
-  assert.match(dockerfile, /FROM node:26\.13\.1-bookworm-slim AS build/);
-  assert.match(dockerfile, /FROM node:26\.13\.1-bookworm-slim AS runtime/);
-  assert.match(read('compose.yml'), /image: node:26\.13\.1-bookworm-slim/);
+  assert.match(dockerfile, /bun run codegen && bun run build/);
+  assert.match(dockerfile, /ARG BUN_BUILD_IMAGE=dhi\.io\/bun:1\.4\.5-alpine3\.23-dev\b/);
+  assert.match(dockerfile, /ARG BUN_RUNTIME_IMAGE=dhi\.io\/bun:1\.4\.5-alpine3\.23\b/);
+  assert.match(dockerfile, /FROM \$\{BUN_BUILD_IMAGE\} AS build/);
+  assert.match(dockerfile, /FROM \$\{BUN_RUNTIME_IMAGE\} AS runtime/);
+  assert.match(dockerfile, /CMD \["bun", "frontend\/server\.js"\]/);
+  const compose = read('compose.yml');
+  assert.match(compose, /  frontend:[\s\S]*?healthcheck:[\s\S]*?- CMD\s+- bun\s+- -e/);
+  assert.match(compose, /image: node:26\.13\.1-bookworm-slim/);
   assert.match(read('compose.smoke.yml'), /image: node:26\.13\.1-bookworm-slim/);
   for (const workflow of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
     assert.match(read(workflow), /node-version: '26\.13\.1'/);

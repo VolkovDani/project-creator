@@ -62,9 +62,10 @@
   `frontend/biome.jsonc`, через Biome: из `frontend/` запускай
   `./node_modules/.bin/biome check --write <пути>` без `--unsafe`.
   Не заменяй форматирование ручной правкой пробелов и не форматируй посторонние файлы.
-- Менеджер пакетов фронтенда закреплён как Bun 1.4.4 в `frontend/package.json`;
-  используй `bun install --frozen-lockfile` и `bun run <script>`. Node.js 26
-  остаётся необходим для unit-тестов, скриптов репозитория и production-сервера Next.js.
+- Версия Bun 1.4.5 закреплена в `frontend/package.json`. Используй
+  `bun install --frozen-lockfile` и `bun run <script>` для генерации GraphQL,
+  unit-тестов фронтенда, production-сборки и сервера Next.js. Используй
+  Node.js 26 для скриптов репозитория, проверки Git hooks и Playwright.
 - После клонирования и установки зависимостей подключи отслеживаемый Git hook:
   `cd frontend && bun install --frozen-lockfile && bun run hooks:install`. Он хранится в
   `.githooks/pre-commit`; настройка `core.hooksPath` локальна для каждого клона

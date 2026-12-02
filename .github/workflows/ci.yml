@@ -130,6 +130,7 @@ jobs:
       COMPOSE_FILE: compose.yml:compose.smoke.yml
       COMPOSE_ENV_FILE: .env.smoke.example
       DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      USE_PUBLIC_BUN_IMAGE: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -210,11 +211,25 @@ jobs:
           tags: project-creator-ci-smoke-backend:latest
           cache-from: type=gha,version=2,scope=ci-backend-v1
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,version=2,scope=ci-backend-v1,mode=max,ignore-error=true,timeout=60s' || '' }}
+      - name: Log in to Docker Hardened Images
+        if: env.USE_PUBLIC_BUN_IMAGE != 'true'
+        env:
+          DHI_USERNAME: ${{ vars.DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
+        run: |
+          if [ -z "$DHI_USERNAME" ] || [ -z "$DHI_TOKEN" ]; then
+            echo "::error::Set the DHI_USERNAME variable and DHI_TOKEN secret before building the frontend."
+            exit 1
+          fi
+          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USERNAME" --password-stdin
       - name: Build frontend with cached layers
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: frontend/Dockerfile
+          build-args: |
+            ${{ env.USE_PUBLIC_BUN_IMAGE == 'true' && 'BUN_BUILD_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b' || '' }}
+            ${{ env.USE_PUBLIC_BUN_IMAGE == 'true' && 'BUN_RUNTIME_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b' || '' }}
           load: true
           push: false
           provenance: false

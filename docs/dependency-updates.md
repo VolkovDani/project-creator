@@ -28,9 +28,9 @@ coverage, not a guarantee that every pin will be updated. In particular, the
 export requirements include a direct wheel URL, local image tags in Compose are
 excluded, and Docker dependency parsing has limits described below.
 
-## Bun package manager assessment
+## Initial Bun package manager assessment
 
-The frontend pins Bun 1.4.4 in `frontend/package.json` and commits
+The initial migration pinned Bun 1.4.4 in `frontend/package.json` and commits
 `frontend/bun.lock`. GitHub documents [Dependabot's `bun` ecosystem](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories)
 for Bun 1.1.39 and newer. The [dependency graph ecosystem list](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems)
 does not currently list Bun. The name/version set migrated from npm is unchanged: all 317 resolved
@@ -48,10 +48,9 @@ response fails the audit. This check does not replace review of upstream notices
 
 Bun is [MIT-licensed](https://github.com/oven-sh/bun/blob/main/docs/project/license.mdx);
 its official licensing page also lists LGPL-2 JavaScriptCore/WebKit components
-and the licenses of bundled libraries. Bun is used for frontend
-dependency management and the Next.js build stage only. The production image and
-server remain on Node.js, so the Bun executable and its libraries are not included
-in the shipped frontend runtime image. The production-runtime choice follows
+and the licenses of bundled libraries. The initial migration used Bun for
+frontend dependency management and the Next.js build stage. Its production image
+and server used Node.js. The production-runtime choice followed
 [Next.js deployment guidance](https://nextjs.org/docs/app/guides/deploying-to-platforms),
 which specifies a Node.js server.
 
@@ -75,8 +74,15 @@ On local Linux x64, with Node 24.21.0, Bun 1.4.4, and Next.js 16.4.6, three clea
 builds had medians of 4.31 seconds with Node and 3.88 seconds with Bun. Three
 cached builds had medians of 1.98 and 1.51 seconds, respectively. Each build
 succeeded. These are local measurements rather than a guarantee across hardware.
-The change runs only `next build` under Bun; unit tests and the production server
-continue to use Node.
+
+## Bun runtime and hardened images
+
+The frontend pins [Bun 1.4.5](https://bun.com/blog/bun-v1.4.5), which updates
+bundled libraries and addresses security issues in HTTP/3, TLS and DNS. The
+frontend uses matching [Docker Hardened Images](https://hub.docker.com/hardened-images/catalog/dhi/bun/images)
+on Alpine 3.23 for its build and server. The Dockerfile pins the multi-platform
+index digests for both images. Consult Bun's bundled-library notices when
+redistributing the runtime.
 
 ## Consolidated dependency refresh (2026-11-17)
 

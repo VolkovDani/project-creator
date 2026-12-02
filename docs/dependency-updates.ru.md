@@ -29,9 +29,9 @@
 теги образов в Compose исключены, а разбор Docker-образов имеет ограничения,
 описанные ниже.
 
-## Оценка менеджера пакетов Bun
+## Первоначальная оценка менеджера пакетов Bun
 
-В `frontend/package.json` закреплён Bun 1.4.4, в репозитории хранится
+При переходе на Bun в `frontend/package.json` закрепили версию 1.4.4, в репозитории хранится
 `frontend/bun.lock`. GitHub указывает поддержку [экосистемы Dependabot `bun`](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories) для
 Bun версии 1.1.39 и новее. В [списке экосистем dependency graph](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems)
 Bun пока отсутствует. Набор имён пакетов и версий после переноса с npm не
@@ -50,10 +50,9 @@ upstream-проектов.
 
 Bun распространяется по [лицензии MIT](https://github.com/oven-sh/bun/blob/main/docs/project/license.mdx); на официальной странице лицензирования
 также перечислены компоненты JavaScriptCore/WebKit по LGPL-2 и лицензии
-встроенных библиотек. Bun используется только для управления зависимостями
-фронтенда и этапа сборки Next.js. Production-образ и сервер остаются на Node.js,
-поэтому исполняемый файл Bun и его библиотеки не входят в распространяемый
-runtime-образ фронтенда. Решение оставить production на Node соответствует
+встроенных библиотек. При первом переходе Bun использовался для управления
+зависимостями фронтенда и сборки Next.js. Production-образ и сервер использовали
+Node.js согласно
 [руководству Next.js по развёртыванию](https://nextjs.org/docs/app/guides/deploying-to-platforms),
 где указан сервер Node.js.
 
@@ -75,8 +74,16 @@ package cache Bun по ключу из `frontend/bun.lock`; квота кеша 
 трёх чистых сборок составила 4.31 секунды на Node и 3.88 секунды на Bun. Медиана
 трёх сборок с кешем составила 1.98 и 1.51 секунды соответственно. Все сборки
 завершились успешно. Это локальные измерения, а не гарантия на другом оборудовании.
-Под Bun выполняется только `next build`; unit-тесты и production-сервер остаются
-на Node.
+
+## Runtime Bun и защищённые образы
+
+Фронтенд закрепляет [Bun 1.4.5](https://bun.com/blog/bun-v1.4.5). В этом выпуске
+обновлены встроенные библиотеки и исправлены проблемы безопасности в HTTP/3,
+TLS и DNS. Для сборки и запуска используются соответствующие
+[Docker Hardened Images](https://hub.docker.com/hardened-images/catalog/dhi/bun/images)
+на Alpine 3.23. Dockerfile закрепляет digest мультиплатформенного индекса обоих
+образов. При распространении runtime учитывайте уведомления о лицензиях
+встроенных библиотек Bun.
 
 ## Сводное обновление зависимостей (2026-11-17)
 

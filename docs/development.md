@@ -15,8 +15,9 @@ then data persistence after restarting PostgreSQL/backend. No weights or GPU are
 needed. The test stub is included only through explicit `compose.smoke.yml`; it
 is not in the production Compose setup.
 
-Node.js 26 is additionally required to run the smoke script on the host. The
-commands below run in a subshell so test variables do not affect normal startup.
+Use Node.js 26 to run the smoke script on the host. Run `docker login dhi.io`
+before building the frontend images. The commands below run in a subshell so
+test variables do not affect normal startup.
 The test requires an empty database and refuses to add data to a non-empty one:
 
 ```bash
@@ -391,7 +392,7 @@ are listed in the [report dated November 17, 2026](release-verification-2026-11-
 
 ## Frontend package manager and build/runtime
 
-The frontend package manager is Bun 1.4.4, pinned in `frontend/package.json`;
+The frontend package manager is Bun 1.4.5, pinned in `frontend/package.json`;
 the resolved graph is recorded in `frontend/bun.lock`. From `frontend/`, install
 with `bun install --frozen-lockfile` and run scripts with `bun run <script>`.
 `trustedDependencies` is deliberately empty, so dependency install scripts are
@@ -402,11 +403,18 @@ The Next.js production build runs with Bun because repeated local builds were
 faster than Node under matched conditions. On Linux x64 with Node 24.21.0, Bun
 1.4.4, and Next.js 16.4.6, three clean builds had median times of 4.31 seconds
 with Node and 3.88 seconds with Bun; three cached builds had medians of 1.98 and
-1.51 seconds. These are local measurements, not a performance guarantee. Node.js
-26 remains in use for unit tests and the production server. The production image
-uses Node, following [Next.js deployment guidance](https://nextjs.org/docs/app/guides/deploying-to-platforms).
-For Docker Compose, Bun is installed in the build image; the host does not need
-Bun to start the full stack.
+1.51 seconds. Performance can vary with hardware and workload.
+
+The frontend uses Bun to generate GraphQL types, run unit tests, build Next.js,
+and start the server. Docker uses the pinned Alpine 3.23 DHI development image
+for the build and the matching non-root image for the standalone server. The
+local checkout uses Node.js 26 for repository scripts, the Git hook integration
+check, and Playwright.
+
+Same-repository CI and the release workflow authenticate to `dhi.io` using the
+repository Actions variable `DHI_USERNAME` and the read-only PAT in the
+`DHI_TOKEN` Actions secret. Fork and Dependabot pull requests build and run the
+same frontend on the pinned public Alpine Bun image.
 
 The [dependency update guide](dependency-updates.md) records the Bun package
 manager, provenance, security, and benchmark assessment.

@@ -64,5 +64,5 @@ func (b backend) similarPairs(ctx context.Context, _ *mcp.CallToolRequest, in si
 		return nil, similarPairsPage{}, err
 	}
 	page := result.SimilarRequirementPairs
-	return &mcp.CallToolResult{IsError: page.Status != "ready"}, page, nil
+	return toolResult(page, page.Status != "ready")
 }

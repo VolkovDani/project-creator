@@ -48,6 +48,37 @@ func TestRecordClassifierRequiresExplicitLocalReview(t *testing.T) {
 	}
 }
 
+func TestDirectRecordClassifierUsesPinnedRuntimeProfile(t *testing.T) {
+	env := map[string]string{
+		"PROJECT_CREATOR_RECORD_CLASSIFIER":     "laya-review",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_URL": "http://127.0.0.1:11434",
+	}
+	get := func(key string) string { return env[key] }
+	legacy, err := configuredRecordClassifier(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env["PROJECT_CREATOR_RECORD_CLASSIFIER_URL"] = "http://ollama:11434"
+	alias, err := configuredRecordClassifier(get)
+	if err != nil || alias.Profile() != legacy.Profile() {
+		t.Fatalf("standalone ollama hostname lost legacy profile: %v", err)
+	}
+	env["PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION"] = "0.40.18"
+	bundled, err := configuredRecordClassifier(get)
+	if err != nil || bundled.Profile() == legacy.Profile() {
+		t.Fatalf("bundled Ollama reused legacy profile: %v", err)
+	}
+	env["PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"] = "0.40.16"
+	explicit, err := configuredRecordClassifier(get)
+	if err != nil || explicit.Profile() != legacy.Profile() {
+		t.Fatalf("lost legacy queue identity: %v", err)
+	}
+	env["PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"] = "0.40.19"
+	if _, err := configuredRecordClassifier(get); err == nil {
+		t.Fatal("unverified release accepted")
+	}
+}
+
 func TestRecordClassifierManagedRuntimeRequiresExplicitPinAndEndpoint(t *testing.T) {
 	const digest = "2c571f91caf64c47b6ca6bd3adc1daa07dbb84ead8e9489758498cc7e11e533d"
 	env := map[string]string{
@@ -95,5 +126,20 @@ func TestRecordClassifierManagedRuntimeRequiresExplicitPinAndEndpoint(t *testing
 	env["PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME"] = "other"
 	if _, err := configuredRecordClassifier(get); err == nil {
 		t.Fatal("managed route accepted unknown runtime")
+	}
+}
+
+func TestManagedVLLMRevisionConfiguration(t *testing.T) {
+	const profile = "vllm.review.2c571f91caf64c47b6ca6bd3adc1daa07dbb84ead8e9489758498cc7e11e533d"
+	env := map[string]string{
+		"PROJECT_CREATOR_RECORD_CLASSIFIER":         "systemone-review",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME": "managed",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_URL":     "http://models-configurator/v1",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL":   "d3-mini",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE": profile,
+	}
+	classifier, err := configuredRecordClassifier(func(key string) string { return env[key] })
+	if err != nil || classifier.Digest() != profile || classifier.Model() != "d3-mini" {
+		t.Fatalf("managed profile without a duplicate artifact pin: %v, %v", classifier, err)
 	}
 }

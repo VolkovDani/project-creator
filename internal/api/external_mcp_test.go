@@ -121,7 +121,11 @@ func TestExternalMCPUsesAuthenticatedGraphQLAndBoundProject(t *testing.T) {
 		"limitations": "Synthetic only", "sources": []map[string]any{{"requirementId": "q1", "version": 1}},
 	}
 	if result := call(authorized, "save_external_proposal", input); !result.IsError || !strings.Contains(output(result), "CONFLICT") {
-		t.Fatal("cross-project source accepted", output(result))
+		t.Fatal("missing structured cross-project rejection", output(result))
+	} else if len(result.Content) != 1 {
+		t.Fatal("missing MCP text fallback", result.Content)
+	} else if text, ok := result.Content[0].(*mcp.TextContent); !ok || !strings.Contains(text.Text, "CONFLICT") {
+		t.Fatal("missing cross-project rejection in MCP text fallback", result.Content)
 	}
 	input["sources"] = []map[string]any{{"requirementId": "r", "version": 1}}
 	input["glossarySources"] = []map[string]any{{"termId": "private", "version": 1}}

@@ -40,7 +40,7 @@ go build -o /tmp/models-configurator-test ./cmd/models-configurator
 MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run 'Test(ModelManagerWorkerIntegration|CompatibleProvidersWithoutLocalRuntime)$'
 ```
 
-Чтобы проверить адаптер классификации через тот же бинарный файл менеджера, выполните `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/recordclassifier -run '^TestManaged(VLLM)?DecisionManagerIntegration$'`. Тесты проверяют обе оси ревью через синтетические локальные сервисы Ollama и vLLM и отклоняют несовпадающий digest артефакта. Запишите обе ревизии исходников вместе с результатом.
+Чтобы проверить адаптер классификации через тот же бинарный файл менеджера, выполните `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/recordclassifier -run '^TestManaged(VLLM)?DecisionManagerIntegration$'`. Тесты проверяют обе оси ревью через синтетические локальные сервисы Ollama и vLLM с профилями vLLM по SHA коммита или дайджесту артефакта и отклоняют несовпадающий digest артефакта. Запишите обе ревизии исходников вместе с результатом.
 
 Чтобы проверить независимую оценку классификации через тот же бинарный файл менеджера, выполните `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run '^TestModelManagerAssessmentIntegration$'`. Тест подставляет ответы среды NPU и проверяет права доступа через GraphQL, цитаты из исходного текста и повторное использование кеша.
 

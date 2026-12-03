@@ -360,7 +360,7 @@ class Config:
         try:
             url = urllib.parse.urlsplit(endpoint)
             host = url.hostname
-            local = url.netloc == 'models-configurator:8317' or url.netloc.split(':', 1)[0] == 'localhost'
+            local = url.netloc in ('models-configurator', 'models-configurator:8317') or url.netloc.split(':', 1)[0] == 'localhost'
             if host and not local and '%' not in host:
                 address = ipaddress.ip_address(host)
                 mapped = getattr(address, 'ipv4_mapped', None)
@@ -370,7 +370,7 @@ class Config:
                 return
         except ValueError:
             pass
-        raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_URL to http://models-configurator:8317/v1 or a loopback HTTP API base ending in /v1.')
+        raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_URL to http://models-configurator/v1, http://models-configurator:8317/v1 or a loopback HTTP API base ending in /v1.')
 
     def uses_bundled_classifier(self):
         if self.classifier_runtime() != 'ollama':
@@ -1005,18 +1005,42 @@ class Installer:
     def manifest(self, model):
         value = self.runner.run([self.npu/'runtime-env/bin/python', self.root/'runtime/npu/npu_runtime.py', 'manifest',
             '--model', model, '--model-id', 'Qwen/Qwen2.5-7B-Instruct', '--revision', self.config.state['source']['revision'],
-            '--license', 'Apache-2.0', '--export-command', 'optimum-intel==2.1.0; TMPDIR=.npu/export-tmp optimum-cli export openvino --task text-generation-with-past --weight-format int4 --sym --ratio 1.0 --group-size -1',
+            '--license', 'Apache-2.0', '--export-command', 'TMPDIR=.npu/export-tmp optimum-cli export openvino --task text-generation-with-past --weight-format int4 --sym --ratio 1.0 --group-size -1',
             '--max-prompt-tokens', '2048', '--max-new-tokens', '512', '--output', self.npu/'profile.json'], capture=True, env=self.npu_environment(), code='MODEL_MANIFEST').strip()
         if not re.fullmatch(r'[a-f0-9]{64}', value):
             raise Failure('MODEL_MANIFEST', 'Manifest did not return a complete profile.')
         atomic(self.npu/'profile.sha256', value+'\n')
         return value
 
+    def upgrade_npu_profile(self, model, profile):
+        from runtime.npu import npu_runtime as runtime
+
+        path = self.npu/'profile.json'
+        try:
+            manifest = runtime.strict_json(path.read_bytes())
+            runtime.validate_manifest(manifest)
+            saved = profile.read_text().strip()
+            current = dict(manifest, runtime=runtime.VERSIONS)
+            digest = runtime.profile_id(current)
+            if manifest == current and saved == digest:
+                return
+            # Also recognizes a retry after the manifest write but before the digest write.
+            legacy = dict(manifest, runtime=runtime.LEGACY_VERSIONS)
+            if runtime.profile_id(legacy) != saved:
+                raise ValueError('manifest differs from the saved profile')
+            runtime.verify_model(model, current)
+        except (OSError, ValueError) as error:
+            raise Failure('MODEL_MANIFEST', str(error)) from error
+        self.stop_npu()
+        atomic(self.npu/'profiles'/(saved+'.json'), runtime.canonical(legacy).decode()+'\n')
+        atomic(path, runtime.canonical(current).decode()+'\n')
+        atomic(profile, digest+'\n')
+
     def export_npu(self):
         model = self.npu/'models/qwen2.5-7b-int4'
         profile = self.npu/'profile.sha256'
         if model.exists() and profile.exists() and (self.npu/'profile.json').exists():
-            # Runtime verifies every hash at startup; do not silently trust marker alone.
+            self.upgrade_npu_profile(model, profile)
             return
         partial = self.npu/'models/qwen2.5-7b-int4.partial'
         if partial.exists():
@@ -1470,7 +1494,7 @@ class Installer:
             self.environments_npu(prepare_export=not exported)
             if not exported:
                 self.download_npu()
-                self.export_npu()
+            self.export_npu()
         self.up(start_models=False)
 
     def down(self):

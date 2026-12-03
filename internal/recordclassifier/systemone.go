@@ -80,6 +80,7 @@ var modelTag = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a
 type Adapter struct {
 	model, digest string
 	managedID     string
+	ollamaVersion string
 	measured      measuredProfile
 	base          string
 	client        *http.Client
@@ -87,14 +88,10 @@ type Adapter struct {
 	profile       string
 }
 
-func New(base string) (*Adapter, error) { return NewSystemOne(base, Model, Digest) }
+func New(base string) (*Adapter, error) { return NewSystemOne(base, Model, Digest, "") }
 
 // NewSystemOne configures one local decision model pinned to an installed Ollama manifest.
-func NewSystemOne(base, model, digest string) (*Adapter, error) {
-	a, err := newAdapter(base, model, digest, "")
-	if err != nil {
-		return nil, err
-	}
+func NewSystemOne(base, model, digest, version string) (*Adapter, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 		return nil, errors.New("record classifier requires a local HTTP origin")
@@ -103,43 +100,62 @@ func NewSystemOne(base, model, digest string) (*Adapter, error) {
 	if ip := net.ParseIP(host); host != "localhost" && host != "ollama" && (ip == nil || !ip.IsLoopback()) {
 		return nil, errors.New("record classifier requires loopback or the local ollama service")
 	}
+	// Standalone installations keep their queue identity until the runtime pin changes.
+	if version == "" {
+		version = "0.40.16"
+	}
+	if version != "0.40.16" && version != "0.40.18" {
+		return nil, errors.New("unsupported Ollama version for record classification")
+	}
+	a, err := newAdapter(base, model, digest, "", version)
+	if err != nil {
+		return nil, err
+	}
 	a.measured = measuredProfiles[a.digest]
 	return a, nil
 }
 
-func newAdapter(base, model, digest, managedID string) (*Adapter, error) {
-	digest = strings.TrimPrefix(digest, "sha256:")
-	rawDigest, err := hex.DecodeString(digest)
-	if err != nil || len(rawDigest) != sha256.Size {
-		return nil, errors.New("record classifier requires a full SHA256 digest")
+func newAdapter(base, model, digest, managedID, ollamaVersion string) (*Adapter, error) {
+	vllm := strings.HasPrefix(managedID, "vllm.")
+	if digest != "" || !vllm {
+		rawDigest, err := hex.DecodeString(strings.TrimPrefix(digest, "sha256:"))
+		if err != nil || len(rawDigest) != sha256.Size {
+			return nil, errors.New("record classifier requires a full SHA256 digest")
+		}
+		digest = hex.EncodeToString(rawDigest)
 	}
 	tag := strings.ToLower(model)
-	if strings.HasPrefix(managedID, "vllm.") {
+	if vllm {
 		if !vllmModelID.MatchString(model) {
 			return nil, errors.New("record classifier requires the configured vLLM model ID")
 		}
 	} else if !modelTag.MatchString(model) || strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud") {
 		return nil, errors.New("record classifier requires an explicit local model:tag")
 	}
-	digest = hex.EncodeToString(rawDigest)
 	var questions map[string]question
 	if err := json.Unmarshal(flatQuestions, &questions); err != nil {
 		return nil, err
 	}
-	runtime := "ollama0.40.16"
+	runtime := "ollama" + ollamaVersion
 	if managedID != "" {
 		runtime = "models-configurator-decisions-v1:" + managedID
 	}
 	hash := sha256.Sum256(append([]byte(model+":"+digest+":taxonomy2:"+runtime+":review-only-v1:"), flatQuestions...))
 	return &Adapter{
-		model: model, digest: digest, managedID: managedID, base: strings.TrimRight(base, "/"), questions: questions, profile: hex.EncodeToString(hash[:]),
+		model: model, digest: digest, managedID: managedID, ollamaVersion: ollamaVersion, base: strings.TrimRight(base, "/"), questions: questions, profile: hex.EncodeToString(hash[:]),
 		client: &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
 
-func (a *Adapter) Profile() string         { return a.profile }
-func (a *Adapter) Model() string           { return a.model }
-func (a *Adapter) Digest() string          { return a.digest }
+func (a *Adapter) Profile() string { return a.profile }
+func (a *Adapter) Model() string   { return a.model }
+func (a *Adapter) Digest() string {
+	if a.digest == "" {
+		// The manager profile includes the model revision and is available before inference.
+		return a.managedID
+	}
+	return a.digest
+}
 func (a *Adapter) QuestionVersion() string { return questionVersion }
 
 type runtimeError int
@@ -243,7 +259,7 @@ func (a *Adapter) verifyRuntime(ctx context.Context) (int, error) {
 	if err := a.request(ctx, "/api/show", payload, &show); err != nil {
 		return 0, err
 	}
-	if version.Version != "0.40.16" || !slices.Contains(show.Capabilities, "decision") || show.RemoteHost != "" || show.RemoteModel != "" {
+	if version.Version != a.ollamaVersion || !slices.Contains(show.Capabilities, "decision") || show.RemoteHost != "" || show.RemoteModel != "" {
 		return 0, errors.New("unsupported local decision runtime")
 	}
 	measured := a.measured
@@ -315,13 +331,17 @@ func (a *Adapter) systemOneDecision(ctx context.Context, q question, source stri
 	return res.Answers["classification"], res.Usage, "", nil
 }
 
-func (a *Adapter) axis(ctx context.Context, axis, source string, contextLimit int) ([]classification.Alternative, string, error) {
+func (a *Adapter) axis(ctx context.Context, axis, source string, contextLimit int, revision *string) ([]classification.Alternative, string, error) {
 	q := a.questions[axis]
-	decide := a.systemOneDecision
-	if a.managedID != "" {
-		decide = a.managedDecision
+	var ans answer
+	var tokens usage
+	var reason string
+	var err error
+	if a.managedID == "" {
+		ans, tokens, reason, err = a.systemOneDecision(ctx, q, source)
+	} else {
+		ans, tokens, reason, err = a.managedDecision(ctx, q, source, revision)
 	}
-	ans, tokens, reason, err := decide(ctx, q, source)
 	if err != nil || reason != "" {
 		return nil, reason, err
 	}
@@ -383,7 +403,7 @@ func (a *Adapter) Classify(ctx context.Context, source string) (classification.P
 		}
 	}
 	for _, axis := range []string{"semantic", "representation"} {
-		options, reason, err := a.axis(ctx, axis, source, contextLimit)
+		options, reason, err := a.axis(ctx, axis, source, contextLimit, &result.ModelRevision)
 		if err != nil {
 			return classification.Prediction{}, err
 		}

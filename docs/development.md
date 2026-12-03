@@ -108,7 +108,7 @@ has been accepted or that the public multi-user service is ready.
 
 ## Local checks
 
-Go 1.26.10, a C compiler for SQLite import/testing, Node.js 26, and PostgreSQL 16
+Go 1.26.11, a C compiler for SQLite import/testing, Node.js 26, and PostgreSQL 16
 with pgvector 0.8.7 are required. Ordinary tests do not require an LLM or cloud
 APIs. Integration tests use separate schemas in the database from
 `TEST_DATABASE_URL`. Without this variable they are skipped; such a run does not
@@ -474,7 +474,7 @@ there; other frontend tests run as usual.
 
 ## Next.js interface
 
-Node.js 26 and Go 1.26.10 are required. Start the GraphQL server in one terminal,
+Node.js 26 and Go 1.26.11 are required. Start the GraphQL server in one terminal,
 setting `PROJECT_CREATOR_TOKEN` and `PROJECT_CREATOR_DATABASE_URL` as described
 above. In another terminal:
 

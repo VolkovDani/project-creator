@@ -34,7 +34,9 @@ Existing records start as `unclassified`. The `confirmRequirementClassification`
 
 With the default configuration, users classify and confirm records manually. Set `PROJECT_CREATOR_RECORD_CLASSIFIER=systemone-review` to process new, edited and existing records with a local System One model.
 
-A new local model is compatible when Ollama 0.40.16 reports the `decision` capability and a positive `num_ctx` in its model parameters. To select it, supply only its exact tag and full SHA-256 manifest digest from the local `/api/tags` response. For the known Laya and D3 manifests, the adapter also verifies the GGUF format, llama.cpp runner and model-specific metadata. The example below selects `d3:4b`, whose model parameters specify `num_ctx 4096`.
+A new local model is compatible when Ollama 0.40.16 or 0.40.18 reports the `decision` capability and a positive `num_ctx` in its model parameters. To select it, supply only its exact tag and full SHA-256 manifest digest from the local `/api/tags` response. For the known Laya and D3 manifests, the adapter also verifies the GGUF format, llama.cpp runner and model-specific metadata. The example below selects `d3:4b`, whose model parameters specify `num_ctx 4096`.
+
+Direct classification defaults to 0.40.18 for the bundled `ollama` service and 0.40.16 for a standalone loopback endpoint. Set `PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION` when the endpoint uses the other supported version. The version is checked before classification and identifies the queue and cached results.
 
 ```dotenv
 PROJECT_CREATOR_RECORD_CLASSIFIER=systemone-review
@@ -46,7 +48,7 @@ Existing installations can keep `PROJECT_CREATOR_RECORD_CLASSIFIER=laya-review` 
 
 The adapter sends the original text in full and asks a separate question for each axis. Reviewers can inspect the model’s uncalibrated scores for the alternatives. Both the semantic and representation types stay `unknown` with status `needs_review` until a person confirms them.
 
-Set `PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=managed` to use an Ollama or vLLM decision profile from Models Configurator. The application still records the pinned model digest and applies the same taxonomy and review rules. It schedules fresh suggestions for active versions without a confirmed classification when the effective profile changes. [Managed classifier setup](setup-cli.en.md#record-classification-through-models-configurator)
+Set `PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=managed` to use an Ollama or vLLM decision profile from Models Configurator. The application records the model commit reported by a revision-pinned vLLM profile or the configured artifact digest and applies the same taxonomy and review rules. It schedules fresh suggestions for active versions without a confirmed classification when the effective profile changes. [Managed classifier setup](setup-cli.en.md#record-classification-through-models-configurator)
 
 The direct Ollama adapter uses `PROJECT_CREATOR_RECORD_CLASSIFIER_URL`, then the configured local Ollama URL, then loopback on port 11434. It accepts loopback HTTP and the Compose service name `ollama`. Restart the backend after changing configuration. Unsupported input or token counts are recorded separately. Runtime and pin failures have a failed/retry path. No source text is sent to another provider on error.
 

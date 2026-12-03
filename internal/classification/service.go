@@ -22,6 +22,7 @@ type Classifier interface {
 }
 type Prediction struct {
 	Status, Semantic, Representation, Reason string
+	ModelRevision                            string // Manager-reported model commit for revision-pinned decisions.
 	Alternatives                             []Alternative
 }
 
@@ -285,7 +286,9 @@ func (s *Service) finish(ctx context.Context, j job, v Prediction, code string) 
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO requirement_classifications(workspace,project_id,requirement_id,revision,text_version,semantic_type,representation_type,status,source,rules_version,model,alternatives,profile,digest,question_version,reason,reanalysis)
-  SELECT $1,$2,$3,(SELECT COALESCE(max(revision),0)+1 FROM requirement_classifications WHERE requirement_id=$3),$4,$5,$6,$7,'model',p.rules_version,p.model,$8,p.profile,p.digest,p.question_version,$9,$10 FROM classification_profiles p WHERE p.workspace=$1 AND p.profile=$11`, j.w, j.p, j.id, j.version, v.Semantic, v.Representation, v.Status, alternatives, v.Reason, j.reanalysis, s.classifier.Profile())
+  SELECT $1,$2,$3,(SELECT COALESCE(max(revision),0)+1 FROM requirement_classifications WHERE requirement_id=$3),$4,$5,$6,$7,'model',p.rules_version,p.model,$8,p.profile,
+  CASE WHEN $12::text='' THEN p.digest ELSE 'git:' || $12 END,p.question_version,$9,$10
+  FROM classification_profiles p WHERE p.workspace=$1 AND p.profile=$11`, j.w, j.p, j.id, j.version, v.Semantic, v.Representation, v.Status, alternatives, v.Reason, j.reanalysis, s.classifier.Profile(), v.ModelRevision)
 		if e != nil {
 			return e
 		}

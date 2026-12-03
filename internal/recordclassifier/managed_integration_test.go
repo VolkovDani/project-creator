@@ -3,6 +3,7 @@ package recordclassifier
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -69,8 +70,19 @@ func TestManagedVLLMDecisionManagerIntegration(t *testing.T) {
 	if binary == "" {
 		t.Skip("set MODELS_CONFIGURATOR_TEST_BIN to run the cross-repository vLLM decision test")
 	}
-	const model = "vllm-sr/d3-mini"
 	const digest = "d6263ee1e006ad543b2ca2bc443d7defe3719c637f3db255dfec38dd17a27b4e"
+	const revision = "0123456789abcdef0123456789abcdef01234567"
+	t.Run("artifact digest", func(t *testing.T) {
+		testVLLMDecisionManager(t, binary, map[string]string{"digest": digest}, digest)
+	})
+	t.Run("immutable revision", func(t *testing.T) {
+		testVLLMDecisionManager(t, binary, map[string]string{"revision": revision}, "")
+	})
+}
+
+func testVLLMDecisionManager(t *testing.T, binary string, identity map[string]string, digest string) {
+	t.Helper()
+	const model = "vllm-sr/d3-mini"
 	var questions map[string]struct{ Wire testChoiceQuestion }
 	if err := json.Unmarshal(flatQuestions, &questions); err != nil {
 		t.Fatal(err)
@@ -106,9 +118,11 @@ func TestManagedVLLMDecisionManagerIntegration(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	base, id := startDecisionManager(t, binary, map[string]string{
-		"name": "review", "provider": "vllm", "base_url": upstream.URL + "/v1", "role": "decision", "model": model, "digest": digest,
-	})
+	profile := map[string]string{
+		"name": "review", "provider": "vllm", "base_url": upstream.URL + "/v1", "role": "decision", "model": model,
+	}
+	maps.Copy(profile, identity)
+	base, id := startDecisionManager(t, binary, profile)
 	adapter, err := NewManaged(base, id, model, digest)
 	if err != nil {
 		t.Fatal(err)

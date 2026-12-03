@@ -77,7 +77,7 @@ PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST=<полный SHA-256 артефакт�
 
 Тег и digest описывают проверенный артефакт. ID профиля указывает на его развёртывание в Models Configurator. Для `laya-review` приложение использует закреплённые тег и digest Laya, а ID профиля должен выбирать тот же артефакт. См. [настройку локальных моделей выбора](https://github.com/VolkovDani/models-configurator/blob/develop/docs/decision-models.ru.md).
 
-Для модели D3 в vLLM сохраните те же среду `managed` и URL. Скопируйте в `PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE` полный ID профиля роли `decision` с префиксом `vllm.`, в `PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL` — точное имя модели на сервере (например, `d3-mini`), в `PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST` — полный SHA-256 проверенного манифеста артефакта. Оператор менеджера сверяет с манифестом веса, токенизатор и конфигурацию. Список моделей сервера показывает имя модели. При классификации приложение передаёт текст требования и оба вопроса выбранному сервису через менеджер.
+Для D3 в vLLM укажите в поле `revision` файла `models.json` менеджера полный SHA коммита развёрнутой модели (40 строчных шестнадцатеричных символов). В Project Creator сохраните среду `managed` и URL, в `PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE` укажите полный ID профиля роли `decision` с префиксом `vllm.` из менеджера, а в `PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL` — имя модели на сервере (например, `vllm-sr/d3-mini`). Оставьте `PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST` незаданной. ID профиля учитывает ревизию. Существующие профили с дайджестом артефакта продолжают использовать свой SHA-256.
 
 Когда все роли работают через API менеджера, для переключения существующей установки выполните `./project-creator setup --device remote --switch-device --models-configurator-dir ../models-configurator`. Менеджер продолжает работать локально. Классификация сохраняет подтверждённые решения и записывает профиль менеджера для новых результатов. Существующие установки могут продолжать использовать `PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME=ollama` с прямым локальным адресом Ollama.
 
@@ -332,11 +332,11 @@ NVIDIA Container Toolkit предварительно настраивается
 [официальной инструкции](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 CLI проверяет наличие NVIDIA runtime в Docker и драйвера 550+; некоторые старые
 карты требуют 570+. Совместимость самой карты проверяйте по
-[документации закреплённой версии Ollama](https://github.com/ollama/ollama/blob/v0.40.16/docs/gpu.mdx).
+[документации закреплённой версии Ollama](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
 Для `amd` требуется [ROCm 7 Linux driver](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/)
-и `rocminfo`; используется официальный образ `ollama/ollama:0.40.16-rocm`.
+и `rocminfo`; используется официальный образ `ollama/ollama:0.40.18-rocm`.
 Сверьте **именно устройство и ОС** по [матрице AMD](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html)
-и GFX target по [Ollama v0.40.16](https://github.com/ollama/ollama/blob/v0.40.16/docs/gpu.mdx).
+и GFX target по [Ollama v0.40.18](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
 Даже официально поддерживаемая новой ROCm iGPU может отсутствовать в
 закреплённой версии Ollama. Системные драйверы CLI не устанавливает.
 
@@ -345,7 +345,7 @@ CLI проверяет наличие NVIDIA runtime в Docker и драйвер
 `vulkaninfo --summary` на хосте. Контейнер собирается из
 `Dockerfile.ollama-amd-vulkan` с Mesa RADV и единственным AMD Vulkan ICD.
 Список GFX targets ROCm здесь не применяется. При одной доступной AMD GPU
-индекс можно не задавать; при нескольких AMD render devices обязателен
+без явного индекса выбирается устройство Vulkan 0; при нескольких AMD render devices обязателен
 `--gpu-id` с числовым индексом **из логов Ollama внутри этого контейнера**.
 Индекс Vulkan может измениться после обновления драйвера, контейнера или
 оборудования. Для ручного запуска смотрите логи командой
@@ -353,9 +353,14 @@ CLI проверяет наличие NVIDIA runtime в Docker и драйвер
 при запуске через CLI сохраняйте исходное имя Compose-проекта.
 Если выбранный Vulkan backend не поддерживает модель либо доступную GPU-память,
 `setup` завершится ошибкой; не обещаем работу на любой Radeon/Ryzen APU.
-Подробности: [Vulkan в Ollama v0.40.16](https://github.com/ollama/ollama/blob/v0.40.16/docs/gpu.mdx)
+Подробности: [Vulkan в Ollama v0.40.18](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx)
 и [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html).
-Проект не проводил аппаратную приёмку AMD/NVIDIA на этой версии CLI.
+Профиль AMD Vulkan задаёт `OLLAMA_IGPU_ENABLE=1`, чтобы Ollama использовала
+встроенные GPU. Go-адаптеры прошли проверки классификации, эмбеддингов и
+генерации с нативной Ollama 0.40.18 на Radeon 780M. На этой же системе установка через CLI с заранее
+загруженными весами и `doctor` успешно завершились с индексом Vulkan по
+умолчанию. Аппаратная приёмка ROCm и NVIDIA ещё не выполнена.
+[Измерения на хосте и в Compose](compose.ru.md#gpu-и-встроенная-графика-матрица-запуска)
 
 Intel-профиль загружает только Intel Mesa ICD; AMD Vulkan — только AMD RADV ICD:
 другие производители не участвуют в обнаружении. При нескольких Intel render devices явно задайте

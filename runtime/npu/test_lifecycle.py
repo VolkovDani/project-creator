@@ -364,7 +364,8 @@ class WorkerTests(unittest.TestCase):
         with mock.patch.dict('sys.modules', {'openvino': ov, 'openvino_genai': genai}), \
              mock.patch.object(npu.importlib.metadata, 'version', side_effect=lambda name: npu.VERSIONS[name]), \
              mock.patch.dict(npu.os.environ), contextlib.redirect_stderr(stderr or io.StringIO()):
-            npu.worker(connection, Path('/fixture'), {'max_prompt_tokens': 2048, 'max_new_tokens': 512}, Path('/cache'))
+            manifest = {'runtime': npu.VERSIONS, 'max_prompt_tokens': 2048, 'max_new_tokens': 512}
+            npu.worker(connection, Path('/fixture'), manifest, Path('/cache'))
         return connection, pipeline, tokenizer, encoded, genai
 
     def test_worker_passes_exact_counted_encoded_input_and_uses_npu_only(self):

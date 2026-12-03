@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/url"
 
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/recordclassifier"
@@ -30,7 +31,11 @@ func configuredRecordClassifier(getenv func(string) string) (classification.Clas
 		if endpoint == "" {
 			endpoint = "http://127.0.0.1:11434"
 		}
-		adapter, err = recordclassifier.NewSystemOne(endpoint, model, digest)
+		version := getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION")
+		if local, parseErr := url.Parse(endpoint); version == "" && parseErr == nil && local.Hostname() == "ollama" {
+			version = getenv("PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION")
+		}
+		adapter, err = recordclassifier.NewSystemOne(endpoint, model, digest, version)
 	case "managed":
 		adapter, err = recordclassifier.NewManaged(endpoint, getenv("PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE"), model, digest)
 	default:

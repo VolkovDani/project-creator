@@ -360,7 +360,7 @@ class Config:
         try:
             url = urllib.parse.urlsplit(endpoint)
             host = url.hostname
-            local = url.netloc == 'models-configurator:8317' or url.netloc.split(':', 1)[0] == 'localhost'
+            local = url.netloc in ('models-configurator', 'models-configurator:8317') or url.netloc.split(':', 1)[0] == 'localhost'
             if host and not local and '%' not in host:
                 address = ipaddress.ip_address(host)
                 mapped = getattr(address, 'ipv4_mapped', None)
@@ -370,7 +370,7 @@ class Config:
                 return
         except ValueError:
             pass
-        raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_URL to http://models-configurator:8317/v1 or a loopback HTTP API base ending in /v1.')
+        raise Failure('CONFIG_PROVIDER', 'Set PROJECT_CREATOR_RECORD_CLASSIFIER_URL to http://models-configurator/v1, http://models-configurator:8317/v1 or a loopback HTTP API base ending in /v1.')
 
     def uses_bundled_classifier(self):
         if self.classifier_runtime() != 'ollama':

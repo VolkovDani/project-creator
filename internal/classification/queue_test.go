@@ -235,7 +235,8 @@ func TestClassificationQueueRetryAndIdentity(t *testing.T) {
 		t.Fatalf("failure became a model decision %v %v", rows, e)
 	}
 	j := take()
-	decision := Prediction{Status: "needs_review", Semantic: "unknown", Representation: "unknown", Reason: "uncalibrated"}
+	const modelRevision = "df99bf4ca4418bc6908ee68e9b7479af1f3b8800"
+	decision := Prediction{Status: "needs_review", Semantic: "unknown", Representation: "unknown", Reason: "uncalibrated", ModelRevision: modelRevision}
 	if e = s.finish(ctx, *j, decision, ""); e != nil {
 		t.Fatal(e)
 	}
@@ -258,7 +259,7 @@ func TestClassificationQueueRetryAndIdentity(t *testing.T) {
 		t.Fatal(e)
 	}
 	current, e = Get(ctx, db, "a", "p", "r")
-	if e != nil || current.Status != "needs_review" || current.Profile != "A" {
+	if e != nil || current.Status != "needs_review" || current.Profile != "A" || current.Digest != "git:"+modelRevision {
 		t.Fatalf("restored profile: %+v %v", current, e)
 	}
 	rows, e := s.ListByIDs(ctx, "a", "p", []string{"secret", "r"})

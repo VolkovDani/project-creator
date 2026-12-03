@@ -128,3 +128,18 @@ func TestRecordClassifierManagedRuntimeRequiresExplicitPinAndEndpoint(t *testing
 		t.Fatal("managed route accepted unknown runtime")
 	}
 }
+
+func TestManagedVLLMRevisionConfiguration(t *testing.T) {
+	const profile = "vllm.review.2c571f91caf64c47b6ca6bd3adc1daa07dbb84ead8e9489758498cc7e11e533d"
+	env := map[string]string{
+		"PROJECT_CREATOR_RECORD_CLASSIFIER":         "systemone-review",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_RUNTIME": "managed",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_URL":     "http://models-configurator/v1",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL":   "d3-mini",
+		"PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE": profile,
+	}
+	classifier, err := configuredRecordClassifier(func(key string) string { return env[key] })
+	if err != nil || classifier.Digest() != profile || classifier.Model() != "d3-mini" {
+		t.Fatalf("managed profile without a duplicate artifact pin: %v, %v", classifier, err)
+	}
+}

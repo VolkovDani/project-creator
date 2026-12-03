@@ -116,20 +116,22 @@ func NewSystemOne(base, model, digest, version string) (*Adapter, error) {
 }
 
 func newAdapter(base, model, digest, managedID, ollamaVersion string) (*Adapter, error) {
-	digest = strings.TrimPrefix(digest, "sha256:")
-	rawDigest, err := hex.DecodeString(digest)
-	if err != nil || len(rawDigest) != sha256.Size {
-		return nil, errors.New("record classifier requires a full SHA256 digest")
+	vllm := strings.HasPrefix(managedID, "vllm.")
+	if digest != "" || !vllm {
+		rawDigest, err := hex.DecodeString(strings.TrimPrefix(digest, "sha256:"))
+		if err != nil || len(rawDigest) != sha256.Size {
+			return nil, errors.New("record classifier requires a full SHA256 digest")
+		}
+		digest = hex.EncodeToString(rawDigest)
 	}
 	tag := strings.ToLower(model)
-	if strings.HasPrefix(managedID, "vllm.") {
+	if vllm {
 		if !vllmModelID.MatchString(model) {
 			return nil, errors.New("record classifier requires the configured vLLM model ID")
 		}
 	} else if !modelTag.MatchString(model) || strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud") {
 		return nil, errors.New("record classifier requires an explicit local model:tag")
 	}
-	digest = hex.EncodeToString(rawDigest)
 	var questions map[string]question
 	if err := json.Unmarshal(flatQuestions, &questions); err != nil {
 		return nil, err
@@ -145,9 +147,15 @@ func newAdapter(base, model, digest, managedID, ollamaVersion string) (*Adapter,
 	}, nil
 }
 
-func (a *Adapter) Profile() string         { return a.profile }
-func (a *Adapter) Model() string           { return a.model }
-func (a *Adapter) Digest() string          { return a.digest }
+func (a *Adapter) Profile() string { return a.profile }
+func (a *Adapter) Model() string   { return a.model }
+func (a *Adapter) Digest() string {
+	if a.digest == "" {
+		// The manager profile includes the model revision and is available before inference.
+		return a.managedID
+	}
+	return a.digest
+}
 func (a *Adapter) QuestionVersion() string { return questionVersion }
 
 type runtimeError int
@@ -323,13 +331,17 @@ func (a *Adapter) systemOneDecision(ctx context.Context, q question, source stri
 	return res.Answers["classification"], res.Usage, "", nil
 }
 
-func (a *Adapter) axis(ctx context.Context, axis, source string, contextLimit int) ([]classification.Alternative, string, error) {
+func (a *Adapter) axis(ctx context.Context, axis, source string, contextLimit int, revision *string) ([]classification.Alternative, string, error) {
 	q := a.questions[axis]
-	decide := a.systemOneDecision
-	if a.managedID != "" {
-		decide = a.managedDecision
+	var ans answer
+	var tokens usage
+	var reason string
+	var err error
+	if a.managedID == "" {
+		ans, tokens, reason, err = a.systemOneDecision(ctx, q, source)
+	} else {
+		ans, tokens, reason, err = a.managedDecision(ctx, q, source, revision)
 	}
-	ans, tokens, reason, err := decide(ctx, q, source)
 	if err != nil || reason != "" {
 		return nil, reason, err
 	}
@@ -391,7 +403,7 @@ func (a *Adapter) Classify(ctx context.Context, source string) (classification.P
 		}
 	}
 	for _, axis := range []string{"semantic", "representation"} {
-		options, reason, err := a.axis(ctx, axis, source, contextLimit)
+		options, reason, err := a.axis(ctx, axis, source, contextLimit, &result.ModelRevision)
 		if err != nil {
 			return classification.Prediction{}, err
 		}

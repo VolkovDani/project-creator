@@ -43,7 +43,7 @@ func TestManagedDecisionMatchesDirectReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []string{
-		"valid", "wrong_model", "wrong_digest", "invalid_scores", "invalid_usage", "conflicting_reason", "unknown_reason",
+		"valid", "wrong_model", "wrong_digest", "mixed_pins", "invalid_scores", "invalid_usage", "conflicting_reason", "unknown_reason",
 		"reserved_token", "input_limit", "outside_training_context", "partial_result",
 	} {
 		t.Run(test, func(t *testing.T) {
@@ -72,6 +72,8 @@ func TestManagedDecisionMatchesDirectReview(t *testing.T) {
 					response["model"] = Model
 				case "wrong_digest":
 					response["digest"] = d3Digest
+				case "mixed_pins":
+					response["revision"] = strings.Repeat("a", 40)
 				case "invalid_scores":
 					ans["probabilities"].(map[string]float64)["a"] = 0.4
 				case "conflicting_reason":
@@ -105,7 +107,7 @@ func TestManagedDecisionMatchesDirectReview(t *testing.T) {
 			}
 			got, err := managed.Classify(context.Background(), testManagedSource)
 			switch test {
-			case "wrong_model", "wrong_digest", "invalid_scores", "invalid_usage", "conflicting_reason", "unknown_reason":
+			case "wrong_model", "wrong_digest", "mixed_pins", "invalid_scores", "invalid_usage", "conflicting_reason", "unknown_reason":
 				if err == nil || calls.Load() != 1 {
 					t.Fatalf("accepted invalid response: %+v, %v, %d calls", got, err, calls.Load())
 				}
@@ -256,5 +258,58 @@ func TestManagedVLLMDecisionIdentity(t *testing.T) {
 	}
 	if _, err := NewManaged("https://external.example/v1", id, model, digest); err == nil {
 		t.Fatal("accepted remote manager")
+	}
+}
+
+func TestManagedRevisionDecisions(t *testing.T) {
+	const id = "vllm.review." + d3Digest
+	const revision = "df99bf4ca4418bc6908ee68e9b7479af1f3b8800"
+	for _, tc := range []struct {
+		name, first, second, digest string
+		valid                       bool
+	}{
+		{"revision", revision, revision, "", true},
+		{"missing revision", "", "", "", false},
+		{"mutable revision", "main", "main", "", false},
+		{"uppercase revision", strings.ToUpper(revision), "", "", false},
+		{"mixed pins", revision, revision, Digest, false},
+		{"inconsistent revisions", revision, strings.Repeat("a", 40), "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				if _, ok := req["digest"]; ok {
+					t.Error("unexpected request digest")
+				}
+				if _, ok := req["revision"]; ok {
+					t.Error("unexpected request revision")
+				}
+				rev := tc.first
+				if calls.Add(1) == 2 {
+					rev = tc.second
+				}
+				response := map[string]string{"model": id, "reason": "input_limit", "revision": rev}
+				if tc.digest != "" {
+					response["digest"] = tc.digest
+				}
+				json.NewEncoder(w).Encode(response)
+			}))
+			defer server.Close()
+			adapter, err := NewManaged(server.URL+"/v1", id, "d3-mini", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := adapter.Classify(t.Context(), testManagedSource)
+			if tc.valid && got.ModelRevision != revision {
+				t.Errorf("wrong revision %q", got.ModelRevision)
+			}
+			if tc.valid != (err == nil) {
+				t.Fatalf("prediction %+v, error %v", got, err)
+			}
+		})
 	}
 }

@@ -118,6 +118,15 @@ class ConfigTests(unittest.TestCase):
                     config.validate_providers('remote')
                 self.assertNotIn('private', str(error.exception))
 
+    def test_revision_pinned_vllm_uses_cluster_service(self):
+        config = cli.Config(self.root)
+        settings = managed_classifier_settings('http://models-configurator/v1')
+        settings.update(PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE='vllm.review.' + 'c'*64,
+                        PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL='vllm-sr/d3-mini')
+        del settings['PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST']
+        config.update_env(settings)
+        config.validate_providers('remote')
+
     def test_managed_classifier_allows_explicit_loopback_api(self):
         config = cli.Config(self.root)
         config.update_env(managed_classifier_settings('http://127.0.0.1:8317/v1'))

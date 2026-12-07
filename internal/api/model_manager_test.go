@@ -36,7 +36,7 @@ func startTestModelManager(t *testing.T, binary, upstream string) (base, chat, e
 
 type testManagerModel struct{ ID, Role string }
 
-func startTestManager(t *testing.T, binary string, profiles []map[string]string, env []string) (string, []testManagerModel) {
+func startTestManager(t *testing.T, binary string, profiles any, env []string) (string, []testManagerModel) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"models": profiles})
 	if err != nil {

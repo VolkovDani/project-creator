@@ -561,6 +561,8 @@ Open the **Model token limits** page from the **Technical** overview or its side
 
 The prompt check includes the instructions, source text and response schema. Managed NPU profiles use the manager's tokenizer. Providers without exact token counts use an estimate, which the settings show alongside the model. The provider or profile can apply a lower ceiling. When a prompt exceeds a configured cap, Project Creator rejects the request without cutting source text. Validated results already in the cache can still be reused.
 
+For a managed vLLM chat profile, set its response ceiling with `max_completion_tokens` in Models Configurator. The settings page accepts an explicit response budget up to the profile ceiling. vLLM applies its model configuration and the context remaining after the prompt when it generates a response. The default stays at 1024 when the field is empty, subject to a lower ceiling in Models Configurator. Profiles without a published ceiling keep the previous behavior. The response setting applies to generation and leaves prompt validation in place.
+
 Update and restart the bundled Unix-socket NPU runtime before setting overrides for it. Managed NPU profiles need exact token counting from Models Configurator. With managed Ollama, the assistant can fall back to a local estimate for prompt size if the manager cannot count that profile. A response override for a managed classification assessment requires the manager to report the profile's response ceiling.
 
 ### Process graphs

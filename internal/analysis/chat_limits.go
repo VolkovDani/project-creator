@@ -75,7 +75,7 @@ func checkEstimatedPrompt(messages []map[string]string, schema map[string]any, c
 
 type compatibleChatLimits struct {
 	chatModelLimits
-	managedNPU, managedOllama bool
+	managedNPU, managedOllama, managedVLLM bool
 }
 
 func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *compatibleChatLimits {
@@ -87,11 +87,17 @@ func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *c
 	}
 	limits := &compatibleChatLimits{
 		chatModelLimits: newChatModelLimits(model, counting, "compatible\n"+client.Identity()),
-		managedNPU:      npu, managedOllama: localManagedChat && strings.HasPrefix(model, "ollama."),
+		managedNPU:      npu,
+		managedOllama:   localManagedChat && strings.HasPrefix(model, "ollama."),
+		managedVLLM:     strings.HasPrefix(model, "vllm.") && managedChatModelID.MatchString(model),
 	}
 	if limits.managedOllama || limits.managedNPU {
 		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {
 			return managedProfileBudget(ctx, client, limits.managedOllama)
+		}
+	} else if limits.managedVLLM {
+		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {
+			return chatlimit.Budget{MaxResponseTokens: managedVLLMResponseCeiling(ctx, client)}
 		}
 	}
 	return limits
@@ -144,13 +150,45 @@ func (l *compatibleChatLimits) complete(ctx context.Context, client *oaicompat.C
 	return completeCompatibleChat(ctx, client, body)
 }
 
+func managedVLLMResponseCeiling(ctx context.Context, client *oaicompat.Client) int {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var inventory struct {
+		Data []struct {
+			ID                  string `json:"id"`
+			Provider            string `json:"provider"`
+			Role                string `json:"role"`
+			MaxCompletionTokens int    `json:"max_completion_tokens"`
+		} `json:"data"`
+	}
+	if err := client.Get(ctx, "/models", &inventory); err != nil {
+		return 0
+	}
+	for _, profile := range inventory.Data {
+		if profile.ID == client.Model() && profile.Provider == "vllm" && profile.Role == "chat" && profile.MaxCompletionTokens > 0 {
+			// The settings API represents token counts with GraphQL Int.
+			return min(profile.MaxCompletionTokens, math.MaxInt32)
+		}
+	}
+	return 0
+}
+
+// The manager retains its original request limit for managed Ollama and NPU.
+const legacyManagerMaxResponseTokens = 16384
+
 func (l *compatibleChatLimits) prepare(ctx context.Context, client *oaicompat.Client, body *compatibleChatRequest, limits chatlimit.Limits, requireProviderBudget bool) error {
 	defaultResponse := body.MaxCompletionTokens
 	response := capTokens(defaultResponse, limits.ResponseTokens)
+	if l.managedVLLM && limits.ResponseTokens > 0 {
+		if ceiling := managedVLLMResponseCeiling(ctx, client); ceiling > 0 {
+			response = min(ceiling, limits.ResponseTokens)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if l.managedNPU || l.managedOllama {
-		// The existing manager API rejects any cap above its protocol limit.
-		const managerMaxResponseTokens = 16384
-		response = min(response, managerMaxResponseTokens)
+		response = min(response, legacyManagerMaxResponseTokens)
 	}
 	prompt := limits.PromptTokens
 	if l.managedOllama {

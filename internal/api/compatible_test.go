@@ -30,6 +30,7 @@ func TestModelManagerWorkerIntegration(t *testing.T) {
 func exerciseCompatibleProviders(t *testing.T, managerBinary string) {
 	t.Helper()
 	var calls atomic.Int64
+	var rejectChat atomic.Bool
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var req struct {
@@ -56,6 +57,10 @@ func exerciseCompatibleProviders(t *testing.T, managerBinary string) {
 		case "/v1/chat/completions":
 			if req.Model != "chat" || r.Header.Get("Authorization") != "Bearer generation-key" || len(req.Messages) < 2 {
 				t.Error("incorrect chat configuration")
+				return
+			}
+			if rejectChat.Load() {
+				http.Error(w, "private provider detail with source and credentials", http.StatusTooManyRequests)
 				return
 			}
 			input := []byte(req.Messages[1].Content)
@@ -137,5 +142,22 @@ func exerciseCompatibleProviders(t *testing.T, managerBinary string) {
 	}
 	if calls.Load() != before {
 		t.Fatal("unauthorized request invoked remote provider")
+	}
+
+	rejectChat.Store(true)
+	if _, err := s.db.Exec(`INSERT INTO projects VALUES('failure','a','F','G','','now','now'); INSERT INTO requirements VALUES('f1','a','failure','Доставка по будням.',1,'now','now'),('f2','a','failure','Доставка по выходным.',1,'now','now')`); err != nil {
+		t.Fatal(err)
+	}
+	const want = "PROVIDER_HTTP_429"
+	if row := waitAPISummary(t, s, "token-a", "failure", "f1", "failed"); row["errorCode"] != want || row["text"] != "" {
+		t.Fatalf("expected sanitized summary failure %s with empty text, got errorCode=%v", want, row["errorCode"])
+	}
+	if res := authorized(`mutation{startProjectAnalysis(projectId:"failure",mode:"all"){id}}`); res["errors"] != nil {
+		t.Fatal(res)
+	}
+	run := waitAnalysis(t, authorized, "failure")
+	pairs := run["pairs"].([]any)
+	if run["status"] != "failed" || run["errorCode"] != want || len(pairs) != 1 || pairs[0].(map[string]any)["errorCode"] != want {
+		t.Fatalf("expected sanitized run and pair failures %s, got %v", want, run)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
 // OpenVINO talks only to an explicitly selected local Unix socket. The runtime
@@ -30,7 +32,7 @@ func NewOpenVINO(socket, profile string) (*OpenVINO, error) {
 	}}
 	provenance, key := npuPairProvenance(generationProvenance{Adapter: "openvino-npu-unix-v1", RuntimeProfile: profile})
 	limits := newChatModelLimits("OpenVINO NPU", "exact", "legacy-npu\n"+socket+"\n"+profile)
-	return &OpenVINO{chatModelLimits: limits, pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
+	return &OpenVINO{chatModelLimits: limits, pinnedProfile: profile, profile: key, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 func (o *OpenVINO) Profile() string    { return o.profile }
@@ -47,6 +49,9 @@ func (o *OpenVINO) request(ctx context.Context, method, path string, body []byte
 	}
 	response, err := o.client.Do(request)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
 		return npuFailure("NPU_UNAVAILABLE")
 	}
 	defer response.Body.Close()
@@ -63,19 +68,19 @@ func (o *OpenVINO) request(ctx context.Context, method, path string, body []byte
 				return npuFailure(failure.Code)
 			}
 		}
-		return errors.New("local NPU runtime rejected request; inspect runtime diagnostics")
+		return oaicompat.HTTPStatusError(response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 	if err != nil || len(data) > maxResponse {
-		return errors.New("invalid NPU response size")
+		return providerInvalidResponse
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
-		return errors.New("invalid NPU response")
+		return providerInvalidResponse
 	}
 	if decoder.Decode(new(any)) != io.EOF {
-		return errors.New("NPU response contains trailing data")
+		return providerInvalidResponse
 	}
 	return nil
 }

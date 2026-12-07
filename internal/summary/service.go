@@ -298,6 +298,8 @@ func summaryErrorCode(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, context.Canceled):
+		return "INTERRUPTED"
 	case errors.Is(err, analysis.ErrSummaryFormat):
 		return "INVALID_FORMAT"
 	case errors.Is(err, analysis.ErrSummaryText):
@@ -315,7 +317,7 @@ func summaryErrorCode(err error) string {
 	case errors.Is(err, analysis.ErrSummaryInputTooLong):
 		return "INPUT_TOO_LONG"
 	default:
-		return "GENERATION_FAILED"
+		return analysis.SummaryGenerationErrorCode(err)
 	}
 }
 
@@ -403,10 +405,10 @@ func (s *Service) process(j *job) {
 		provenance = s.sourceProvenance("material_omission")
 		e = nil
 	}
-	code := summaryErrorCode(e)
-	if ctx.Err() != nil {
-		code = "INTERRUPTED"
+	if cause := ctx.Err(); cause != nil {
+		e = cause
 	}
+	code := summaryErrorCode(e)
 	cancel()
 	<-watchDone
 	tx, e := s.db.BeginTx(s.ctx, nil)

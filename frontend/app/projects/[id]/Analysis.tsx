@@ -30,7 +30,7 @@ import {
   RetryProjectAnalysisDocument,
   StartProjectAnalysisDocument,
 } from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
+import { generationErrorMessage, type Locale, t } from '../../../lib/i18n';
 import { offsetConnection } from '../../../lib/infinite';
 import { Latest } from '../../../lib/latest';
 import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
@@ -73,6 +73,21 @@ const analysisErrorMessages: Record<string, string> = {
   SOURCE_CHANGED: 'analysis.error.SOURCE_CHANGED',
   GLOSSARY_CHANGED: 'analysis.error.GLOSSARY_CHANGED',
 };
+
+function analysisFailureMessage(locale: Locale, code: string) {
+  if (code === 'CANCELLED' || code === 'REPLACED') return null;
+  if (Object.hasOwn(analysisErrorMessages, code)) return t(locale, analysisErrorMessages[code]);
+  return generationErrorMessage(locale, code) ?? t(locale, 'analysis.failureHelp');
+}
+
+function pairFailureMessage(locale: Locale, code: string) {
+  const layaKey = layaPairErrorMessageKey(code);
+  if (layaKey) return t(locale, layaKey);
+  if (code === 'CANCELLED') return t(locale, 'analysis.pair.cancelled');
+  if (code === 'NOT_PROCESSED') return t(locale, 'analysis.pair.notProcessed');
+  return generationErrorMessage(locale, code) ?? t(locale, 'analysis.pair.failed');
+}
+
 type LiveRun = AnalysisRun & { revision: string };
 function liveRun(snapshot: AnalysisSnapshot): LiveRun {
   return {
@@ -526,17 +541,7 @@ function PairList({
               <p role="status">{t(locale, `analysis.pair.${pair.status}`)}</p>
             )}
             {pair.status === 'failed' && (
-              <p className="error">
-                {t(
-                  locale,
-                  layaPairErrorMessageKey(pair.errorCode) ||
-                    (pair.errorCode === 'CANCELLED'
-                      ? 'analysis.pair.cancelled'
-                      : pair.errorCode === 'NOT_PROCESSED'
-                        ? 'analysis.pair.notProcessed'
-                        : 'analysis.pair.failed'),
-                )}
-              </p>
+              <p className="error">{pairFailureMessage(locale, pair.errorCode)}</p>
             )}
             <Group
               id={`analysis-pair:${run.id}:${pair.id}`}
@@ -814,6 +819,8 @@ export default function Analysis({
   }
   const heading = `analysis-heading-${encodeURIComponent(projectId)}`;
   const status = busy ? 'running' : run?.status;
+  const failureMessage =
+    run?.status === 'failed' ? analysisFailureMessage(locale, run.errorCode) : null;
   const statusKey =
     status === 'running'
       ? 'analysis.status.running'
@@ -1126,13 +1133,7 @@ export default function Analysis({
         )}
       {run?.errorCode === 'CANCELLED' && <p>{t(locale, 'analysis.cancelledHelp')}</p>}
       {run?.errorCode === 'REPLACED' && <p>{t(locale, 'analysis.replaced')}</p>}
-      {run?.status === 'failed' && analysisErrorMessages[run.errorCode] && (
-        <p>{t(locale, analysisErrorMessages[run.errorCode])}</p>
-      )}
-      {run?.status === 'failed' &&
-        !['CANCELLED', 'REPLACED', ...Object.keys(analysisErrorMessages)].includes(
-          run.errorCode,
-        ) && <p>{t(locale, 'analysis.failureHelp')}</p>}
+      {failureMessage && <p>{failureMessage}</p>}
       {retryable && <p>{t(locale, 'analysis.retryFailedHelp')}</p>}
       {run && (
         <>

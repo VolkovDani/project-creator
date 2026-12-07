@@ -703,6 +703,9 @@ test('all verdict groups have counts and collapse without changing source snapsh
     'Ошибки обработки: 1',
   ])
     await expect(area.getByText(text, { exact: true })).toBeVisible();
+  const failed = area.getByRole('group', { name: /^Ошибки обработки/ });
+  await expandGroup(failed);
+  await expect(failed.getByText(/Причина неизвестна.*журналы службы модели/)).toBeVisible();
   const compatible = area.getByRole('group', { name: /^Противоречий не обнаружено(?:: \d+)?$/ });
   await expandGroup(compatible);
   await expandPair(compatible);
@@ -719,6 +722,32 @@ test('all verdict groups have counts and collapse without changing source snapsh
   await expect(collision.getByText('right · Версия 2', { exact: true })).toBeVisible();
   await collision.getByRole('link', { name: 'Перейти к требованию' }).last().click();
   await expect(page).toHaveURL(/#requirement-right$/);
+});
+
+test('model request errors explain why a run and its active pair failed', async ({ page }) => {
+  await fixture(
+    page,
+    complete({
+      status: 'failed',
+      outcome: '',
+      errorCode: 'PROVIDER_HTTP_401',
+      totalPairs: 2,
+      processedPairs: 1,
+      pairs: [
+        { ...candidate('failed', 0, 'failed'), errorCode: 'PROVIDER_HTTP_401' },
+        { ...candidate('untouched', 1, 'failed'), errorCode: 'NOT_PROCESSED' },
+      ],
+    }),
+  );
+  await page.goto('/projects/demo/analysis');
+  const area = analysisRegion(page);
+  await expect(area.getByText(/HTTP 401.*данные для входа/)).toBeVisible();
+  const failed = area.getByRole('group', { name: /^Ошибки обработки/ });
+  await expandGroup(failed);
+  await expect(failed.getByRole('article', { name: 'Пара 1' }).getByText(/HTTP 401/)).toBeVisible();
+  await expect(
+    failed.getByRole('article', { name: 'Пара 2' }).getByText(/Пара ещё не проверялась/),
+  ).toBeVisible();
 });
 
 test('pair completion moves cards in two clients and progress survives reload and reconnect reset', async ({

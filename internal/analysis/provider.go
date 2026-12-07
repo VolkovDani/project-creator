@@ -21,6 +21,7 @@ import (
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/glossary"
+	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
 type Source struct {
@@ -153,7 +154,7 @@ func NewOllama(baseURL, model, digest string) (*Ollama, error) {
 	limits.model.ReadBudget = func(context.Context) chatlimit.Budget {
 		return chatlimit.Budget{MaxPromptTokens: ollamaContextTokens - ollamaResponseTokens, MaxResponseTokens: ollamaResponseTokens}
 	}
-	return &Ollama{chatModelLimits: limits, baseURL: baseURL, model: model, digest: digest, profile: profile, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects disabled") }}}, nil
+	return &Ollama{chatModelLimits: limits, baseURL: baseURL, model: model, digest: digest, profile: profile, provenance: provenance, client: &http.Client{Transport: transport, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (o *Ollama) Profile() string    { return o.profile }
 func (o *Ollama) Provenance() string { return o.provenance }
@@ -165,18 +166,24 @@ func (o *Ollama) request(ctx context.Context, method, path string, body []byte, 
 	req.Header.Set("Content-Type", "application/json")
 	response, err := o.client.Do(req)
 	if err != nil {
-		return errors.New("local analysis runtime unavailable or request cancelled")
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return oaicompat.ErrUnavailable
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return errors.New("local analysis runtime rejected request")
+		return oaicompat.HTTPStatusError(response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 	if err != nil || len(data) > maxResponse {
-		return errors.New("invalid local analysis response size")
+		return providerInvalidResponse
 	}
 	if err = json.Unmarshal(data, out); err != nil {
-		return errors.New("invalid local analysis response")
+		return providerInvalidResponse
 	}
 	return nil
 }
@@ -196,15 +203,15 @@ func (o *Ollama) verify(ctx context.Context) error {
 	for _, model := range response.Models {
 		if model.Name == o.model || model.Model == o.model {
 			if model.RemoteHost != "" || model.RemoteModel != "" {
-				return errors.New("remote analysis models are disabled")
+				return modelUnavailable
 			}
 			if strings.TrimPrefix(model.Digest, "sha256:") != o.digest {
-				return errors.New("analysis model digest changed; configure a new profile")
+				return modelUnavailable
 			}
 			return nil
 		}
 	}
-	return errors.New("pinned analysis model is not installed locally")
+	return modelUnavailable
 }
 func validSource(s Source) bool {
 	return s.ID != "" && len(s.ID) <= 200 && utf8.ValidString(s.ID) && !strings.ContainsAny(s.ID, "\r\n") && s.Version > 0 && s.Version <= 2147483647 && utf8.ValidString(s.Text) && strings.TrimSpace(s.Text) != "" && utf8.RuneCountInString(s.Text) <= contracts.RequirementRules()["text"].MaxLength

@@ -491,6 +491,17 @@ Open `http://127.0.0.1:3000`. The Next.js server forwards GraphQL requests to
 This is a local single-user mode: do not expose the interface to the internet
 without separate authentication and access control.
 
+To serve the frontend under `/project-creator`, set the build argument
+`PROJECT_CREATOR_BASE_PATH=/project-creator` when building `frontend/Dockerfile`.
+For a gateway that uses the BFF's `XSRF-TOKEN` cookie, also build with
+`PROJECT_CREATOR_BFF_CSRF=1`. Keep `/login` on the same origin so the browser
+can obtain the CSRF cookie when needed. Route `/project-creator` and its children
+to Next.js with the prefix and browser `Host` intact. Send the frontend's HTTP
+probes to `/project-creator` and let the gateway stream `/project-creator/api/events`
+without a whole-request timeout. Set `PROJECT_CREATOR_GRAPHQL_URL` to the Go
+service's internal `/graphql` endpoint. The Go service uses a workspace token,
+so the gateway session controls access to the shared workspace.
+
 The workspace opens in dark mode on the first visit and restores an explicitly selected theme on later visits. Both themes use the same semantic tokens from `frontend/app/tokens.css`. Text passages have a reading measure, while tables and analysis panels use the available workspace width.
 
 The project menu follows the working order Overview, Requirements, Classification, Glossary, Process graphs and Analysis. Hover over a help icon or focus it with Tab to see what the section does. Press Escape to dismiss the tooltip. Open the **Technical section** to review analysis history, manage scheduled deletions, check automatic indexing or retry a failed record. The existing indexing URL still opens directly. The menu can be collapsed on desktop and opened when needed on mobile.

@@ -1,6 +1,30 @@
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { print } from 'graphql';
 import { TaggedCache } from './cache.ts';
+import { publicPath } from './publicPath.ts';
+
+let csrfBootstrap: Promise<void> | undefined;
+
+function csrfCookie() {
+  return document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/)?.[1];
+}
+
+async function bffCSRFToken() {
+  const token = csrfCookie();
+  if (token) return token;
+
+  // Spring Security saves its CSRF cookie when rendering the BFF login page.
+  csrfBootstrap ??= fetch('/login', { cache: 'no-store', redirect: 'manual' })
+    .then(async (response) => {
+      await response.body?.cancel();
+    })
+    .finally(() => {
+      csrfBootstrap = undefined;
+    });
+  await csrfBootstrap;
+  return csrfCookie();
+}
+
 export const clientCache = new TaggedCache();
 let unauthorized = false;
 let sessionEpoch = 0;
@@ -43,9 +67,18 @@ export async function query<T, V>(
   const operation = document.definitions.find((def) => def.kind === 'OperationDefinition');
   const mutation = operation?.kind === 'OperationDefinition' && operation.operation === 'mutation';
   const load = async () => {
-    const response = await fetch('/api/graphql', {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (
+      process.env.NEXT_PUBLIC_PROJECT_CREATOR_BFF_CSRF === '1' &&
+      typeof globalThis.document !== 'undefined'
+    ) {
+      const token = await bffCSRFToken();
+      ensureSession(epoch);
+      if (token) headers['X-XSRF-TOKEN'] = token;
+    }
+    const response = await fetch(publicPath('/api/graphql'), {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({
         query: source,
         variables,

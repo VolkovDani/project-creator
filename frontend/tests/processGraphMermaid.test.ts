@@ -46,6 +46,17 @@ const draft = (nodes: GraphDraft['nodes'], edges: GraphDraft['edges']): GraphDra
   sourceCount: 2,
 });
 
+test('includes the frontend base path in absolute citation links', (t) => {
+  const prefix = process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH;
+  process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH = '/project-creator';
+  t.after(() => {
+    if (prefix === undefined) delete process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH;
+    else process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH = prefix;
+  });
+  const diagram = processGraphMermaid(draft([action, actor], [needs]), 'p', origin, translateKind);
+  assert.match(diagram, /https:\/\/requirements\.example:3100\/project-creator\/projects\/p\//);
+});
+
 test('exports each card and directed connection, with labels escaped for Mermaid', () => {
   const diagram = processGraphMermaid(
     draft(

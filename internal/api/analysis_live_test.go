@@ -11,8 +11,8 @@ func TestAnalysisEventsCoalesceToAuthorizedLatestSnapshot(t *testing.T) {
 	if err := db.QueryRow(`SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 29 {
-		t.Fatalf("migration version = %d, want 29", version)
+	if version != 30 {
+		t.Fatalf("migration version = %d, want 30", version)
 	}
 	if _, err := db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now')`); err != nil {
 		t.Fatal(err)

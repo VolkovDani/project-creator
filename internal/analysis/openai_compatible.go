@@ -195,6 +195,7 @@ type compatibleChatRequest struct {
 	Messages            []map[string]string `json:"messages"`
 	Stream              bool                `json:"stream"`
 	MaxCompletionTokens int                 `json:"max_completion_tokens,omitempty"`
+	ThinkingTokenBudget *int                `json:"thinking_token_budget,omitempty"`
 	ResponseFormat      compatibleFormat    `json:"response_format"`
 }
 

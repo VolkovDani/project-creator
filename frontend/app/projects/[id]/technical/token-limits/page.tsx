@@ -18,7 +18,8 @@ import styles from './ChatModelLimits.module.css';
 const limitsTag = 'chat-model-limits';
 const fields = ['promptTokens', 'responseTokens'] as const;
 const roles = new Set(['analysis', 'summaries']);
-type Field = (typeof fields)[number];
+const thinkingField = 'thinkingTokenBudget';
+type Field = (typeof fields)[number] | typeof thinkingField;
 type FieldError = SetChatModelLimitMutation['setChatModelLimit']['fieldErrors'][number];
 
 export default function TokenLimitsPage() {
@@ -109,7 +110,37 @@ function ModelForm({
           total: model.contextTokens.toLocaleString(locale),
         })
       : '';
-  const changed = fields.some((field) => value(field) !== savedValue(field));
+  const savedThinking =
+    model.thinkingTokenBudget == null
+      ? 'inherit'
+      : model.thinkingTokenBudget === constraints.minThinkingTokens
+        ? 'off'
+        : String(model.thinkingTokenBudget);
+  const thinking = draft.thinkingTokenBudget ?? savedThinking;
+  const mode = thinking === 'inherit' || thinking === 'off' ? thinking : 'custom';
+  const profileThinkingMax = model.maxThinkingTokenBudget ?? 0;
+  const supportsNumeric =
+    model.supportsThinkingBudget && profileThinkingMax >= constraints.minTokens;
+  const thinkingChanged = thinking !== savedThinking;
+  const thinkingMax = Math.min(
+    profileThinkingMax,
+    model.maxResponseTokens == null ? constraints.maxTokens : model.maxResponseTokens - 1,
+    Number.isInteger(responseReserve) && responseReserve != null && responseReserve > 0
+      ? responseReserve - 1
+      : constraints.maxTokens,
+  );
+  const thinkingErrors = errors.filter((error) => error.path.at(-1) === thinkingField);
+  const thinkingHints = [
+    `${id}-thinking-hint`,
+    ...(thinkingErrors.length ? [`${id}-thinking-error`] : []),
+  ].join(' ');
+  const changed = thinkingChanged || fields.some((field) => value(field) !== savedValue(field));
+
+  function edit(field: Field, nextValue: string) {
+    setDraft({ ...draft, [field]: nextValue });
+    setErrors(errors.filter((error) => error.path.at(-1) !== field));
+    setStatus('idle');
+  }
 
   async function save(input: ChatModelLimitInput) {
     setStatus('saving');
@@ -139,22 +170,40 @@ function ModelForm({
     event.preventDefault();
     const input: ChatModelLimitInput = {};
     const invalid: FieldError[] = [];
-    for (const field of fields) {
+    const numericFields: readonly Field[] =
+      mode === 'custom' && supportsNumeric ? [...fields, thinkingField] : fields;
+    for (const field of numericFields) {
       const control = event.currentTarget.elements.namedItem(field);
       if (!(control instanceof HTMLInputElement)) return;
+      const min = Number(control.min);
+      const max = Number(control.max);
       if (!control.validity.valid) {
         invalid.push({
           path: ['input', field],
           code: 'INVALID_RANGE',
-          messageKey: 'chatLimits.invalidTokens',
+          messageKey: max < min ? 'chatLimits.thinkingNoRoom' : 'chatLimits.invalidTokens',
           params: [
-            { key: 'min', value: constraints.minTokens },
-            { key: 'max', value: Number(control.max) },
+            { key: 'min', value: min },
+            { key: 'max', value: max },
           ],
         });
-      } else {
+      } else if (field !== thinkingField || thinkingChanged) {
         input[field] = control.value === '' ? null : control.valueAsNumber;
       }
+    }
+    if (thinkingChanged && mode === 'inherit') {
+      input.thinkingTokenBudget = null;
+    } else if (thinkingChanged && mode === 'off' && model.supportsThinkingBudget) {
+      input.thinkingTokenBudget = constraints.minThinkingTokens;
+    } else if (thinkingChanged && !supportsNumeric) {
+      invalid.push({
+        path: ['input', thinkingField],
+        code: 'UNSUPPORTED',
+        messageKey: model.supportsThinkingBudget
+          ? 'chatLimits.thinkingToggleOnly'
+          : 'chatLimits.thinkingUnsupported',
+        params: [],
+      });
     }
     if (invalid.length) {
       setErrors(invalid);
@@ -198,11 +247,7 @@ function ModelForm({
                     value={value(field)}
                     aria-invalid={fieldErrors.length > 0 || undefined}
                     aria-describedby={fieldErrors.length > 0 ? `${rangeId} ${errorId}` : rangeId}
-                    onChange={(event) => {
-                      setDraft({ ...draft, [field]: event.currentTarget.value });
-                      setErrors(errors.filter((error) => error.path.at(-1) !== field));
-                      setStatus('idle');
-                    }}
+                    onChange={(event) => edit(field, event.currentTarget.value)}
                   />
                 </label>
                 <small className="muted" id={rangeId}>
@@ -221,14 +266,103 @@ function ModelForm({
             );
           })}
         </div>
+        <div className={styles.thinking}>
+          {(model.supportsThinkingBudget ||
+            savedThinking !== 'inherit' ||
+            thinking !== 'inherit') && (
+            <label>
+              {t(locale, 'chatLimits.thinkingLabel')}
+              <select
+                value={mode}
+                aria-describedby={thinkingHints}
+                aria-invalid={thinkingErrors.length > 0 || undefined}
+                onChange={(event) => {
+                  const nextMode = event.currentTarget.value;
+                  edit(thinkingField, nextMode === 'custom' ? '' : nextMode);
+                }}
+              >
+                <option value="inherit">{t(locale, 'chatLimits.thinkingInherit')}</option>
+                {(model.supportsThinkingBudget || mode === 'off') && (
+                  <option value="off" disabled={!model.supportsThinkingBudget}>
+                    {t(locale, 'chatLimits.thinkingOff')}
+                  </option>
+                )}
+                {(supportsNumeric || mode === 'custom') && (
+                  <option value="custom" disabled={!supportsNumeric}>
+                    {supportsNumeric
+                      ? t(locale, 'chatLimits.thinkingCustom')
+                      : t(locale, 'chatLimits.thinkingStale', { tokens: thinking })}
+                  </option>
+                )}
+              </select>
+            </label>
+          )}
+          <small className="muted" id={`${id}-thinking-hint`}>
+            {model.supportsThinkingBudget ? (
+              <>
+                {model.defaultThinkingTokenBudget == null
+                  ? t(locale, 'chatLimits.thinkingDefaultUnknown')
+                  : model.defaultThinkingTokenBudget === constraints.minThinkingTokens
+                    ? t(locale, 'chatLimits.thinkingDefaultOff')
+                    : t(locale, 'chatLimits.thinkingDefault', {
+                        tokens: model.defaultThinkingTokenBudget.toLocaleString(locale),
+                      })}{' '}
+                {supportsNumeric
+                  ? t(locale, 'chatLimits.thinkingMax', {
+                      max: profileThinkingMax.toLocaleString(locale),
+                    })
+                  : t(locale, 'chatLimits.thinkingToggleOnly')}
+              </>
+            ) : (
+              t(locale, 'chatLimits.thinkingUnsupported')
+            )}
+          </small>
+          {mode === 'custom' && supportsNumeric && (
+            <div>
+              <label>
+                {t(locale, 'chatLimits.thinkingTokens')}
+                <input
+                  name={thinkingField}
+                  type="number"
+                  min={constraints.minTokens}
+                  max={thinkingMax}
+                  step={1}
+                  required
+                  value={thinking}
+                  onChange={(event) => edit(thinkingField, event.currentTarget.value)}
+                  aria-invalid={thinkingErrors.length > 0 || undefined}
+                  aria-describedby={`${id}-thinking-range ${thinkingHints}`}
+                />
+              </label>
+              <small className="muted" id={`${id}-thinking-range`}>
+                {thinkingMax >= constraints.minTokens
+                  ? t(locale, 'chatLimits.thinkingRange', {
+                      max: thinkingMax.toLocaleString(locale),
+                    })
+                  : t(locale, 'chatLimits.thinkingNoRoom')}
+              </small>
+            </div>
+          )}
+          {thinkingErrors.length > 0 && (
+            <p id={`${id}-thinking-error`} className="error" role="alert">
+              {thinkingErrors.map((error) => fieldErrorMessage(locale, error)).join(' ')}
+            </p>
+          )}
+        </div>
         <div className={styles.actions}>
           <button type="submit" disabled={!changed}>
             {t(locale, 'requirements.save')}
           </button>
           <button
             type="button"
-            disabled={fields.every((field) => value(field) === '' && model[field] == null)}
-            onClick={() => void save({ promptTokens: null, responseTokens: null })}
+            disabled={
+              savedThinking === 'inherit' &&
+              mode === 'inherit' &&
+              fields.every((field) => value(field) === '' && model[field] == null)
+            }
+            onClick={() =>
+              void save({ promptTokens: null, responseTokens: null, thinkingTokenBudget: null })
+            }
           >
             {t(locale, 'chatLimits.restore')}
           </button>
@@ -236,7 +370,11 @@ function ModelForm({
         {status === 'saving' && <p role="status">{t(locale, 'app.loading')}</p>}
         {status === 'saved' && <p role="status">{t(locale, 'chatLimits.saved')}</p>}
         {(status === 'failed' ||
-          errors.some((error) => !fields.some((field) => error.path.at(-1) === field))) && (
+          errors.some(
+            (error) =>
+              error.path.at(-1) !== thinkingField &&
+              !fields.some((field) => error.path.at(-1) === field),
+          )) && (
           <p className="error" role="alert">
             {t(locale, 'chatLimits.saveError')}
           </p>

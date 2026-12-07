@@ -174,6 +174,79 @@ func TestVLLMSummaryUsesConfiguredResponseLimitWithinManagerCeiling(t *testing.T
 	}
 }
 
+func TestVLLMReasoningOverrideRespectsCurrentProfileAndCompletionBudget(t *testing.T) {
+	const id = "vllm.nemotron-lightning." + pinnedDigest
+	profile := map[string]any{"id": id, "provider": "vllm", "role": "chat", "max_completion_tokens": 256}
+	raw := make(chan map[string]any, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{profile}})
+		case "/v1/chat/completions":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			raw <- body
+			writeCompatibleTestCompletion(w, "{}")
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	model, err := NewOpenAICompatible(server.URL+"/v1", id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := 512
+	limits := chatlimit.Limits{ThinkingTokenBudget: &selected}
+	model.SetChatLimits(func(context.Context, string) (chatlimit.Limits, error) { return limits, nil })
+	messages := []map[string]string{{"role": "user", "content": "Test"}}
+	schema := map[string]any{"type": "object"}
+	call := func() error { _, err := model.chat(t.Context(), messages, "fixture", schema); return err }
+	// A saved override must not silently turn into unlimited reasoning if support disappears.
+	if err := call(); !errors.Is(err, errChatBudgetUnavailable) || len(raw) > 0 {
+		t.Fatalf("missing capability: %v", err)
+	}
+	profile["reasoning"] = map[string]int{"max_thinking_token_budget": 400}
+	if budget := model.ChatModel().Budget(t.Context()); budget.DefaultThinkingTokenBudget == nil || *budget.DefaultThinkingTokenBudget != 255 {
+		t.Fatalf("the manager inherits its reasoning ceiling when no separate default is configured: %+v", budget)
+	}
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-raw)["thinking_token_budget"]; got != float64(255) {
+		t.Fatalf("profile completion cap should leave a token for the answer: %v", got)
+	}
+	limits.ResponseTokens = 100
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-raw)["thinking_token_budget"]; got != float64(99) {
+		t.Fatalf("lower request cap: %v", got)
+	}
+	limits.ResponseTokens = 0
+	profile["reasoning"] = map[string]int{"max_thinking_token_budget": 32}
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-raw)["thinking_token_budget"]; got != float64(32) {
+		t.Fatalf("lower model reasoning cap: %v", got)
+	}
+	profile["reasoning"] = map[string]int{}
+	if err := call(); !errors.Is(err, errChatBudgetUnavailable) || len(raw) > 0 {
+		t.Fatalf("numeric budget on disable-only model: %v", err)
+	}
+	selected = 0
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-raw)["thinking_token_budget"]; got != float64(0) {
+		t.Fatalf("explicit off on disable-only model: %v", got)
+	}
+}
+
 func TestManagedNPUChatMustMeasureTheExactRequest(t *testing.T) {
 	const id = "openvino-npu.sample." + pinnedDigest
 	var measured []byte

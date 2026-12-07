@@ -8,6 +8,10 @@ fragment ChatModelLimitFields on ChatModelLimit {
   maxResponseTokens
   promptTokens
   responseTokens
+  supportsThinkingBudget
+  maxThinkingTokenBudget
+  defaultThinkingTokenBudget
+  thinkingTokenBudget
 }
 
 query ChatModelLimits($projectId: ID!) {

@@ -20,6 +20,17 @@
   gap: var(--space-3);
 }
 
+.thinking {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.thinking select {
+  display: block;
+  margin-top: var(--space-1);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

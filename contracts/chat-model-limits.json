@@ -1,4 +1,5 @@
 {
   "minTokens": 1,
+  "minThinkingTokens": 0,
   "maxTokens": 2147483647
 }

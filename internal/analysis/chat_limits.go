@@ -97,7 +97,7 @@ func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *c
 		}
 	} else if limits.managedVLLM {
 		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {
-			return chatlimit.Budget{MaxResponseTokens: managedVLLMResponseCeiling(ctx, client)}
+			return managedVLLMBudget(ctx, client)
 		}
 	}
 	return limits
@@ -150,7 +150,7 @@ func (l *compatibleChatLimits) complete(ctx context.Context, client *oaicompat.C
 	return completeCompatibleChat(ctx, client, body)
 }
 
-func managedVLLMResponseCeiling(ctx context.Context, client *oaicompat.Client) int {
+func managedVLLMBudget(ctx context.Context, client *oaicompat.Client) chatlimit.Budget {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var inventory struct {
@@ -159,18 +159,38 @@ func managedVLLMResponseCeiling(ctx context.Context, client *oaicompat.Client) i
 			Provider            string `json:"provider"`
 			Role                string `json:"role"`
 			MaxCompletionTokens int    `json:"max_completion_tokens"`
+			Reasoning           *struct {
+				Max     int  `json:"max_thinking_token_budget"`
+				Default *int `json:"default_thinking_token_budget"`
+			} `json:"reasoning"`
 		} `json:"data"`
 	}
 	if err := client.Get(ctx, "/models", &inventory); err != nil {
-		return 0
+		return chatlimit.Budget{}
 	}
 	for _, profile := range inventory.Data {
-		if profile.ID == client.Model() && profile.Provider == "vllm" && profile.Role == "chat" && profile.MaxCompletionTokens > 0 {
-			// The settings API represents token counts with GraphQL Int.
-			return min(profile.MaxCompletionTokens, math.MaxInt32)
+		if profile.ID != client.Model() || profile.Provider != "vllm" || profile.Role != "chat" {
+			continue
 		}
+		// The settings API represents token counts with GraphQL Int.
+		budget := chatlimit.Budget{MaxResponseTokens: min(profile.MaxCompletionTokens, math.MaxInt32)}
+		if policy := profile.Reasoning; policy != nil {
+			budget.SupportsThinkingBudget = true
+			budget.MaxThinkingTokenBudget = min(policy.Max, math.MaxInt32)
+			if policy.Default != nil || budget.MaxThinkingTokenBudget > 0 {
+				fallback := budget.MaxThinkingTokenBudget
+				if policy.Default != nil {
+					fallback = min(*policy.Default, math.MaxInt32)
+				}
+				if budget.MaxResponseTokens > 0 {
+					fallback = min(fallback, budget.MaxResponseTokens-1)
+				}
+				budget.DefaultThinkingTokenBudget = &fallback
+			}
+		}
+		return budget
 	}
-	return 0
+	return chatlimit.Budget{}
 }
 
 // The manager retains its original request limit for managed Ollama and NPU.
@@ -179,12 +199,24 @@ const legacyManagerMaxResponseTokens = 16384
 func (l *compatibleChatLimits) prepare(ctx context.Context, client *oaicompat.Client, body *compatibleChatRequest, limits chatlimit.Limits, requireProviderBudget bool) error {
 	defaultResponse := body.MaxCompletionTokens
 	response := capTokens(defaultResponse, limits.ResponseTokens)
-	if l.managedVLLM && limits.ResponseTokens > 0 {
-		if ceiling := managedVLLMResponseCeiling(ctx, client); ceiling > 0 {
-			response = min(ceiling, limits.ResponseTokens)
-		}
+	if l.managedVLLM && (limits.ResponseTokens > 0 || limits.ThinkingTokenBudget != nil) {
+		budget := managedVLLMBudget(ctx, client)
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if budget.MaxResponseTokens > 0 && limits.ResponseTokens > 0 {
+			response = min(budget.MaxResponseTokens, limits.ResponseTokens)
+		}
+		if saved := limits.ThinkingTokenBudget; saved != nil {
+			if !budget.SupportsThinkingBudget || (*saved > 0 && budget.MaxThinkingTokenBudget == 0) {
+				return errChatBudgetUnavailable
+			}
+			thinking := min(*saved, budget.MaxThinkingTokenBudget)
+			// Profiles and the per-operation completion limit can change after the setting is saved.
+			if total := capTokens(budget.MaxResponseTokens, response); total > 0 {
+				thinking = min(thinking, total-1)
+			}
+			body.ThinkingTokenBudget = &thinking
 		}
 	}
 	if l.managedNPU || l.managedOllama {

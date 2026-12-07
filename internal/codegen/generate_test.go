@@ -53,3 +53,15 @@ func TestGenerateEnumFields(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateThinkingBudgetDistinguishesOmittedFromNull(t *testing.T) {
+	out, err := Generate(`input ChatModelLimitInput { thinkingTokenBudget: Int } type ChatModelLimit { thinkingTokenBudget: Int }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range []string{"ThinkingTokenBudget graphql.NullInt", "ThinkingTokenBudget *int32"} {
+		if !strings.Contains(string(out), binding) {
+			t.Fatalf("missing %s from %s", binding, out)
+		}
+	}
+}

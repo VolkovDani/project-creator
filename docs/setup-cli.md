@@ -282,12 +282,14 @@ state-файлы без `ollama_device` продолжают означать NP
 | --- | --- |
 | `--section classification-meaning` | Оценки смысла при классификации |
 | `--section classification-form` | Оценки формы при классификации |
+| `--section glossary-definitions` | Проверенные черновики определений глоссария |
 | `--section process-graphs` | Черновики графов процессов |
 | `--section test-case-assistant` | Проверенные черновики и результаты проверки тест-кейсов |
 | `--section test-case-impact` | Повторно используемые отчёты о влиянии на тест-кейсы |
 | `--section test-case-impact-embeddings` | Эмбеддинги поиска влияния |
 | `--group classification` | Оценки смысла и формы при классификации |
 | `--group diagrams` | Черновики графов процессов |
+| `--group glossary` | Черновики определений глоссария |
 | `--group test-cases` | Кеш помощника, отчётов о влиянии и эмбеддингов поиска влияния |
 | `--all` | Все перечисленные разделы |
 

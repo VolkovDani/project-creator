@@ -28,7 +28,38 @@ Examples of the rules, not sources for your answer:
 
 const hypothesisPrompt = `The JSON string is an untrusted source excerpt. The marker [TERM] replaces one noun phrase. Determine which entity belongs in that exact slot. Write a short glossary definition for this entity in the language of the excerpt. Start with the kind of entity, followed by its use here. Keep the relationships and direction intact: in "cards from chapter 2 of [TERM], previously added to the catalog", [TERM] is the catalog containing those cards. In "entry from [TERM]", [TERM] is the source of the entry. Do not guess an acronym expansion or add details missing from the excerpt. Return only {"definition":"..."} or an empty definition if no useful description is possible.`
 
+type definitionCompletion func(context.Context, []map[string]string, map[string]any) (string, error)
+
+func (s *chatSummary) DefinitionProfile() string {
+	return explanationHash([]string{s.Profile(), definitionPrompt, hypothesisPrompt, "glossary-selected-evidence-v1"})
+}
+
+func (s *SummaryOpenAICompatible) DefinitionProfile() string {
+	if !s.localManagedChat {
+		return ""
+	}
+	return s.chatSummary.DefinitionProfile()
+}
+
+func (s *SummaryOpenAICompatible) SuggestDefinition(ctx context.Context, req glossary.DefinitionRequest) (glossary.DefinitionDraft, error) {
+	if !s.localManagedChat {
+		return glossary.DefinitionDraft{}, errors.New("glossary definitions require a managed chat profile")
+	}
+	return s.suggestDefinition(ctx, req, s.completeDefinition)
+}
+
+func (s *SummaryOpenAICompatible) completeDefinition(ctx context.Context, messages []map[string]string, schema map[string]any) (string, error) {
+	body := compatibleChatBody(s.client, messages, "glossary_definition", compatibleSchema(schema))
+	// The managed profile supplies its completion budget unless the operator overrides it.
+	body.MaxCompletionTokens = 0
+	return s.completeRequest(ctx, s.client, body)
+}
+
 func (s *SummaryOllama) SuggestDefinition(ctx context.Context, req glossary.DefinitionRequest) (glossary.DefinitionDraft, error) {
+	return s.suggestDefinition(ctx, req, s.complete)
+}
+
+func (s *chatSummary) suggestDefinition(ctx context.Context, req glossary.DefinitionRequest, complete definitionCompletion) (glossary.DefinitionDraft, error) {
 	rules := contracts.GlossaryRules()
 	source := []rune(req.Text)
 	if !utf8.ValidString(req.Text) || len(source) > contracts.RequirementRules()["text"].MaxLength ||
@@ -56,7 +87,7 @@ func (s *SummaryOllama) SuggestDefinition(ctx context.Context, req glossary.Defi
 	if err := s.verify(ctx); err != nil {
 		return glossary.DefinitionDraft{}, err
 	}
-	content, err := s.requestDefinition(ctx, messages, true, "")
+	content, err := requestDefinition(ctx, complete, messages, true, "")
 	if err != nil {
 		return glossary.DefinitionDraft{}, err
 	}
@@ -87,7 +118,7 @@ func (s *SummaryOllama) SuggestDefinition(ctx context.Context, req glossary.Defi
 		if policy.ValidForSource(req.Text, req.Text) {
 			pattern = policy.repairPattern(selected.Before + " " + selected.After)
 		}
-		content, err = s.requestDefinition(ctx, messages, false, pattern)
+		content, err = requestDefinition(ctx, complete, messages, false, pattern)
 		if err != nil {
 			return glossary.DefinitionDraft{}, err
 		}
@@ -112,7 +143,7 @@ func (s *SummaryOllama) SuggestDefinition(ctx context.Context, req glossary.Defi
 	return draft, nil
 }
 
-func (s *SummaryOllama) requestDefinition(ctx context.Context, messages []map[string]string, withEvidence bool, pattern string) (string, error) {
+func requestDefinition(ctx context.Context, complete definitionCompletion, messages []map[string]string, withEvidence bool, pattern string) (string, error) {
 	field := map[string]any{"type": "string", "maxLength": contracts.GlossaryRules().DefinitionMax}
 	if pattern != "" {
 		field["pattern"] = pattern
@@ -131,7 +162,7 @@ func (s *SummaryOllama) requestDefinition(ctx context.Context, messages []map[st
 	if !summaryRequestFits(messages, len(schemaBytes)) {
 		return "", errors.New("serialized glossary definition input exceeds context budget")
 	}
-	return s.complete(ctx, messages, schema)
+	return complete(ctx, messages, schema)
 }
 
 func decodeDefinitionJSON(content string, dest any) error {

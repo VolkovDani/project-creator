@@ -134,7 +134,7 @@ func (s *SummaryOllama) ExplainClassificationAxes(ctx context.Context, src expla
 	return s.runtime.ExplainClassificationAxes(ctx, src, target, axes)
 }
 
-func (g *OpenAICompatible) ExplanationProfile() string {
+func (g *compatibleChat) ExplanationProfile() string {
 	if !g.localManagedChat {
 		return ""
 	}
@@ -164,11 +164,11 @@ func explainBothAxes(ctx context.Context, generator explanation.Generator, src e
 	return explanation.CombineAxes(results[explanation.MeaningAxis], results[explanation.FormAxis], target.Locale), nil
 }
 
-func (g *OpenAICompatible) ExplainClassification(ctx context.Context, src explanation.Source, target explanation.Target) (explanation.Result, error) {
+func (g *compatibleChat) ExplainClassification(ctx context.Context, src explanation.Source, target explanation.Target) (explanation.Result, error) {
 	return explainBothAxes(ctx, g, src, target)
 }
 
-func (g *OpenAICompatible) ExplainClassificationAxes(ctx context.Context, src explanation.Source, target explanation.Target, axes []explanation.Axis) (map[explanation.Axis]explanation.AxisResult, error) {
+func (g *compatibleChat) ExplainClassificationAxes(ctx context.Context, src explanation.Source, target explanation.Target, axes []explanation.Axis) (map[explanation.Axis]explanation.AxisResult, error) {
 	if !g.localManagedChat {
 		return nil, errors.New("classification explanation requires a local managed chat profile")
 	}
@@ -203,7 +203,7 @@ func (g *OpenAICompatible) ExplainClassificationAxes(ctx context.Context, src ex
 	return results, nil
 }
 
-func (g *OpenAICompatible) prepareManagedExplanation(ctx context.Context, client *oaicompat.Client, messages []map[string]string, schema map[string]any) (compatibleChatRequest, error) {
+func (g *compatibleChat) prepareManagedExplanation(ctx context.Context, client *oaicompat.Client, messages []map[string]string, schema map[string]any) (compatibleChatRequest, error) {
 	body := compatibleChatBody(client, messages, "classification_explanation", schema)
 	// Without an override, the selected profile supplies its own completion budget.
 	body.MaxCompletionTokens = 0
@@ -244,7 +244,7 @@ func checkManagedExplanationBudget(ctx context.Context, client *oaicompat.Client
 	return nil
 }
 
-func (g *OpenAICompatible) explainManagedClassificationAxis(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest, request explanationRequest, source string, passages []string) (explanation.AxisResult, error) {
+func (g *compatibleChat) explainManagedClassificationAxis(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest, request explanationRequest, source string, passages []string) (explanation.AxisResult, error) {
 	for attempt := 0; ; attempt++ {
 		content, err := completeCompatibleChat(ctx, client, body)
 		if errors.Is(err, npuFailure("INVALID_OUTPUT")) {

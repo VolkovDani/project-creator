@@ -15,6 +15,7 @@ import (
 type aiCacheScope struct {
 	classification    bool
 	axis              string
+	definitions       bool
 	processGraphs     bool
 	testCaseAssistant bool
 	impactReports     bool
@@ -37,6 +38,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return selectScope(map[string]aiCacheScope{
 			"classification-meaning":      {classification: true, axis: "meaning"},
 			"classification-form":         {classification: true, axis: "form"},
+			"glossary-definitions":        {definitions: true},
 			"process-graphs":              {processGraphs: true},
 			"test-case-assistant":         {testCaseAssistant: true},
 			"test-case-impact":            {impactReports: true},
@@ -47,6 +49,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return selectScope(map[string]aiCacheScope{
 			"classification": {classification: true},
 			"diagrams":       {processGraphs: true},
+			"glossary":       {definitions: true},
 			"test-cases":     {testCaseAssistant: true, impactReports: true, impactEmbeddings: true},
 		}[value])
 	})
@@ -54,7 +57,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		if value != "true" {
 			return errors.New("--all requires an affirmative selection")
 		}
-		return selectScope(aiCacheScope{classification: true, processGraphs: true, testCaseAssistant: true, impactReports: true, impactEmbeddings: true})
+		return selectScope(aiCacheScope{classification: true, definitions: true, processGraphs: true, testCaseAssistant: true, impactReports: true, impactEmbeddings: true})
 	})
 	var projectID string
 	flags.Func("project-id", "limit the operation to this project ID", func(value string) error {
@@ -65,7 +68,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return nil
 	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || scope == (aiCacheScope{}) {
-		return errors.New("usage: clear-ai-cache (--section classification-meaning|classification-form|process-graphs|test-case-assistant|test-case-impact|test-case-impact-embeddings | --group classification|diagrams|test-cases | --all) [--project-id ID] [--yes]")
+		return errors.New("usage: clear-ai-cache (--section classification-meaning|classification-form|glossary-definitions|process-graphs|test-case-assistant|test-case-impact|test-case-impact-embeddings | --group classification|diagrams|glossary|test-cases | --all) [--project-id ID] [--yes]")
 	}
 
 	db, err := storage.Open(getenv("PROJECT_CREATOR_DATABASE_URL"))
@@ -98,6 +101,15 @@ func operateAICaches(ctx context.Context, db *sql.DB, scope aiCacheScope, projec
 			`SELECT count(*) FROM classification_explanation_cache WHERE ($1='' OR project_id=$1) AND ($2='' OR axis=$2)`,
 			`DELETE FROM classification_explanation_cache WHERE ($1='' OR project_id=$1) AND ($2='' OR axis=$2)`,
 			projectID, scope.axis)
+		if err != nil {
+			return 0, err
+		}
+		count += rows
+	}
+	if scope.definitions {
+		rows, err := operateAICache(ctx, tx, confirmed,
+			`SELECT count(*) FROM glossary_definition_cache WHERE $1='' OR project_id=$1`,
+			`DELETE FROM glossary_definition_cache WHERE $1='' OR project_id=$1`, projectID)
 		if err != nil {
 			return 0, err
 		}

@@ -215,6 +215,14 @@ func TestManagedChatClassificationExplanationRequiresLocalPinnedProfile(t *testi
 		if enabled := provider.ExplanationProfile() != ""; enabled != tc.enabled {
 			t.Errorf("assessment availability for %s %s = %t", tc.url, tc.model, enabled)
 		}
+		summary, err := NewSummaryOpenAICompatible(tc.url, tc.model, "", "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		generator, ok := any(summary).(explanation.Generator)
+		if !ok || generator.ExplanationProfile() != provider.ExplanationProfile() {
+			t.Fatalf("summary and pair roles disagree on assessment availability or cache profile for %s %s", tc.url, tc.model)
+		}
 	}
 }
 
@@ -461,9 +469,6 @@ func TestClassificationExplanationTaxonomyCoverage(t *testing.T) {
 }
 
 func TestClassificationExplanationUsesConfiguredSummaryOllama(t *testing.T) {
-	if _, ok := any((*SummaryOpenAICompatible)(nil)).(explanation.Generator); ok {
-		t.Fatal("remote-compatible summary adapter exposes local-only classification explanations")
-	}
 	var called int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/tags" {

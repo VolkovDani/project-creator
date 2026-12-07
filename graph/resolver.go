@@ -54,6 +54,7 @@ type Resolver struct {
 	Explanations      *explanation.Service
 	Classifications   *classification.Service
 	Definitions       glossary.DefinitionGenerator
+	DefinitionCache   *glossary.DefinitionCache
 	Summaries         *summary.Service
 	DB                *sql.DB
 	RAG               *rag.Service

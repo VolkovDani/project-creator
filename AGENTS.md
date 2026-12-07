@@ -290,6 +290,8 @@
   `In Progress`.
 - Create containers and other temporary resources only when necessary; track
   which resources you created for the task.
+- When building an image for Harbor, build from a Git commit and use exactly
+  the first eight characters of its SHA as the image tag.
 - After completing the task successfully and closing its PR, clean up after
   yourself: stop and remove containers created for the task, and remove your
   temporary files and other temporary resources that are no longer needed.

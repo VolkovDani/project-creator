@@ -62,7 +62,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 30 {
+	if version > 31 {
 		return errors.New("database schema version is newer than supported")
 	}
 	// Install only if absent: runtime users can use an extension installed by an administrator.
@@ -82,7 +82,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if !vectorType {
 		return errors.New("pgvector extension has no vector type")
 	}
-	for i, name := range []string{"001_initial.sql", "002_cache_events.sql", "003_rag.sql", "004_analysis.sql", "005_analysis_diagnostics.sql", "006_progressive_analysis.sql", "007_full_analysis.sql", "008_index_queue.sql", "009_analysis_live.sql", "010_analysis_replacement.sql", "011_laya_pipeline.sql", "012_requirement_summaries.sql", "013_laya_optional.sql", "014_glossary.sql", "015_classification.sql", "016_classification_queue.sql", "017_requirement_text_revisions.sql", "018_requirement_archive.sql", "019_analysis_retention.sql", "020_external_proposals.sql", "021_pair_glossary_context.sql", "022_process_graph_cache.sql", "023_classification_explanation_cache.sql", "024_process_graph_cache_ttl.sql", "025_chat_model_limits.sql", "026_test_cases.sql", "027_test_case_assistant_cache.sql", "028_test_case_impact.sql", "029_requirement_identifiers.sql", "030_chat_thinking_budget.sql"} {
+	for i, name := range []string{"001_initial.sql", "002_cache_events.sql", "003_rag.sql", "004_analysis.sql", "005_analysis_diagnostics.sql", "006_progressive_analysis.sql", "007_full_analysis.sql", "008_index_queue.sql", "009_analysis_live.sql", "010_analysis_replacement.sql", "011_laya_pipeline.sql", "012_requirement_summaries.sql", "013_laya_optional.sql", "014_glossary.sql", "015_classification.sql", "016_classification_queue.sql", "017_requirement_text_revisions.sql", "018_requirement_archive.sql", "019_analysis_retention.sql", "020_external_proposals.sql", "021_pair_glossary_context.sql", "022_process_graph_cache.sql", "023_classification_explanation_cache.sql", "024_process_graph_cache_ttl.sql", "025_chat_model_limits.sql", "026_test_cases.sql", "027_test_case_assistant_cache.sql", "028_test_case_impact.sql", "029_requirement_identifiers.sql", "030_chat_thinking_budget.sql", "031_glossary_definition_cache.sql"} {
 		next := i + 1
 		if version >= next {
 			continue

@@ -131,6 +131,15 @@ func TestClearAICacheKeepsPreviewAndDeletionScoped(t *testing.T) {
 	check("1", "--all")
 	check("1", "--section", "test-case-impact-embeddings", "--project-id", "p", "--yes")
 	check("0", "--all")
+	exec(`INSERT INTO glossary_definition_cache(workspace,project_id,requirement_id,source_version,cache_key,definition,hypothesis,created_at)
+		VALUES('a','p','req-p',1,decode(repeat('a',64),'hex'),'Draft',false,now() - interval '1 year'),
+		      ('b','q','req-q',1,decode(repeat('a',64),'hex'),'Draft',true,now())`)
+	check("2", "--all")
+	check("2", "--group", "glossary")
+	check("1", "--section", "glossary-definitions", "--project-id", "p")
+	check("1", "--section", "glossary-definitions", "--project-id", "p", "--yes")
+	check("1", "--group", "glossary", "--yes")
+	check("0", "--all")
 	var invalidations int
 	if err := db.QueryRow(`SELECT count(*) FROM cache_events
 		WHERE keys && ARRAY['project:p:process-graph','project:q:process-graph']`).Scan(&invalidations); err != nil || invalidations != 2 {

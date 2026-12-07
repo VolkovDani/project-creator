@@ -138,6 +138,10 @@ func chatBudgetTooLarge(err error) bool {
 
 func (l *compatibleChatLimits) complete(ctx context.Context, client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) (string, error) {
 	body := compatibleChatBody(client, messages, name, schema)
+	return l.completeRequest(ctx, client, body)
+}
+
+func (l *compatibleChatLimits) completeRequest(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest) (string, error) {
 	limits, err := l.read(ctx)
 	if err != nil {
 		return "", err

@@ -1,6 +1,12 @@
 package glossary
 
-import "context"
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/VolkovDani/project-creator/contracts"
+)
 
 // DefinitionRequest describes a candidate in the authorized requirement version.
 // Start and End are Unicode code point offsets, with an exclusive End.
@@ -17,5 +23,12 @@ type DefinitionDraft struct {
 
 // DefinitionGenerator returns an empty draft when the source provides insufficient evidence.
 type DefinitionGenerator interface {
+	// DefinitionProfile identifies the model and prompt. An empty profile means unavailable.
+	DefinitionProfile() string
 	SuggestDefinition(context.Context, DefinitionRequest) (DefinitionDraft, error)
+}
+
+func (d DefinitionDraft) Valid() bool {
+	return d.Text != "" && d.Text == strings.TrimSpace(d.Text) && utf8.ValidString(d.Text) &&
+		!strings.ContainsRune(d.Text, 0) && utf8.RuneCountInString(d.Text) <= contracts.GlossaryRules().DefinitionMax
 }

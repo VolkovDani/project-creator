@@ -244,6 +244,20 @@ class ClearAICacheTests(InstallerTestCase):
                          ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
                           '--group', 'diagrams', '--project-id', 'project-123', '--yes'])
 
+    def test_glossary_cache_selectors_are_localized_and_forwarded(self):
+        self.runner.responses['/app/server clear-ai-cache'] = '2\n'
+        for selector, name, lang, label in (
+            ('--section', 'glossary-definitions', 'en', 'glossary definitions'),
+            ('--group', 'glossary', 'ru', 'глоссарий'),
+        ):
+            with self.subTest(selector=selector):
+                code, output, errors = self.invoke(selector, name, lang=lang)
+                self.assertEqual((code, errors), (0, ''))
+                self.assertIn(label, output)
+                command = self.runner.calls[-1]
+                self.assertEqual(command[command.index('exec'):],
+                                 ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache', selector, name])
+
     def test_invalid_selection_does_not_reach_the_backend(self):
         for options in ((), ('--all', '--group', 'classification'),
                         ('--section', 'classification-form', '--section', 'process-graphs'),

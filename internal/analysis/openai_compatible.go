@@ -12,14 +12,19 @@ import (
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
+// compatibleChat shares the client and its configured limits between chat roles.
+type compatibleChat struct {
+	*compatibleChatLimits
+	client           *oaicompat.Client
+	localManagedChat bool
+}
+
 // OpenAICompatible compares requirements using the configured Chat Completions endpoint.
 type OpenAICompatible struct {
-	*compatibleChatLimits
-	client              *oaicompat.Client
+	compatibleChat
 	schema              map[string]any
 	profile, provenance string
 	managedNPU          bool
-	localManagedChat    bool
 }
 
 const chatCompletionTokens = 1024
@@ -70,8 +75,8 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 		spec.Parameters["userMessageEncoding"] = "python-json-ensure-ascii-false-v1"
 		provenance, profile := npuPairProvenance(spec)
 		return &OpenAICompatible{
-			compatibleChatLimits: limits, client: client, profile: profile, provenance: provenance,
-			managedNPU: true, localManagedChat: localManagedChat,
+			compatibleChat: compatibleChat{limits, client, localManagedChat}, profile: profile, provenance: provenance,
+			managedNPU: true,
 		}, nil
 	}
 	if localManagedChat {
@@ -81,7 +86,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	spec.ResponseSchema = compatibleSchema(findingSchema())
 	spec.SystemPrompt = systemPrompt
 	provenance, profile := encodePairProvenance(spec, alphabetRetryInstruction)
-	return &OpenAICompatible{compatibleChatLimits: limits, client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance, localManagedChat: localManagedChat}, nil
+	return &OpenAICompatible{compatibleChat: compatibleChat{limits, client, localManagedChat}, schema: spec.ResponseSchema, profile: profile, provenance: provenance}, nil
 }
 
 func localModelManagerURL(base string) bool {
@@ -138,7 +143,7 @@ func (g *OpenAICompatible) chat(ctx context.Context, messages []map[string]strin
 // SummaryOpenAICompatible generates scoped previews using Chat Completions.
 type SummaryOpenAICompatible struct {
 	*chatSummary
-	*compatibleChatLimits
+	compatibleChat
 	budget *oaicompat.Client
 }
 
@@ -194,7 +199,7 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 		summary.managedNPU = true
 		summary.outputValidation += "+managed-npu-language-repair-exactly-one-property+ordered-source-number-retry-v1"
 	}
-	return &SummaryOpenAICompatible{chatSummary: summary, compatibleChatLimits: limits, budget: budgetClient}, nil
+	return &SummaryOpenAICompatible{chatSummary: summary, compatibleChat: compatibleChat{limits, client, localManagedChat}, budget: budgetClient}, nil
 }
 
 const summaryChatSchemaName = "requirement_summary"

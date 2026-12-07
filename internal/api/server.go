@@ -137,7 +137,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	}
 	classifications := classification.New(db, cfg.Classifier)
 	explainer, _ := cfg.Summarizer.(explanation.Generator)
-	if explainer == nil {
+	if explainer == nil || explainer.ExplanationProfile() == "" {
 		explainer, _ = cfg.Generator.(explanation.Generator)
 	}
 	definitions, _ := cfg.Summarizer.(glossary.DefinitionGenerator)
@@ -163,7 +163,8 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		TestCaseAssistant: testcaseassistant.New(testcaseassistant.NewSQLBasisReader(db), assistantModel, testcaseassistant.NewSQLCache(db, cfg.AICacheTTL)),
 		DB:                db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
 		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,
-		ProcessGraphs: processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
+		DefinitionCache: glossary.NewDefinitionCache(db, cfg.AICacheTTL),
+		ProcessGraphs:   processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
 	}
 	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10), graphql.Logger(graphqllog.LoggerFunc(logGraphQLPanic)))
 	if err != nil {

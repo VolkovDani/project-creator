@@ -202,23 +202,23 @@ func exerciseManagedNPUAssessment(t *testing.T, managerBinary string) {
 		}
 		model = models[0].ID
 	}
-	openServer := func() *Server {
+	openServer := func(cfg Config) *Server {
 		t.Helper()
-		generator, err := analysis.NewOpenAICompatible(base, model, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		server, err := NewConfigured(database, map[string]string{"token-a": "a", "token-b": "b"}, Config{
-			Generator: generator, DefaultAnalysisThreshold: contracts.AnalysisConstraints().DefaultThreshold,
-		})
+		cfg.DefaultAnalysisThreshold = contracts.AnalysisConstraints().DefaultThreshold
+		cfg.SummaryMinSourceChars = len(text) + 1
+		server, err := NewConfigured(database, map[string]string{"token-a": "a", "token-b": "b"}, cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return server
 	}
-	s := openServer()
+	summary, err := analysis.NewSummaryOpenAICompatible(base, model, "", "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := openServer(Config{Summarizer: summary})
 	defer func() { s.Close() }()
-	_, err := s.db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now')`)
+	_, err = s.db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,12 +281,20 @@ VALUES('a','p','r',1,1,'unknown','unknown','needs_review','model','2','test-mode
 	check("token-a", "functional_requirement", "statement", firstPassage, secondPassage, 2)
 	check("token-a", "functional_requirement", "statement", firstPassage, secondPassage, 2)
 	check("token-a", "functional_requirement", "acceptance_criterion", firstPassage, thirdPassage, 3)
-	check("token-a", "business_rule", "statement", fourthPassage, secondPassage, 4)
-	check("token-b", "functional_requirement", "statement", "", "", 4)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s = openServer()
+	// An ordinary compatible summary endpoint has no independent assessment capability.
+	external, err := analysis.NewSummaryOpenAICompatible(base, "ordinary-summary", "", "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := analysis.NewOpenAICompatible(base, model, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = openServer(Config{Summarizer: external, Generator: pair})
+	check("token-a", "business_rule", "statement", fourthPassage, secondPassage, 4)
 	check("token-b", "functional_requirement", "statement", "", "", 4)
 	check("token-a", "business_rule", "acceptance_criterion", fourthPassage, thirdPassage, 4)
 	check("token-a", "functional_requirement", "statement", firstPassage, secondPassage, 4)

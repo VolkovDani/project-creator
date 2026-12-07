@@ -55,9 +55,11 @@ MESSAGES = {
         'ai_cache_confirm': 'Delete the cached AI results in the selected scope.',
         'ai_cache_classification-meaning': 'classification meaning',
         'ai_cache_classification-form': 'classification form',
+        'ai_cache_glossary-definitions': 'glossary definitions',
         'ai_cache_process-graphs': 'process graphs',
         'ai_cache_classification': 'classification',
         'ai_cache_diagrams': 'diagrams',
+        'ai_cache_glossary': 'glossary',
         'ai_cache_all_label': 'all AI cache sections',
         'ai_cache_preview': '{scope}. Cached entries for {selection}: {count}. Repeat with --yes to clear them.',
         'ai_cache_deleted': '{scope}. Removed cached entries for {selection}: {count}.',
@@ -116,9 +118,11 @@ MESSAGES = {
         'ai_cache_confirm': 'Удалить сохранённые результаты ИИ в выбранной области.',
         'ai_cache_classification-meaning': 'оценка смысла при классификации',
         'ai_cache_classification-form': 'оценка формы при классификации',
+        'ai_cache_glossary-definitions': 'определения глоссария',
         'ai_cache_process-graphs': 'графы процессов',
         'ai_cache_classification': 'классификация',
         'ai_cache_diagrams': 'диаграммы',
+        'ai_cache_glossary': 'глоссарий',
         'ai_cache_all_label': 'все разделы кеша ИИ',
         'ai_cache_preview': '{scope}. Записей в кеше ({selection}): {count}. Для удаления повторите команду с --yes.',
         'ai_cache_deleted': '{scope}. Удалено записей из кеша ({selection}): {count}.',
@@ -1579,9 +1583,10 @@ def main(root=None, argv=None):
     ai_cache = sub.add_parser('clear-ai-cache', help=messages['clear-ai-cache'],
                               description=messages['clear-ai-cache'], allow_abbrev=False)
     selection = ai_cache.add_mutually_exclusive_group(required=True)
-    selection.add_argument('--section', action='append', choices=('classification-meaning', 'classification-form', 'process-graphs'),
+    selection.add_argument('--section', action='append',
+                           choices=('classification-meaning', 'classification-form', 'glossary-definitions', 'process-graphs'),
                            help=messages['ai_cache_section'])
-    selection.add_argument('--group', action='append', choices=('classification', 'diagrams'), help=messages['ai_cache_group'])
+    selection.add_argument('--group', action='append', choices=('classification', 'diagrams', 'glossary'), help=messages['ai_cache_group'])
     selection.add_argument('--all', action='count', help=messages['ai_cache_all'])
     ai_cache.add_argument('--project-id', help=messages['graph_cache_project'])
     ai_cache.add_argument('--yes', action='store_true', help=messages['ai_cache_confirm'])

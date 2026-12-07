@@ -202,12 +202,14 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | --- | --- |
 | `--section classification-meaning` | Classification assessments of meaning |
 | `--section classification-form` | Classification assessments of form |
+| `--section glossary-definitions` | Validated glossary definition drafts |
 | `--section process-graphs` | Process graph drafts |
 | `--section test-case-assistant` | Validated test case drafts and reviews |
 | `--section test-case-impact` | Reusable test case impact reports |
 | `--section test-case-impact-embeddings` | Impact-search embeddings |
 | `--group classification` | Both classification assessments |
 | `--group diagrams` | Process graph drafts |
+| `--group glossary` | Glossary definition drafts |
 | `--group test-cases` | Test case assistant, impact reports and impact-search embeddings |
 | `--all` | All sections listed above |
 

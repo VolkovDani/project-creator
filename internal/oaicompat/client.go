@@ -64,6 +64,14 @@ type HTTPStatusError int
 
 func (e HTTPStatusError) Error() string { return fmt.Sprintf("model endpoint returned HTTP %d", e) }
 
+func (c *Client) Get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return errors.New("invalid model request")
+	}
+	return c.do(req, out)
+}
+
 func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -74,13 +82,17 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 		return errors.New("invalid model request")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, out)
+}
+
+func (c *Client) do(req *http.Request, out any) error {
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if req.Context().Err() != nil {
+			return req.Context().Err()
 		}
 		return errors.New("model endpoint unavailable")
 	}

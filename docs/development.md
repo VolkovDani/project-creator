@@ -472,6 +472,19 @@ the installer; scenarios using real Biome run later in frontend tests. The
 application Docker build does not include Git tooling, so hook tests are skipped
 there; other frontend tests run as usual.
 
+## Backend request logs
+
+The Go backend writes one JSON `http_request` record to standard error for each
+completed request. The record includes the service, request ID, known route,
+method, HTTP status, and duration in milliseconds. Failed requests can include
+a fixed reason and the count of GraphQL errors, including errors in an HTTP 200
+response. An open SSE connection also emits `sse_open` after its first successful
+flush. Read the records in the backend process or container logs.
+
+The backend echoes a valid `X-Request-ID` or generates one. Copy that response
+header when reporting a failure. The request logger omits query strings,
+credentials, GraphQL payloads, and model data.
+
 ## Next.js interface
 
 Node.js 26 and Go 1.26.11 are required. Start the GraphQL server in one terminal,

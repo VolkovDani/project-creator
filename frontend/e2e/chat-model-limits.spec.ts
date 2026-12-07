@@ -4,7 +4,18 @@ import type { ChatModelLimitFieldsFragment } from '../lib/generated';
 const overview = '/projects/demo/technical';
 const url = `${overview}/token-limits`;
 
-async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
+async function mockSettings(
+  page: Page,
+  {
+    canEdit: initialCanEdit = true,
+    entry = url,
+    localModel = {},
+  }: {
+    canEdit?: boolean;
+    entry?: string;
+    localModel?: Partial<ChatModelLimitFieldsFragment>;
+  } = {},
+) {
   const models: ChatModelLimitFieldsFragment[] = [
     {
       id: 'local',
@@ -16,6 +27,11 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
       maxResponseTokens: 1024,
       promptTokens: null,
       responseTokens: 256,
+      supportsThinkingBudget: true,
+      maxThinkingTokenBudget: 512,
+      defaultThinkingTokenBudget: 128,
+      thinkingTokenBudget: null,
+      ...localModel,
     },
     {
       id: 'remote',
@@ -27,6 +43,10 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
       maxResponseTokens: null,
       promptTokens: null,
       responseTokens: null,
+      supportsThinkingBudget: false,
+      maxThinkingTokenBudget: null,
+      defaultThinkingTokenBudget: null,
+      thinkingTokenBudget: null,
     },
   ];
   const writes: unknown[] = [];
@@ -105,9 +125,8 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
     rejectNextSave: () => {
       rejectNextSave = true;
     },
-    setResponseCap: (value: number) => {
-      models[0].responseTokens = value;
-    },
+    updateLocal: (values: Partial<ChatModelLimitFieldsFragment>) =>
+      Object.assign(models[0], values),
     revoke: () => {
       canEdit = false;
     },
@@ -117,7 +136,7 @@ async function mockSettings(page: Page, initialCanEdit = true, entry = url) {
 }
 
 test('opens token limits from the technical overview', async ({ page }) => {
-  const settings = await mockSettings(page, true, overview);
+  const settings = await mockSettings(page, { entry: overview });
   const title = 'Лимиты токенов моделей';
   const link = page.getByRole('main').getByRole('link', { name: title });
   await expect(link).toHaveAttribute('href', url);
@@ -184,12 +203,12 @@ test('validates, saves, reloads and restores the limits for an individual chat m
   await expect(response).toHaveValue('');
   expect(writes).toEqual([
     { promptTokens: 100, responseTokens: 256 },
-    { promptTokens: null, responseTokens: null },
+    { promptTokens: null, responseTokens: null, thinkingTokenBudget: null },
   ]);
 });
 
 test('hides installation model settings if the operator cannot edit', async ({ page }) => {
-  const { writes } = await mockSettings(page, false);
+  const { writes } = await mockSettings(page, { canEdit: false });
   const settings = page.getByRole('region', { name: 'Лимиты токенов моделей' });
   await expect(settings.getByText(/только владелец установки/)).toBeVisible();
   await expect(settings.getByText('Local chat')).toHaveCount(0);
@@ -216,7 +235,7 @@ test('preserves a draft on server validation failure and applies live access cha
   await page.reload();
   await expect(response).toHaveValue('256');
   await prompt.fill('2048');
-  settings.setResponseCap(400);
+  settings.updateLocal({ responseTokens: 400 });
   const event =
     'id: 1\nevent: cache.invalidate\ndata: {"schemaVersion":1,"keys":["chat-model-limits"]}\n\n';
   await settings.push(event);
@@ -229,4 +248,97 @@ test('preserves a draft on server validation failure and applies live access cha
   await expect(page.getByText(/только владелец установки/)).toBeVisible();
   await expect(local).toHaveCount(0);
   expect(settings.reads()).toBe(reads + 1);
+});
+
+test('saves inherited, disabled and numeric thinking budgets independently', async ({ page }) => {
+  const { writes } = await mockSettings(page);
+  const local = page.getByRole('group', { name: 'Local chat' });
+  const remote = page.getByRole('group', { name: 'Compatible chat' });
+  const mode = local.getByRole('combobox', { name: 'Бюджет рассуждений' });
+  const budget = local.getByRole('spinbutton', { name: 'Токены на рассуждения' });
+  const save = local.getByRole('button', { name: 'Сохранить' });
+  await expect(mode).toHaveValue('inherit');
+  await expect(mode).toHaveAccessibleDescription(/128.*512/);
+  await expect(
+    remote.getByText('Профиль не поддерживает настройку бюджета рассуждений.'),
+  ).toBeVisible();
+  await expect(remote.getByRole('combobox')).toHaveCount(0);
+
+  await mode.selectOption({ label: 'Задать число токенов' });
+  await budget.fill('513');
+  await save.click();
+  await expect(budget).toHaveAttribute('aria-invalid', 'true');
+  await expect(local.getByRole('alert')).toContainText('255');
+  expect(writes).toEqual([]);
+
+  await budget.fill('192');
+  await save.click();
+  await expect(local.getByRole('status')).toHaveText('Лимиты сохранены.');
+  expect(writes.at(-1)).toMatchObject({ thinkingTokenBudget: 192 });
+  await page.reload();
+  await expect(budget).toHaveValue('192');
+  await mode.selectOption({ label: 'Отключить рассуждения' });
+  await save.click();
+  await expect(local.getByRole('status')).toHaveText('Лимиты сохранены.');
+  expect(writes.at(-1)).toMatchObject({ thinkingTokenBudget: 0 });
+  await page.reload();
+  await expect(mode).toHaveValue('off');
+  await mode.selectOption({ label: 'Использовать настройку профиля' });
+  await save.click();
+  await expect(local.getByRole('status')).toHaveText('Лимиты сохранены.');
+  expect(writes.at(-1)).toMatchObject({ thinkingTokenBudget: null });
+});
+
+test('allows inherit and off when the profile publishes no numeric ceiling', async ({ page }) => {
+  await mockSettings(page, {
+    localModel: { maxThinkingTokenBudget: null, defaultThinkingTokenBudget: null },
+  });
+  const local = page.getByRole('group', { name: 'Local chat' });
+  const mode = local.getByRole('combobox', { name: 'Бюджет рассуждений' });
+  await expect(mode.getByRole('option')).toHaveCount(2);
+  await expect(mode.getByRole('option', { name: 'Отключить рассуждения' })).toHaveCount(1);
+  await expect(mode.getByRole('option', { name: 'Использовать настройку профиля' })).toHaveCount(1);
+});
+
+test('clears a saved thinking override when the profile stops supporting the setting', async ({
+  page,
+}) => {
+  const { writes } = await mockSettings(page, {
+    localModel: {
+      supportsThinkingBudget: false,
+      maxThinkingTokenBudget: null,
+      defaultThinkingTokenBudget: null,
+      thinkingTokenBudget: 96,
+    },
+  });
+  const local = page.getByRole('group', { name: 'Local chat' });
+  const mode = local.getByRole('combobox', { name: 'Бюджет рассуждений' });
+  await expect(mode.locator('option:checked')).toContainText('96');
+  await mode.selectOption({ label: 'Использовать настройку профиля' });
+  await local.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(local.getByRole('status')).toHaveText('Лимиты сохранены.');
+  expect(writes.at(-1)).toMatchObject({ thinkingTokenBudget: null });
+  await expect(mode).toHaveCount(0);
+});
+
+test('keeps an unsaved budget visible if the profile loses numeric support during editing', async ({
+  page,
+}) => {
+  const settings = await mockSettings(page);
+  const local = page.getByRole('group', { name: 'Local chat' });
+  const mode = local.getByRole('combobox', { name: 'Бюджет рассуждений' });
+  await mode.selectOption({ label: 'Задать число токенов' });
+  await local.getByRole('spinbutton', { name: 'Токены на рассуждения' }).fill('128');
+  settings.updateLocal({ maxThinkingTokenBudget: null });
+  await settings.push(
+    'id: 1\nevent: cache.invalidate\ndata: {"schemaVersion":1,"keys":["chat-model-limits"]}\n\n',
+  );
+  await expect(mode.locator('option:checked')).toContainText('128');
+  await local.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(local.getByRole('alert')).toBeVisible();
+  expect(settings.writes).toEqual([]);
+  await mode.selectOption({ label: 'Отключить рассуждения' });
+  await local.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(local.getByRole('status')).toHaveText('Лимиты сохранены.');
+  expect(settings.writes.at(-1)).toMatchObject({ thinkingTokenBudget: 0 });
 });

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,20 +33,25 @@ func TestModelManagerVLLMChatLimitsIntegration(t *testing.T) {
 	if binary == "" {
 		t.Skip("set MODELS_CONFIGURATOR_TEST_BIN to run the cross-repository test")
 	}
-	calls := make(chan int, 3)
+	type upstreamRequest struct {
+		Completion int  `json:"max_completion_tokens"`
+		Budget     *int `json:"thinking_token_budget"`
+		Template   struct {
+			EnableThinking *bool `json:"enable_thinking"`
+		} `json:"chat_template_kwargs"`
+	}
+	calls := make(chan upstreamRequest, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("unexpected upstream path: %s", r.URL.Path)
 			return
 		}
-		var body struct {
-			Completion int `json:"max_completion_tokens"`
-		}
+		var body upstreamRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 			return
 		}
-		calls <- body.Completion
+		calls <- body
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
 			"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": `{"summary":"Show saved reports to the user."}`},
 		}}})
@@ -54,6 +60,7 @@ func TestModelManagerVLLMChatLimitsIntegration(t *testing.T) {
 	base, models := startTestManager(t, binary, []map[string]any{{
 		"name": "test-vllm", "provider": "vllm", "base_url": upstream.URL + "/v1",
 		"role": "chat", "model": "test-chat", "revision": "test-revision", "max_completion_tokens": 32768,
+		"reasoning": map[string]int{"max_thinking_token_budget": 512, "default_thinking_token_budget": 64},
 	}}, nil)
 	if len(models) != 1 {
 		t.Fatalf("unexpected model inventory: %+v", models)
@@ -72,13 +79,17 @@ func TestModelManagerVLLMChatLimitsIntegration(t *testing.T) {
 	if _, err := server.db.Exec(`INSERT INTO projects(id,workspace,name,goal,description,created_at,updated_at) VALUES('a','a','Name','Goal','','now','now')`); err != nil {
 		t.Fatal(err)
 	}
-	query := summaryRequest(t, server, "token-a", `{chatModelLimits(projectId:"a"){models{maxResponseTokens}}}`)
+	query := summaryRequest(t, server, "token-a", `{chatModelLimits(projectId:"a"){models{maxResponseTokens supportsThinkingBudget maxThinkingTokenBudget defaultThinkingTokenBudget thinkingTokenBudget}}}`)
 	if query["errors"] != nil {
 		t.Fatal(query)
 	}
 	settings := query["data"].(map[string]any)["chatModelLimits"].(map[string]any)["models"].([]any)
 	if len(settings) != 1 || settings[0].(map[string]any)["maxResponseTokens"] != float64(32768) {
 		t.Fatalf("unexpected settings response: %v", query)
+	}
+	profile := settings[0].(map[string]any)
+	if profile["supportsThinkingBudget"] != true || profile["maxThinkingTokenBudget"] != float64(512) || profile["defaultThinkingTokenBudget"] != float64(64) || profile["thinkingTokenBudget"] != nil {
+		t.Fatalf("reasoning capability or initial override: %v", profile)
 	}
 	id := model.ChatModel().ID
 	invalid := summaryRequest(t, server, "token-a", `mutation {setChatModelLimit(projectId:"a",modelId:"`+id+`",input:{responseTokens:32769}){model{id} fieldErrors{code}}}`)
@@ -92,9 +103,39 @@ func TestModelManagerVLLMChatLimitsIntegration(t *testing.T) {
 	if _, err := model.Summarize(t.Context(), analysis.Source{ID: "report", Version: 1, Text: "Show saved reports to the user."}); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 1 || <-calls != 20000 {
+	if len(calls) != 1 || (<-calls).Completion != 20000 {
 		t.Fatal("vLLM did not receive the saved Project Creator setting")
 	}
+	for _, tt := range []struct {
+		input   string
+		enabled bool
+		budget  int
+	}{{"128", true, 128}, {"0", false, 0}, {"null", true, 64}} {
+		mutation := fmt.Sprintf(`mutation {setChatModelLimit(projectId:"a",modelId:"%s",input:{responseTokens:1024,thinkingTokenBudget:%s}){model{id} fieldErrors{code}}}`, id, tt.input)
+		response := summaryRequest(t, server, "token-a", mutation)
+		if response["errors"] != nil || response["data"].(map[string]any)["setChatModelLimit"].(map[string]any)["model"] == nil {
+			t.Fatalf("setting %s: %v", tt.input, response)
+		}
+		if tt.input == "128" {
+			// Clients built against the previous schema still submit prompt and response limits.
+			legacy := fmt.Sprintf(`mutation {setChatModelLimit(projectId:"a",modelId:"%s",input:{responseTokens:1024}){model{thinkingTokenBudget}}}`, id)
+			result := summaryRequest(t, server, "token-a", legacy)
+			if result["errors"] != nil || result["data"].(map[string]any)["setChatModelLimit"].(map[string]any)["model"].(map[string]any)["thinkingTokenBudget"] != float64(128) {
+				t.Fatalf("legacy save lost reasoning setting: %v", result)
+			}
+		}
+		if _, err := model.Summarize(t.Context(), analysis.Source{ID: "report", Version: 1, Text: "Show saved reports to the user."}); err != nil {
+			t.Fatal(err)
+		}
+		got := <-calls
+		if got.Completion != 1024 || got.Template.EnableThinking == nil || *got.Template.EnableThinking != tt.enabled {
+			t.Fatalf("setting %s: unexpected upstream request %+v", tt.input, got)
+		}
+		if tt.enabled && (got.Budget == nil || *got.Budget != tt.budget) || !tt.enabled && got.Budget != nil {
+			t.Fatalf("wrong upstream thinking budget for %s: %+v", tt.input, got.Budget)
+		}
+	}
+
 }
 
 func TestChatModelLimitAccessAndValidation(t *testing.T) {

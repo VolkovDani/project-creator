@@ -1,3 +1,4 @@
+import { publicPath } from '../../../../lib/publicPath.ts';
 import { requirementURL } from '../../../../lib/rag.ts';
 import { type GraphDraft, requirementNodeURL } from './processGraphView.ts';
 
@@ -110,7 +111,7 @@ export function processGraphMermaid(
     for (const node of nodes) {
       const source = nodeEvidence(node.label, node.citations);
       if (!source) continue;
-      const url = new URL(sourcePath(projectId, source), base);
+      const url = new URL(publicPath(sourcePath(projectId, source)), base);
       lines.push(`  click ${node.mermaidId} href "${url.href}"`);
     }
   }
@@ -125,7 +126,7 @@ function requirementGraphExport(
   identifiers?: ReadonlyMap<string, string>,
 ) {
   const base = webOrigin(origin);
-  const absolute = (path: string) => (base ? new URL(path, base).href : undefined);
+  const absolute = (path: string) => (base ? new URL(publicPath(path), base).href : undefined);
   const nodes = new Map(
     draft.nodes.flatMap(({ id, kind, label, requirementId, version }, index) => {
       if (kind !== 'requirement' || !requirementId || !validVersion(version)) return [];

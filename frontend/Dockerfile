@@ -11,6 +11,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache,id=project-creator-bun-1.
 COPY contracts /app/contracts
 COPY graph /app/graph
 COPY frontend /app/frontend
+ARG PROJECT_CREATOR_BASE_PATH=""
+ARG PROJECT_CREATOR_BFF_CSRF=""
 RUN bun run codegen && bun run build
 
 FROM ${BUN_RUNTIME_IMAGE} AS runtime

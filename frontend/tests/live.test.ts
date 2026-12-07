@@ -5,10 +5,18 @@ import { InfiniteStore, offsetConnection } from '../lib/infinite.ts';
 import { connectLive } from '../lib/live.ts';
 
 test('disconnect delivers acknowledged invalidations to retained lists once across replay', async (t) => {
+  const prefix = process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH;
+  process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH = '/project-creator';
+  t.after(() => {
+    if (prefix === undefined) delete process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH;
+    else process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH = prefix;
+  });
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  const paths: string[] = [];
   const cursors: Array<string | null> = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
-  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    paths.push(url);
     cursors.push(new Headers(init.headers).get('Last-Event-ID'));
     return new Response(
       new ReadableStream<Uint8Array>({
@@ -42,6 +50,7 @@ test('disconnect delivers acknowledged invalidations to retained lists once acro
 
   const stop = connectLive();
   t.after(stop);
+  assert.deepEqual(paths, ['/project-creator/api/events', '/project-creator/api/events']);
   assert.deepEqual(cursors, [null, '42']);
   await affected.loadFirst(load);
   await unrelated.loadFirst(load);

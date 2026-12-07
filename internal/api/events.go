@@ -273,6 +273,7 @@ func serveEventsWithTiming(db *sql.DB, workspace string, w http.ResponseWriter, 
 
 func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter, r *http.Request, pollInterval, heartbeatInterval time.Duration, runs *processgraph.BackgroundRuns, profiles ...string) {
 	if _, ok := w.(http.Flusher); !ok {
+		markRequestFailure(r, "streaming_unavailable")
 		http.Error(w, "streaming unavailable", http.StatusInternalServerError)
 		return
 	}
@@ -283,6 +284,7 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 	}
 	batch, err := readEventBatch(r.Context(), db, workspace, eventCursor{id: id}, profiles...)
 	if err != nil {
+		markRequestFailure(r, "event_store_unavailable")
 		http.Error(w, "event stream unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -339,7 +341,11 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 		}
 	}
 	if !send(batch) {
+		markRequestFailure(r, "stream_write_failed")
 		return
+	}
+	if state := logState(r.Context()); state != nil {
+		state.logger.InfoContext(r.Context(), "sse_open", "service", backendService, "request_id", state.id, "route", "/events")
 	}
 	var graphChanged <-chan struct{}
 	var lastGraphProgress map[string]processgraph.BackgroundProgress

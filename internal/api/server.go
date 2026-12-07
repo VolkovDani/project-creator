@@ -22,6 +22,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
 	"github.com/VolkovDani/project-creator/internal/testcaseimpact"
 	graphql "github.com/graph-gophers/graphql-go"
+	graphqllog "github.com/graph-gophers/graphql-go/log"
 	"github.com/graph-gophers/graphql-go/relay"
 	"io"
 	"net/http"
@@ -164,7 +165,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,
 		ProcessGraphs: processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
 	}
-	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10))
+	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10), graphql.Logger(graphqllog.LoggerFunc(logGraphQLPanic)))
 	if err != nil {
 		backgroundRuns.Close()
 		analyzer.Close()
@@ -200,11 +201,13 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	h := &relay.Handler{Schema: schema}
 	return &Server{stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql" && r.URL.Path != "/events" {
+			markRequestFailure(r, "route_not_found")
 			http.NotFound(w, r)
 			return
 		}
 		auth := r.Header.Get("Authorization")
 		if !strings.HasPrefix(auth, "Bearer ") {
+			markRequestFailure(r, "authorization_required")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -216,11 +219,13 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			}
 		}
 		if ws == "" {
+			markRequestFailure(r, "invalid_token")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if r.URL.Path == "/events" {
 			if r.Method != http.MethodGet {
+				markRequestFailure(r, "method_not_allowed")
 				w.Header().Set("Allow", "GET")
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
@@ -228,9 +233,10 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			serveEvents(db, ws, w, r, backgroundRuns, generatorProfile, embeddingProfile)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		r.Body = http.MaxBytesReader(requestBodyWriter(r, w), r.Body, 1<<20)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
+			markRequestFailure(r, "invalid_request_body")
 			http.Error(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
@@ -238,10 +244,12 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			Query string `json:"query"`
 		}
 		if err = json.Unmarshal(body, &request); err != nil {
+			markRequestFailure(r, "invalid_json")
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
 		if err = validateQueryBudget(request.Query); err != nil {
+			markRequestFailure(r, "invalid_query_budget")
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"errors":[{"message":"invalid or oversized query"}]}`))

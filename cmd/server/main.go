@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -103,7 +104,8 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err = serveHTTP(ctx, &http.Server{Addr: addr, Handler: s, BaseContext: func(net.Listener) context.Context { return ctx }})
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	err = serveHTTP(ctx, &http.Server{Addr: addr, Handler: api.LogRequests(logger, s), BaseContext: func(net.Listener) context.Context { return ctx }})
 	closeErr := s.Close()
 	if err != nil {
 		log.Fatal(err)

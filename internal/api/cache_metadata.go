@@ -103,7 +103,14 @@ func serveTaggedGraphQL(h http.Handler, w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "no-store")
 	var payload map[string]any
 	body := buffered.body.Bytes()
-	if json.Unmarshal(body, &payload) == nil && payload["data"] != nil {
+	decoded := json.Unmarshal(body, &payload) == nil
+	if errors, ok := payload["errors"].([]any); decoded && ok && len(errors) > 0 {
+		if state := logState(r.Context()); state != nil {
+			state.graphqlErrors = len(errors)
+			state.reason = "graphql_error"
+		}
+	}
+	if decoded && payload["data"] != nil {
 		ext, ok := payload["extensions"].(map[string]any)
 		if !ok {
 			ext = map[string]any{}

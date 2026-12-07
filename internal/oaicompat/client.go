@@ -59,10 +59,23 @@ func (c Client) WithErrorCodes(mapCode func(status int, code string) error) *Cli
 	return &c
 }
 
+var (
+	ErrUnavailable     = errors.New("model endpoint unavailable")
+	ErrInvalidResponse = errors.New("invalid model response")
+)
+
 // HTTPStatusError is a sanitized status returned by a provider without a recognized error code.
 type HTTPStatusError int
 
 func (e HTTPStatusError) Error() string { return fmt.Sprintf("model endpoint returned HTTP %d", e) }
+
+func (c *Client) Get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return errors.New("invalid model request")
+	}
+	return c.do(req, out)
+}
 
 func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 	payload, err := json.Marshal(body)
@@ -74,15 +87,22 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 		return errors.New("invalid model request")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, out)
+}
+
+func (c *Client) do(req *http.Request, out any) error {
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if req.Context().Err() != nil {
+			return req.Context().Err()
 		}
-		return errors.New("model endpoint unavailable")
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
+		return ErrUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -105,7 +125,7 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 	const maxResponse = 8 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil || len(data) > maxResponse || json.Unmarshal(data, out) != nil {
-		return errors.New("invalid model response")
+		return ErrInvalidResponse
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import {
   rejectClientSession,
 } from './client.ts';
 import type { ProcessGraphRunFieldsFragment } from './generated';
+import { publicPath } from './publicPath.ts';
 import { nextCursor, retryDelay, SSEParser } from './sse.ts';
 
 export type ProcessGraphProgress = {
@@ -190,7 +191,7 @@ async function stream(signal: AbortSignal) {
     try {
       const headers: Record<string, string> = { accept: 'text/event-stream' };
       if (cursor) headers['Last-Event-ID'] = cursor;
-      const response = await fetch('/api/events', {
+      const response = await fetch(publicPath('/api/events'), {
         headers,
         cache: 'no-store',
         priority: 'low',

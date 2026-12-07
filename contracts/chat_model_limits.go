@@ -9,8 +9,9 @@ import (
 var chatModelLimitsJSON []byte
 
 type ChatModelLimitConstraints struct {
-	MinTokens int
-	MaxTokens int
+	MinTokens         int
+	MinThinkingTokens int
+	MaxTokens         int
 }
 
 func ChatModelLimitRules() ChatModelLimitConstraints {

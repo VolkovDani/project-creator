@@ -281,6 +281,15 @@
   `AGENTS.md`, do not require a GitHub Issue. If documentation is updated as
   part of a code-change task, include it in the same task and PR.
 
+## Deployment Manifests
+
+- For changes to `app-manifests`, prepare and verify the changes, push a
+  working branch, and open a merge request for the user to merge. This applies
+  to every environment, including test, and to image tag updates.
+- Do not merge `app-manifests` merge requests, enable automatic merging, or
+  update the target branch directly. After opening the merge request, report
+  its link and verification results to the user.
+
 ## Workspace and Task Completion
 
 - Before starting code work, create a task (GitHub Issue) or select a suitable
@@ -290,6 +299,8 @@
   `In Progress`.
 - Create containers and other temporary resources only when necessary; track
   which resources you created for the task.
+- When building an image for Harbor, build from a Git commit and use exactly
+  the first eight characters of its SHA as the image tag.
 - After completing the task successfully and closing its PR, clean up after
   yourself: stop and remove containers created for the task, and remove your
   temporary files and other temporary resources that are no longer needed.

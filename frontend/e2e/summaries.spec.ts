@@ -503,6 +503,16 @@ test('a language rejection explains the failure and offers retry', async ({ page
   await expect(page.getByRole('button', { name: 'Повторить создание резюме' })).toBeVisible();
 });
 
+test('a provider rejection explains a summary failure and offers retry', async ({ page }) => {
+  await fixture(page, { initialStatus: 'failed', errorCode: 'PROVIDER_HTTP_429' });
+  await page.goto('/projects/summary-project/requirements');
+  await page.getByText(summaryTitle, { exact: true }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: /HTTP 429.*повторите позже/i }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить создание резюме' })).toBeVisible();
+});
+
 test('renders requirement Markdown and retains the exact source, including Unicode highlights', async ({
   page,
   context,

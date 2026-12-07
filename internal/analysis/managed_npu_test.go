@@ -214,9 +214,9 @@ func TestManagedNPUErrorClassification(t *testing.T) {
 		{503, "NPU_UNAVAILABLE", "NPU_UNAVAILABLE"},
 		{503, "NPU_RECOVERY_FAILED", "NPU_RECOVERY_FAILED"},
 		{503, "NPU_WORKER_EXIT", "NPU_WORKER_EXIT"},
-		{401, "INVALID_OUTPUT", "GENERATION_FAILED"},
-		{502, "untrusted", "GENERATION_FAILED"},
-		{502, "oversized", "GENERATION_FAILED"},
+		{401, "INVALID_OUTPUT", "PROVIDER_HTTP_401"},
+		{502, "untrusted", "PROVIDER_HTTP_502"},
+		{502, "oversized", "PROVIDER_HTTP_502"},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
@@ -234,7 +234,10 @@ func TestManagedNPUErrorClassification(t *testing.T) {
 			}
 			want := tc.want
 			if model == "another-model" {
-				want = "GENERATION_FAILED"
+				want = fmt.Sprintf("PROVIDER_HTTP_%d", tc.status)
+				if tc.status == http.StatusGatewayTimeout {
+					want = "TIMEOUT"
+				}
 			}
 			if _, code := checkedCompare(context.Background(), g, pairFixture()); code != want {
 				t.Errorf("HTTP %d model %s returned %s, want %s", tc.status, model, code, want)

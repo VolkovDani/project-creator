@@ -311,7 +311,7 @@ func TestOpenVINOReportsSafeRuntimeFailureCodes(t *testing.T) {
 			_, got := checkedCompare(context.Background(), o, Pair{Left: Source{ID: "left", Version: 1, Text: "First"}, Right: Source{ID: "right", Version: 1, Text: "Second"}})
 			want := code
 			if code == "private unknown error" {
-				want = "GENERATION_FAILED"
+				want = "PROVIDER_HTTP_503"
 			}
 			if got != want {
 				t.Fatalf("got %q want %q", got, want)

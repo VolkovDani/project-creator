@@ -298,8 +298,12 @@ func TestComparisonRejectsUnsafeResults(t *testing.T) {
 			p, _ := NewOllama(server.URL, "qwen2.5:7b", pinnedDigest)
 			wantCode := "INVALID_OUTPUT"
 			switch scenario {
-			case "remote-model", "digest-change", "oversize", "redirect":
-				wantCode = "GENERATION_FAILED"
+			case "remote-model", "digest-change":
+				wantCode = "MODEL_UNAVAILABLE"
+			case "oversize":
+				wantCode = "PROVIDER_INVALID_RESPONSE"
+			case "redirect":
+				wantCode = "PROVIDER_HTTP_302"
 			}
 			if result, code := checkedCompare(context.Background(), p, pairFixture()); result != (Finding{}) || code != wantCode {
 				t.Fatalf("finding=%+v code=%q want=%q", result, code, wantCode)

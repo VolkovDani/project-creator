@@ -472,6 +472,19 @@ the installer; scenarios using real Biome run later in frontend tests. The
 application Docker build does not include Git tooling, so hook tests are skipped
 there; other frontend tests run as usual.
 
+## Backend request logs
+
+The Go backend writes one JSON `http_request` record to standard error for each
+completed request. The record includes the service, request ID, known route,
+method, HTTP status, and duration in milliseconds. Failed requests can include
+a fixed reason and the count of GraphQL errors, including errors in an HTTP 200
+response. An open SSE connection also emits `sse_open` after its first successful
+flush. Read the records in the backend process or container logs.
+
+The backend echoes a valid `X-Request-ID` or generates one. Copy that response
+header when reporting a failure. The request logger omits query strings,
+credentials, GraphQL payloads, and model data.
+
 ## Next.js interface
 
 Node.js 26 and Go 1.26.11 are required. Start the GraphQL server in one terminal,
@@ -490,6 +503,17 @@ Open `http://127.0.0.1:3000`. The Next.js server forwards GraphQL requests to
 `PROJECT_CREATOR_GRAPHQL_URL` variable. The token is not sent to the browser.
 This is a local single-user mode: do not expose the interface to the internet
 without separate authentication and access control.
+
+To serve the frontend under `/project-creator`, set the build argument
+`PROJECT_CREATOR_BASE_PATH=/project-creator` when building `frontend/Dockerfile`.
+For a gateway that uses the BFF's `XSRF-TOKEN` cookie, also build with
+`PROJECT_CREATOR_BFF_CSRF=1`. Keep `/login` on the same origin so the browser
+can obtain the CSRF cookie when needed. Route `/project-creator` and its children
+to Next.js with the prefix and browser `Host` intact. Send the frontend's HTTP
+probes to `/project-creator` and let the gateway stream `/project-creator/api/events`
+without a whole-request timeout. Set `PROJECT_CREATOR_GRAPHQL_URL` to the Go
+service's internal `/graphql` endpoint. The Go service uses a workspace token,
+so the gateway session controls access to the shared workspace.
 
 The workspace opens in dark mode on the first visit and restores an explicitly selected theme on later visits. Both themes use the same semantic tokens from `frontend/app/tokens.css`. Text passages have a reading measure, while tables and analysis panels use the available workspace width.
 
@@ -533,9 +557,13 @@ bun run e2e
 
 ### Chat model token limits
 
-Open the **Model token limits** page from the **Technical** overview or its sidebar menu to set a prompt cap or a response cap for a configured chat model. Each field shows the available range for its model. For profiles with a shared context window, changing the response reserve updates the prompt budget shown below the input. When the model limit is unknown, the field shows the application input range and labels the model limit as unknown. Leave a field blank to use the provider or profile default. **Restore defaults** clears both overrides. The installation owner can change these settings from an accessible project. They apply across the installation and persist in PostgreSQL.
+Open the **Model token limits** page from the **Technical** overview or its sidebar menu to set a prompt cap or a response cap for a configured chat model. Each field shows the available range for its model. For profiles with a shared context window, changing the response reserve updates the prompt budget shown below the input. When the model limit is unknown, the field shows the application input range and labels the model limit as unknown. Leave a field blank to use the provider or profile default. **Restore defaults** clears the prompt, response and reasoning overrides for that model. The installation owner can change these settings from an accessible project. They apply across the installation and persist in PostgreSQL.
+
+Under **Reasoning budget**, choose **Use profile setting** to inherit the managed profile’s reasoning behavior or **Turn reasoning off** to send an explicit zero. When the profile advertises a positive ceiling, **Set a token budget** accepts a whole number up to that ceiling and below the response limit. Reasoning uses part of the response budget. The page shows the profile default when available. If a previously saved override becomes unavailable, select **Use profile setting** and save to clear it.
 
 The prompt check includes the instructions, source text and response schema. Managed NPU profiles use the manager's tokenizer. Providers without exact token counts use an estimate, which the settings show alongside the model. The provider or profile can apply a lower ceiling. When a prompt exceeds a configured cap, Project Creator rejects the request without cutting source text. Validated results already in the cache can still be reused.
+
+For a managed vLLM chat profile, set its response ceiling with `max_completion_tokens` in Models Configurator. The settings page accepts an explicit response budget up to the profile ceiling. vLLM applies its model configuration and the context remaining after the prompt when it generates a response. The default stays at 1024 when the field is empty, subject to a lower ceiling in Models Configurator. Profiles without a published ceiling keep the previous behavior. The response setting applies to generation and leaves prompt validation in place.
 
 Update and restart the bundled Unix-socket NPU runtime before setting overrides for it. Managed NPU profiles need exact token counting from Models Configurator. With managed Ollama, the assistant can fall back to a local estimate for prompt size if the manager cannot count that profile. A response override for a managed classification assessment requires the manager to report the profile's response ceiling.
 

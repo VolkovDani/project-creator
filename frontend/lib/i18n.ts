@@ -19,9 +19,22 @@ export function fieldErrorMessage(
   return t(locale, error.messageKey, Object.fromEntries(error.params.map((p) => [p.key, p.value])));
 }
 
+export function generationErrorMessage(locale: Locale, code: string) {
+  const key = `generation.error.${code}`;
+  if (Object.hasOwn(dictionaries[locale], key)) return t(locale, key);
+
+  const httpStatus = /^PROVIDER_HTTP_([345][0-9]{2})$/u.exec(code);
+  if (httpStatus?.[0] !== code) return undefined;
+  const status = httpStatus[1];
+  const httpKey = `generation.http.${status}`;
+  return t(locale, Object.hasOwn(dictionaries[locale], httpKey) ? httpKey : 'generation.http', {
+    status,
+  });
+}
+
 export function summaryErrorMessage(locale: Locale, code: string) {
   const key = `summary.error.${code}`;
   return Object.hasOwn(dictionaries[locale], key)
     ? t(locale, key)
-    : t(locale, 'summary.error', { code });
+    : (generationErrorMessage(locale, code) ?? t(locale, 'summary.error', { code }));
 }

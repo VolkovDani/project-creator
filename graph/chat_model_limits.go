@@ -34,14 +34,24 @@ func (r *Resolver) SetChatModelLimit(ctx context.Context, args SetChatModelLimit
 		return nil, chatlimit.ErrUnavailable
 	}
 	payload := &ChatModelLimitPayload{FieldErrors: []*FieldError{}}
-	settings, err := r.ChatLimits.Set(ctx, workspace(ctx), string(args.ModelId), args.Input.PromptTokens, args.Input.ResponseTokens)
+	settings, err := r.ChatLimits.Set(ctx, workspace(ctx), string(args.ModelId), chatlimit.Input{
+		PromptTokens: args.Input.PromptTokens, ResponseTokens: args.Input.ResponseTokens,
+		ThinkingTokenBudget:      args.Input.ThinkingTokenBudget.Value,
+		ClearThinkingTokenBudget: args.Input.ThinkingTokenBudget.Set && args.Input.ThinkingTokenBudget.Value == nil,
+	})
 	if errors.Is(err, chatlimit.ErrUnavailable) {
 		return nil, err
 	}
 	if err != nil {
 		return nil, errors.New("cannot save chat model limits")
 	}
-	for _, invalid := range settings.RangeErrors {
+	for _, invalid := range settings.FieldErrors {
+		if invalid.Unsupported {
+			payload.FieldErrors = append(payload.FieldErrors, &FieldError{
+				Path: []string{"input", invalid.Field}, Code: "UNSUPPORTED", MessageKey: "chatLimits.thinkingUnsupported", Params: []*ErrorParam{},
+			})
+			continue
+		}
 		payload.FieldErrors = append(payload.FieldErrors, &FieldError{
 			Path: []string{"input", invalid.Field}, Code: "INVALID_RANGE", MessageKey: "chatLimits.invalidTokens",
 			Params: []*ErrorParam{{Key: "min", Value: int32(invalid.Min)}, {Key: "max", Value: int32(invalid.Max)}},
@@ -56,10 +66,15 @@ func (r *Resolver) SetChatModelLimit(ctx context.Context, args SetChatModelLimit
 func chatModelLimit(model chatlimit.Model, limits chatlimit.Limits, budget chatlimit.Budget) *ChatModelLimit {
 	return &ChatModelLimit{
 		ID: graphql.ID(model.ID), Name: model.Name, Counting: model.Counting, Roles: model.Roles,
-		MaxPromptTokens:   tokenOverride(budget.MaxPromptTokens),
-		MaxResponseTokens: tokenOverride(budget.MaxResponseTokens),
-		ContextTokens:     tokenOverride(budget.ContextTokens),
-		PromptTokens:      tokenOverride(limits.PromptTokens), ResponseTokens: tokenOverride(limits.ResponseTokens),
+		MaxPromptTokens:            tokenOverride(budget.MaxPromptTokens),
+		MaxResponseTokens:          tokenOverride(budget.MaxResponseTokens),
+		ContextTokens:              tokenOverride(budget.ContextTokens),
+		SupportsThinkingBudget:     budget.SupportsThinkingBudget,
+		MaxThinkingTokenBudget:     tokenOverride(budget.MaxThinkingTokenBudget),
+		DefaultThinkingTokenBudget: optionalTokens(budget.DefaultThinkingTokenBudget),
+		ThinkingTokenBudget:        optionalTokens(limits.ThinkingTokenBudget),
+		PromptTokens:               tokenOverride(limits.PromptTokens),
+		ResponseTokens:             tokenOverride(limits.ResponseTokens),
 	}
 }
 
@@ -68,5 +83,13 @@ func tokenOverride(value int) *int32 {
 		return nil
 	}
 	result := int32(value)
+	return &result
+}
+
+func optionalTokens(value *int) *int32 {
+	if value == nil {
+		return nil
+	}
+	result := int32(*value)
 	return &result
 }

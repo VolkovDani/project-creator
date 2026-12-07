@@ -97,23 +97,28 @@ type TestCaseAssistancePayload struct {
 	Findings   []*TestCaseAssistanceFinding
 }
 type ChatModelLimit struct {
-	ID                graphql.ID
-	Name              string
-	Roles             []string
-	Counting          string
-	PromptTokens      *int32
-	ResponseTokens    *int32
-	MaxPromptTokens   *int32
-	MaxResponseTokens *int32
-	ContextTokens     *int32
+	ID                         graphql.ID
+	Name                       string
+	Roles                      []string
+	Counting                   string
+	PromptTokens               *int32
+	ResponseTokens             *int32
+	MaxPromptTokens            *int32
+	MaxResponseTokens          *int32
+	ContextTokens              *int32
+	SupportsThinkingBudget     bool
+	MaxThinkingTokenBudget     *int32
+	DefaultThinkingTokenBudget *int32
+	ThinkingTokenBudget        *int32
 }
 type ChatModelLimits struct {
 	CanEdit bool
 	Models  []*ChatModelLimit
 }
 type ChatModelLimitInput struct {
-	PromptTokens   *int32
-	ResponseTokens *int32
+	PromptTokens        *int32
+	ResponseTokens      *int32
+	ThinkingTokenBudget graphql.NullInt
 }
 type ChatModelLimitPayload struct {
 	Model       *ChatModelLimit

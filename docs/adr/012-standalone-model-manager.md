@@ -27,6 +27,19 @@ PROJECT_CREATOR_EMBEDDING_MODEL=<embedding-profile-id>
 
 The profile ID includes the provider and a fingerprint covering the upstream, model, role, local digest or external revision. Select a new ID and restart the backend after changing a profile. Old IDs are rejected by the manager. Project Creator incorporates the ID into its existing result and index profiles. The external operator supplies the upstream revision; an unannounced change behind that revision cannot be detected reliably. Credentials stay in the manager on managed routes. Only trusted same-host applications may use the shared client network.
 
+## Diagnose failed generation
+
+New failed comparison runs, candidate pairs and requirement summaries keep the
+available cause, such as a timeout, an unavailable provider or pinned model, a
+rejected response, or an upstream HTTP status. The interface translates these
+codes and shows the HTTP status when it helps identify the problem. For managed
+Ollama, vLLM and OpenAI-compatible chat, use a Models Configurator build with
+chat diagnostics to distinguish the underlying causes of HTTP 502. An older
+manager may report only HTTP 502. Previously saved `GENERATION_FAILED` results
+cannot recover the original cause. Check the inference service logs for the
+time of the attempt and rerun after resolving the problem. The displayed
+diagnostics exclude prompts, model output and provider credentials.
+
 ## Compatibility and verification
 
 Existing CPU, GPU and NPU deployments can continue to use their saved installer state, Compose project name and volumes. The pilot creates a separate Ollama volume for new managed installations. Switching providers leaves the old data available. The standalone OpenVINO NPU route accepts the manager's immutable chat ID. Project Creator canonicalizes the pair, maps source references and validates findings on both NPU routes. The managed route has its own provenance and cache identity. Classifier migration remains separate. Hardware acceptance remains specific to the measured device.
@@ -43,6 +56,8 @@ MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./in
 To exercise the decision adapter through the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/recordclassifier -run '^TestManaged(VLLM)?DecisionManagerIntegration$'`. The tests exercise both review axes against synthetic local Ollama and vLLM endpoints with both SHA-pinned and legacy digest-based vLLM profiles and reject a mismatched artifact digest. Record both source revisions with the result.
 
 To verify independent classification assessment through the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run '^TestModelManagerAssessmentIntegration$'`. The test uses an NPU runtime stub and checks GraphQL access, source evidence and cache reuse.
+
+To verify managed vLLM completion limits, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -count=1 ./internal/api -run '^TestModelManagerVLLMChatLimitsIntegration$'`. The test checks the ceilings shown in GraphQL, rejects a completion setting above its ceiling and verifies the request received by the simulated vLLM server after setting a numeric reasoning budget, disabling thinking, and restoring the profile default. It also checks that saving from an older client preserves the reasoning override. Record both source revisions with the result.
 
 To verify process graph planning with the same manager binary, run `MODELS_CONFIGURATOR_TEST_BIN=/tmp/models-configurator-test go test -v -count=1 ./internal/api -run '^TestModelManagerProcessGraphPreflight$'`. The NPU stub returns two input budgets. The test checks that a wider window needs fewer whole batches, that planning finishes before generation, and that the manager's response token limit triggers a bounded split. Record both source revisions with the result.
 

@@ -176,6 +176,10 @@ func Generate(src string) ([]byte, error) {
 				return nil, e
 			}
 			if !root {
+				// This optional override is a patch: preserve on omission, clear on null.
+				if name == "ChatModelLimitInput" && field == "thinkingTokenBudget" && typ == "*int32" {
+					typ = "graphql.NullInt"
+				}
 				fmt.Fprintf(&b, "%s %s\n", ident(field), typ)
 			}
 		}

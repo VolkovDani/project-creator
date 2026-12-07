@@ -58,6 +58,9 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	limits := newCompatibleChatLimits(client, localManagedChat)
 	if managedNPUModelID.MatchString(model) {
 		client = client.WithErrorCodes(func(status int, code string) error {
+			if code == "OUTPUT_TOKEN_LIMIT" && status == http.StatusBadGateway {
+				return generationFailure("OUTPUT_TOKEN_LIMIT")
+			}
 			if npuFailureStatus(code) == status {
 				return npuFailure(code)
 			}
@@ -70,6 +73,9 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 			compatibleChatLimits: limits, client: client, profile: profile, provenance: provenance,
 			managedNPU: true, localManagedChat: localManagedChat,
 		}, nil
+	}
+	if localManagedChat {
+		client = client.WithErrorCodes(managedChatError)
 	}
 	spec := compatibleProvenance(client, "openai-compatible-pair-v1")
 	spec.ResponseSchema = compatibleSchema(findingSchema())
@@ -84,8 +90,9 @@ func localModelManagerURL(base string) bool {
 		return false
 	}
 	host := u.Hostname()
+	port := u.Port()
 	return host == "localhost" || net.ParseIP(host).IsLoopback() ||
-		(host == "models-configurator" && u.Port() == "8317")
+		(host == "models-configurator" && (port == "" || port == "8317"))
 }
 
 func (g *OpenAICompatible) Profile() string    { return g.profile }
@@ -159,11 +166,13 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 			if code == "OUTPUT_TOKEN_LIMIT" && status == http.StatusBadGateway {
 				return errChatOutputLimit
 			}
-			if code == "NPU_UNAVAILABLE" && npuFailureStatus(code) == status {
+			if npuFailureStatus(code) == status {
 				return npuFailure(code)
 			}
 			return nil
 		})
+	} else if localManagedChat {
+		client = client.WithErrorCodes(managedChatError)
 	}
 	schemaFor := func(pattern string) map[string]any {
 		schema := compatibleSchema(summaryResponseSchema(pattern))
@@ -234,10 +243,10 @@ func readCompatibleChatBudget(ctx context.Context, client *oaicompat.Client, bod
 	}
 	if budget.Model != client.Model() || budget.InputTokens < 1 || budget.MaxInputTokens < 1 ||
 		budget.MaxCompletionTokens < 1 || budget.Exact == nil {
-		return compatibleChatBudget{}, errors.New("invalid chat token budget")
+		return compatibleChatBudget{}, errChatBudgetUnavailable
 	}
 	if body.MaxCompletionTokens > 0 && budget.MaxCompletionTokens > body.MaxCompletionTokens {
-		return compatibleChatBudget{}, errors.New("invalid chat completion budget")
+		return compatibleChatBudget{}, errChatBudgetUnavailable
 	}
 	return budget, nil
 }

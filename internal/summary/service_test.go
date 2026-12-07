@@ -383,6 +383,8 @@ func TestTwoWorkersDoNotDuplicateSummaryInference(t *testing.T) {
 
 func TestSummaryValidationErrorCodes(t *testing.T) {
 	for err, want := range map[error]string{
+		context.Canceled:                     "INTERRUPTED",
+		context.DeadlineExceeded:             "TIMEOUT",
 		analysis.ErrInvalidSummary:           "INVALID_OUTPUT",
 		analysis.ErrSummaryFormat:            "INVALID_FORMAT",
 		analysis.ErrSummaryText:              "INVALID_TEXT",

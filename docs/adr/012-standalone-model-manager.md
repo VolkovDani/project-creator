@@ -27,6 +27,19 @@ PROJECT_CREATOR_EMBEDDING_MODEL=<embedding-profile-id>
 
 The profile ID includes the provider and a fingerprint covering the upstream, model, role, local digest or external revision. Select a new ID and restart the backend after changing a profile. Old IDs are rejected by the manager. Project Creator incorporates the ID into its existing result and index profiles. The external operator supplies the upstream revision; an unannounced change behind that revision cannot be detected reliably. Credentials stay in the manager on managed routes. Only trusted same-host applications may use the shared client network.
 
+## Diagnose failed generation
+
+New failed comparison runs, candidate pairs and requirement summaries keep the
+available cause, such as a timeout, an unavailable provider or pinned model, a
+rejected response, or an upstream HTTP status. The interface translates these
+codes and shows the HTTP status when it helps identify the problem. For managed
+Ollama, vLLM and OpenAI-compatible chat, use a Models Configurator build with
+chat diagnostics to distinguish the underlying causes of HTTP 502. An older
+manager may report only HTTP 502. Previously saved `GENERATION_FAILED` results
+cannot recover the original cause. Check the inference service logs for the
+time of the attempt and rerun after resolving the problem. The displayed
+diagnostics exclude prompts, model output and provider credentials.
+
 ## Compatibility and verification
 
 Existing CPU, GPU and NPU deployments can continue to use their saved installer state, Compose project name and volumes. The pilot creates a separate Ollama volume for new managed installations. Switching providers leaves the old data available. The standalone OpenVINO NPU route accepts the manager's immutable chat ID. Project Creator canonicalizes the pair, maps source references and validates findings on both NPU routes. The managed route has its own provenance and cache identity. Classifier migration remains separate. Hardware acceptance remains specific to the measured device.

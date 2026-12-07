@@ -59,6 +59,11 @@ func (c Client) WithErrorCodes(mapCode func(status int, code string) error) *Cli
 	return &c
 }
 
+var (
+	ErrUnavailable     = errors.New("model endpoint unavailable")
+	ErrInvalidResponse = errors.New("invalid model response")
+)
+
 // HTTPStatusError is a sanitized status returned by a provider without a recognized error code.
 type HTTPStatusError int
 
@@ -94,7 +99,10 @@ func (c *Client) do(req *http.Request, out any) error {
 		if req.Context().Err() != nil {
 			return req.Context().Err()
 		}
-		return errors.New("model endpoint unavailable")
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
+		return ErrUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -117,7 +125,7 @@ func (c *Client) do(req *http.Request, out any) error {
 	const maxResponse = 8 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil || len(data) > maxResponse || json.Unmarshal(data, out) != nil {
-		return errors.New("invalid model response")
+		return ErrInvalidResponse
 	}
 	return nil
 }

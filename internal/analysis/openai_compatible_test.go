@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -213,5 +214,54 @@ func TestOpenAICompatibleSummaryRepairsLanguageFromScopedSource(t *testing.T) {
 	if !strings.HasPrefix(provenance.Validation, "source-identifiers-verbatim-labels-and-language-repair-schema-v") ||
 		provenance.Repair != languageRepair || string(provenance.Generator) != g.Provenance() {
 		t.Error("repair validation missing from result provenance")
+	}
+}
+
+func TestManagedChatDiagnosticsAreBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name, code, want string
+		status           int
+		managed          bool
+	}{
+		{"upstream HTTP", "PROVIDER_HTTP_401", "PROVIDER_HTTP_401", 502, true},
+		{"model unavailable", "MODEL_UNAVAILABLE", "MODEL_UNAVAILABLE", 502, true},
+		{"transport", "PROVIDER_UNAVAILABLE", "PROVIDER_UNAVAILABLE", 502, true},
+		{"invalid output", "INVALID_OUTPUT", "PROVIDER_INVALID_RESPONSE", 502, true},
+		{"output token limit", "OUTPUT_TOKEN_LIMIT", "OUTPUT_TOKEN_LIMIT", 502, true},
+		{"legacy output token limit", "completion_limit_before_answer", "OUTPUT_TOKEN_LIMIT", 502, true},
+		{"timeout", "TIMEOUT", "TIMEOUT", 502, true},
+		{"direct endpoint", "PROVIDER_HTTP_401", "PROVIDER_HTTP_502", 502, false},
+		{"wrong envelope status", "PROVIDER_HTTP_401", "PROVIDER_HTTP_503", 503, true},
+		{"invalid upstream HTTP", "PROVIDER_HTTP_999", "PROVIDER_HTTP_502", 502, true},
+		{"unknown code", "private-credential", "PROVIDER_HTTP_502", 502, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/chat/completions" {
+					t.Errorf("unexpected route %q", r.URL.Path)
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"error":{"code":%q,"message":"private response"}}`, tc.code)
+			}))
+			defer server.Close()
+			model := "direct-model"
+			if tc.managed {
+				model = "ollama.test." + strings.Repeat("a", 64)
+			}
+			g, err := NewOpenAICompatible(server.URL+"/v1", model, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, code := checkedCompare(t.Context(), g, pairFixture()); code != tc.want {
+				t.Errorf("comparison code = %s, want %s", code, tc.want)
+			}
+			s, err := NewSummaryOpenAICompatible(server.URL+"/v1", model, "", "en")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, callErr := s.Summarize(t.Context(), summarySource("Payments clear daily.")); SummaryGenerationErrorCode(callErr) != tc.want {
+				t.Errorf("summary code = %s, want %s", SummaryGenerationErrorCode(callErr), tc.want)
+			}
+		})
 	}
 }

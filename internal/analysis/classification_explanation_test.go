@@ -199,6 +199,7 @@ func TestManagedChatClassificationExplanationRequiresLocalPinnedProfile(t *testi
 		enabled    bool
 	}{
 		{"http://models-configurator:8317/v1", model, true},
+		{"http://models-configurator/v1", "vllm.chat." + pinnedDigest, true},
 		{"http://[::1]:8317/v1/", model, true},
 		{"http://models-configurator:8317/v1", "future-adapter.chat." + pinnedDigest, true},
 		{"https://models.example/v1", model, false},

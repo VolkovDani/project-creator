@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import rules from '../../../../../contracts/classification.json';
-import { query } from '../../../../lib/client';
+import { pollAssessment } from '../../../../lib/classificationReview';
+import { clientSessionVersion, query } from '../../../../lib/client';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import {
   type ClassificationFieldsFragment,
@@ -90,7 +91,7 @@ export default function ClassificationExplanation({
   const [payload, setPayload] = useState<Payload>();
   useEffect(() => () => pending.current?.abort(), []);
   function cancel() {
-    pending.current?.abort();
+    pending.current?.abort('cancel');
     pending.current = null;
     setLoading(false);
     setPayload(undefined);
@@ -103,22 +104,57 @@ export default function ClassificationExplanation({
     setPayload(undefined);
     try {
       const { requirementId, textVersion, revision } = entry;
-      const { explainRequirementClassification } = await query(
-        ExplainRequirementClassificationDocument,
-        {
-          input: {
-            projectId,
-            requirementId,
-            textVersion,
-            revision,
-            suggestionRevision,
-            ...targets,
-            locale,
-          },
-        },
-        { tags: [], notify: false, signal: controller.signal },
-      );
-      if (!controller.signal.aborted) setPayload(explainRequirementClassification);
+      const parameters = {
+        projectId,
+        requirementId,
+        textVersion,
+        revision,
+        suggestionRevision,
+        ...targets,
+        locale,
+      };
+      const session = clientSessionVersion();
+      // Keep only the request ID across navigation. Reopening an assessment
+      // still requires an explicit click and the server's current access checks.
+      const key = `assessment:${session}:${JSON.stringify(parameters)}`;
+      let requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      try {
+        requestId = sessionStorage.getItem(key) || requestId;
+        sessionStorage.setItem(key, requestId);
+      } catch {
+        // Storage can be disabled. The server still caches completed axes.
+      }
+      const forget = () => {
+        try {
+          if (sessionStorage.getItem(key) === requestId) sessionStorage.removeItem(key);
+        } catch {}
+      };
+      const input = { ...parameters, requestId };
+      const options = { tags: [], notify: false };
+      const abort = () => {
+        if (controller.signal.reason !== 'cancel') return;
+        forget();
+        if (session !== clientSessionVersion()) return;
+        void query(
+          ExplainRequirementClassificationDocument,
+          { input: { ...input, cancel: true } },
+          options,
+        ).catch(() => {});
+      };
+      controller.signal.addEventListener('abort', abort, { once: true });
+      const result = await pollAssessment(async () => {
+        if (session !== clientSessionVersion()) throw Error('session changed');
+        const data = await query(
+          ExplainRequirementClassificationDocument,
+          { input },
+          { ...options, signal: controller.signal },
+        );
+        return data.explainRequirementClassification;
+      }, controller.signal);
+      if (!controller.signal.aborted) {
+        forget();
+        setPayload(result);
+      }
     } catch {
       if (!controller.signal.aborted)
         setPayload({ status: 'request_failed', result: null, fieldErrors: [] });

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"sync"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 type projectScope struct {
@@ -203,7 +205,7 @@ func (s *BackgroundRuns) plan(run *graphRun, check func(context.Context, Target)
 	if err := run.check(s.ctx, check); err != nil || run.status == "stale" {
 		return err
 	}
-	plan, err := s.engine.plan(s.ctx, run.original)
+	plan, err := s.engine.plan(run.group.Context(s.ctx, infermeta.ProcessGraph), run.original)
 	if ctxErr := s.ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}

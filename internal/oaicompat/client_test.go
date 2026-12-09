@@ -2,11 +2,14 @@ package oaicompat
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 func TestRejectedRequestsStayAtConfiguredEndpoint(t *testing.T) {
@@ -58,5 +61,45 @@ func TestAuthFailureIsSanitizedAndNotRetried(t *testing.T) {
 	err = c.Post(context.Background(), "/embeddings", map[string]string{"input": "private input"}, new(any))
 	if err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "private") || calls.Load() != 1 {
 		t.Fatalf("incorrect authentication error or retry count: %v, %d", err, calls.Load())
+	}
+}
+
+func TestSchedulingMetadataStaysAtManagedEndpoint(t *testing.T) {
+	received := make(chan http.Header, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Header
+		w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	profile := "vllm.example." + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		base, model string
+		managed     bool
+	}{
+		{server.URL + "/v1", profile, true},
+		{server.URL + "/v1", "direct", false},
+		{server.URL + "/custom/v1", profile, false},
+		{"http://external.example/v1", profile, false},
+	} {
+		c, err := New(tc.base, tc.model, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		ctx := infermeta.With(t.Context(), infermeta.SemanticSearch)
+		if err := c.Post(ctx, "/embeddings", struct{}{}, new(any)); err != nil {
+			t.Fatal(err)
+		}
+		h := <-received
+		for _, key := range []string{"X-Request-Source", "X-Request-Category", "X-Request-Group"} {
+			if (h.Get(key) != "") != tc.managed {
+				t.Errorf("%s unexpectedly present or absent for %s / %s", key, tc.base, tc.model)
+			}
+		}
+		if h.Get("X-Request-Priority") != "" {
+			t.Error("client overrode central priority")
+		}
 	}
 }

@@ -10,13 +10,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
+var managedModelID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
+
+func IsManagerProfile(model string) bool { return managedModelID.MatchString(model) }
+
+func localManager(u *url.URL) bool {
+	if u.Scheme != "http" || (u.EscapedPath() != "/v1" && u.EscapedPath() != "/v1/") {
+		return false
+	}
+	host := u.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback() || (host == "models-configurator" && (u.Port() == "" || u.Port() == "8317"))
+}
+
 type Client struct {
+	managed                    bool
 	base, model, key, identity string
 	http                       *http.Client
 	mapErrorCode               func(int, string) error
@@ -38,7 +55,8 @@ func New(baseURL, model, key string) (*Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	return &Client{
-		base: base, model: model, key: key, identity: hex.EncodeToString(digest[:]),
+		managed: localManager(u) && IsManagerProfile(model),
+		base:    base, model: model, key: key, identity: hex.EncodeToString(digest[:]),
 		http: &http.Client{
 			Transport:     transport,
 			Timeout:       120 * time.Second,
@@ -46,6 +64,8 @@ func New(baseURL, model, key string) (*Client, error) {
 		},
 	}, nil
 }
+
+func (c *Client) Managed() bool { return c.managed }
 
 func (c *Client) Model() string { return c.model }
 
@@ -87,6 +107,11 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 		return errors.New("invalid model request")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.managed {
+		if err := infermeta.Apply(req, c.identity); err != nil {
+			return err
+		}
+	}
 	return c.do(req, out)
 }
 

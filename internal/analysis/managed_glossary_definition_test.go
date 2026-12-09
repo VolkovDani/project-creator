@@ -15,6 +15,9 @@ func TestManagedGlossaryDefinition(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.Header.Get("X-Request-Category") != "glossary_definition" {
+			t.Error("missing glossary category")
+		}
 		var body compatibleChatRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)

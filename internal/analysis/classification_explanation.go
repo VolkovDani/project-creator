@@ -17,6 +17,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
@@ -169,6 +170,7 @@ func (g *compatibleChat) ExplainClassification(ctx context.Context, src explanat
 }
 
 func (g *compatibleChat) ExplainClassificationAxes(ctx context.Context, src explanation.Source, target explanation.Target, axes []explanation.Axis) (map[explanation.Axis]explanation.AxisResult, error) {
+	ctx = infermeta.With(ctx, infermeta.ClassificationExplanation)
 	if !g.localManagedChat {
 		return nil, errors.New("classification explanation requires a local managed chat profile")
 	}

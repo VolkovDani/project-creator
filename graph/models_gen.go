@@ -317,6 +317,8 @@ type GlossaryMentionPage struct {
 	PageInfo *PageInfo
 }
 type ExplainClassificationInput struct {
+	RequestId          *string
+	Cancel             *bool
 	ProjectId          graphql.ID
 	RequirementId      graphql.ID
 	TextVersion        int32

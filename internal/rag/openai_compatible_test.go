@@ -132,3 +132,41 @@ func TestOpenAICompatibleValidatesEmbeddingInputsBeforeRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedEmbeddingBatchesShareOneGroupPerItem(t *testing.T) {
+	var groups []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Input []string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		id := r.Header.Get("X-Request-Group")
+		if len(id) != 32 || r.Header.Get("X-Request-Source") != "project-creator" || r.Header.Get("X-Request-Category") != "requirement_indexing" {
+			t.Errorf("unexpected embedding metadata %v", r.Header)
+		}
+		groups = append(groups, id)
+		var data []any
+		for i := range in.Input {
+			data = append(data, map[string]any{"index": i, "embedding": goodVector()})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer server.Close()
+	p, err := NewOpenAICompatible(server.URL+"/v1", "vllm.bge."+strings.Repeat("a", 64), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil, p)
+	chunks := make([]Chunk, 33)
+	for i := range chunks {
+		chunks[i].Text = "Example."
+	}
+	for range 2 {
+		if _, code, err := s.embed(t.Context(), chunks); err != nil || code != "" {
+			t.Fatal(code, err)
+		}
+	}
+	if len(groups) != 4 || groups[0] != groups[1] || groups[2] != groups[3] || groups[0] == groups[2] {
+		t.Fatalf("incorrect batch grouping %v", groups)
+	}
+}

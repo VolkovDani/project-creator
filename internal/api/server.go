@@ -257,6 +257,19 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		// Read the replay point before resolving the snapshot. An event committed
+		// during resolution may cause a refresh, but cannot be missed at hydration.
+		if r.Header.Get("X-Project-Creator-Snapshot") == "1" {
+			var cursor string
+			err := db.QueryRowContext(r.Context(), "SELECT id FROM cache_events WHERE workspace=$1 ORDER BY seq DESC LIMIT 1", ws).Scan(&cursor)
+			if err == nil {
+				w.Header().Set("X-Project-Creator-Event-ID", cursor)
+			} else if err != sql.ErrNoRows {
+				markRequestFailure(r, "event_store_unavailable")
+				http.Error(w, "event stream unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		serveTaggedGraphQL(h, w, r.WithContext(graph.WithBudget(graph.WithWorkspace(r.Context(), ws))))
 	})}, nil
 }

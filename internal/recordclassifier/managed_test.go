@@ -48,6 +48,7 @@ func TestManagedDecisionMatchesDirectReview(t *testing.T) {
 	} {
 		t.Run(test, func(t *testing.T) {
 			var calls atomic.Int32
+			var group atomic.Value
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				call := calls.Add(1)
 				var req struct {
@@ -60,6 +61,13 @@ func TestManagedDecisionMatchesDirectReview(t *testing.T) {
 				axis := "semantic"
 				if call == 2 {
 					axis = "representation"
+				}
+				id := r.Header.Get("X-Request-Group")
+				if call == 1 {
+					group.Store(id)
+				}
+				if r.Header.Get("X-Request-Category") != axis+"_classification" || r.Header.Get("X-Request-Source") != "project-creator" || len(id) != 32 || group.Load() != id {
+					t.Errorf("wrong decision metadata for %s: %v", axis, r.Header)
 				}
 				if r.Method != http.MethodPost || r.URL.Path != "/v1/decisions" || req.Model != testManagedID ||
 					req.Digest != Digest || req.State != testManagedSource || !reflect.DeepEqual(req.Question, questions[axis].Wire) {

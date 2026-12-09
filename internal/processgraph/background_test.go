@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 type backgroundGenerator func(context.Context, Request) (Suggestion, error)
@@ -164,6 +167,18 @@ func (g backgroundPlanner) PlanProcessGraphWithContext(ctx context.Context, req 
 }
 
 func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
+	var group string
+	checkGroup := func(ctx context.Context) {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+		if err := infermeta.Apply(req, "profile"); err != nil {
+			t.Error(err)
+		}
+		id := req.Header.Get("X-Request-Group")
+		if len(id) != 32 || group != "" && group != id || req.Header.Get("X-Request-Category") != "process_graph" {
+			t.Error("planning and generation must share the background run group")
+		}
+		group = id
+	}
 	planning := make(chan struct{})
 	planReady := make(chan struct{})
 	generating := make(chan struct{})
@@ -178,6 +193,7 @@ func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
 	}
 	s := NewBackgroundRuns(backgroundPlanner{
 		backgroundGenerator: func(ctx context.Context, req Request) (Suggestion, error) {
+			checkGroup(ctx)
 			close(generating)
 			select {
 			case <-generationReady:
@@ -190,6 +206,7 @@ func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
 			if checks.Load() != 1 {
 				t.Errorf("snapshot did not precede planning: %d checks", checks.Load())
 			}
+			checkGroup(ctx)
 			close(planning)
 			select {
 			case <-planReady:

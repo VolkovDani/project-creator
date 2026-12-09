@@ -4,19 +4,22 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/rag"
 )
 
 type fakeImpactEmbedder struct {
-	profile    string
-	scope      Scope
-	calls      [][]string
-	failBatch  int
-	dimensions map[string]int
+	profile      string
+	checkContext func(context.Context)
+	scope        Scope
+	calls        [][]string
+	failBatch    int
+	dimensions   map[string]int
 }
 
 func (f *fakeImpactEmbedder) ScopedEmbeddingProfile(_ context.Context, workspace, project string) (string, error) {
@@ -26,9 +29,12 @@ func (f *fakeImpactEmbedder) ScopedEmbeddingProfile(_ context.Context, workspace
 	return f.profile, nil
 }
 
-func (f *fakeImpactEmbedder) EmbedProject(_ context.Context, workspace, project, profile string, texts []string) ([][]float32, error) {
+func (f *fakeImpactEmbedder) EmbedProject(ctx context.Context, workspace, project, profile string, texts []string) ([][]float32, error) {
 	if (f.scope != (Scope{}) && f.scope != (Scope{workspace, project})) || profile != f.profile {
 		return nil, rag.ErrNotFound
+	}
+	if f.checkContext != nil {
+		f.checkContext(ctx)
 	}
 	f.calls = append(f.calls, slices.Clone(texts))
 	if len(f.calls) == f.failBatch {
@@ -135,6 +141,18 @@ func TestImpactEmbeddingsPreserveLinkedCoverageAndValidateScope(t *testing.T) {
 func TestImpactEmbeddingsChunkAndBoundBatches(t *testing.T) {
 	provider := &fakeImpactEmbedder{profile: "embedding-v1"}
 	search := newEmbeddingSearch(provider, &memoryEmbeddingCache{})
+	var group string
+	provider.checkContext = func(ctx context.Context) {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+		if err := infermeta.Apply(req, provider.profile); err != nil {
+			t.Error(err)
+		}
+		id := req.Header.Get("X-Request-Group")
+		if len(id) != 32 || group != "" && group != id || req.Header.Get("X-Request-Category") != "test_case_search" {
+			t.Error("search batches must share one test-case search group")
+		}
+		group = id
+	}
 	fields := make([]string, 40)
 	for i := range fields {
 		fields[i] = strings.Repeat(string(rune('А'+i)), 1001)

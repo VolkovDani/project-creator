@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 const (
@@ -38,6 +40,7 @@ type pendingBatch struct {
 }
 
 type graphRun struct {
+	group       infermeta.Group
 	target      Target
 	snapshotKey string
 	gate        chan struct{}
@@ -101,7 +104,7 @@ func (e runEngine) prepare(ctx context.Context, target Target, req Request, snap
 	if err != nil || run.status != "planning" {
 		return run, err
 	}
-	plan, err := e.plan(ctx, req)
+	plan, err := e.plan(run.group.Context(ctx, infermeta.ProcessGraph), req)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +221,7 @@ func (e runEngine) advance(ctx context.Context, run *graphRun, check func(contex
 	if e.batch != nil {
 		generate = e.batch.GenerateProcessGraphBatch
 	}
-	suggestion, err := generate(ctx, current.request)
+	suggestion, err := generate(run.group.Context(ctx, infermeta.ProcessGraph), current.request)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/rag"
 )
 
@@ -195,6 +196,7 @@ func (s *EmbeddingSearch) fill(ctx context.Context, scope Scope, profile string,
 			missing = append(missing, key)
 		}
 	}
+	ctx = infermeta.With(ctx, infermeta.TestCaseSearch)
 	for start := 0; start < len(missing); start += impactEmbeddingBatchSize {
 		keys := missing[start:min(start+impactEmbeddingBatchSize, len(missing))]
 		texts := make([]string, len(keys))

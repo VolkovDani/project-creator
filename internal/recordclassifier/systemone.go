@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/classification"
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 const (
@@ -174,6 +175,11 @@ func (a *Adapter) request(ctx context.Context, path string, body []byte, out any
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if a.managedID != "" {
+		if err := infermeta.Apply(req, a.base+"/"+a.managedID); err != nil {
+			return err
+		}
+	}
 	res, err := a.client.Do(req)
 	if err != nil {
 		return err
@@ -402,8 +408,13 @@ func (a *Adapter) Classify(ctx context.Context, source string) (classification.P
 			return classification.Prediction{}, err
 		}
 	}
+	var group infermeta.Group
 	for _, axis := range []string{"semantic", "representation"} {
-		options, reason, err := a.axis(ctx, axis, source, contextLimit, &result.ModelRevision)
+		category := infermeta.SemanticClassification
+		if axis == "representation" {
+			category = infermeta.RepresentationClassification
+		}
+		options, reason, err := a.axis(group.Context(ctx, category), axis, source, contextLimit, &result.ModelRevision)
 		if err != nil {
 			return classification.Prediction{}, err
 		}

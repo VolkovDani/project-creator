@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 // The coordinator session lock fences competing run owners. Within its lease,
@@ -264,8 +266,9 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 			}
 		}
 	}
+	analysisCtx := infermeta.With(ctx, infermeta.RequirementAnalysis)
 	if s.classifier != nil {
-		if err := s.processPipeline(ctx, workspace, r); err != nil {
+		if err := s.processPipeline(analysisCtx, workspace, r); err != nil {
 			finish(errorCode(err))
 		} else {
 			finish("")
@@ -292,7 +295,7 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 		} else if s.generator == nil || s.generatorProfile() == "" {
 			code = "NOT_CONFIGURED"
 		} else {
-			pairCtx, pairCancel := context.WithTimeout(ctx, s.timeout)
+			pairCtx, pairCancel := context.WithTimeout(analysisCtx, s.timeout)
 			pairCtx = context.WithValue(pairCtx, npuCallKey{}, npuCall{RunID: r.ID, PairID: p.ID})
 			finding, code = checkedCompare(pairCtx, s.generator, pair)
 			pairCancel()

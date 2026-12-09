@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
 )
 
@@ -122,8 +123,10 @@ func generateTestCaseAssistance(ctx context.Context, input testcaseassistant.Mod
 	var instruction string
 	switch input.Mode {
 	case testcaseassistant.DraftMode:
+		ctx = infermeta.With(ctx, infermeta.TestCaseGeneration)
 		schema, instruction = testCaseDraftSchema(), testCaseDraftInstructions
 	case testcaseassistant.ReviewMode:
+		ctx = infermeta.With(ctx, infermeta.Assistant)
 		schema, instruction = testCaseReviewSchema(&input.Basis), testCaseReviewInstructions
 	default:
 		return testcaseassistant.Result{}, testcaseassistant.ErrUnavailable

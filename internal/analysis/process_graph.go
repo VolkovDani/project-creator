@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 )
 
@@ -50,6 +51,7 @@ type graphRelation struct {
 }
 
 func (s *chatSummary) GenerateProcessGraph(ctx context.Context, req processgraph.Request) (processgraph.Suggestion, error) {
+	ctx = infermeta.With(ctx, infermeta.ProcessGraph)
 	output, err := s.processGraphOutput(req.Mode)
 	if err != nil {
 		return processgraph.Suggestion{}, err

@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -217,5 +218,52 @@ func TestProcessGraphTokenPreflightFallsBackWithOlderManager(t *testing.T) {
 	actual, err := g.PlanProcessGraphWithContext(t.Context(), req)
 	if err != nil || len(actual.Batches) != len(legacy.Batches) || actual.Partial != legacy.Partial {
 		t.Fatalf("failed to retain the legacy plan: %+v, %v", actual, err)
+	}
+}
+
+func TestManagedGraphGroupSurvivesSplitAndAdvance(t *testing.T) {
+	model := "ollama.chat." + pinnedDigest
+	var group string
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tokenPlanChat
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != model {
+			t.Error("graph changed profile")
+		}
+		id := r.Header.Get("X-Request-Group")
+		if group == "" {
+			group = id
+		}
+		if len(id) != 32 || group != id || r.Header.Get("X-Request-Category") != "process_graph" {
+			t.Errorf("unexpected graph metadata %v", r.Header)
+		}
+		if r.URL.Path == "/v1/chat/token-count" {
+			json.NewEncoder(w).Encode(map[string]any{"model": model, "input_tokens": 100, "max_input_tokens": 4096, "max_completion_tokens": 512, "exact": true})
+			return
+		}
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, `{"choices":[{"finish_reason":"length"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"r\":[]}"}}]}`)
+	}))
+	defer server.Close()
+	g, err := NewSummaryOpenAICompatible(server.URL+"/v1", model, "", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := processgraph.NewRunStore(g)
+	req := tokenPlanFixture()
+	req.Sources = req.Sources[:2]
+	result, err := s.Start(t.Context(), processgraph.Target{Workspace: "workspace", Project: "project"}, req, "snapshot", false)
+	for range 3 {
+		if err != nil || result.Status != "ready" {
+			t.Fatalf("expected remaining batches: %+v %v", result, err)
+		}
+		result, err = s.Advance(t.Context(), "workspace", "project", result.Run.ID, result.Run.Revision, func(context.Context, processgraph.Target) (string, error) { return "snapshot", nil })
+	}
+	if err != nil || calls != 3 || result.Run.Completed != 2 || result.Run.Failed != 0 {
+		t.Fatalf("run=%+v calls=%d err=%v", result.Run, calls, err)
 	}
 }

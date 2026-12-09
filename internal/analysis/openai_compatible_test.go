@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/VolkovDani/project-creator/internal/glossary"
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 type chatRequestFixture struct {
@@ -263,5 +264,41 @@ func TestManagedChatDiagnosticsAreBounded(t *testing.T) {
 				t.Errorf("summary code = %s, want %s", SummaryGenerationErrorCode(callErr), tc.want)
 			}
 		})
+	}
+}
+
+func TestSummaryRepairKeepsGroupAndRejectsChangedProfile(t *testing.T) {
+	var group string
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		id := r.Header.Get("X-Request-Group")
+		if group == "" {
+			group = id
+		}
+		if len(id) != 32 || group != id || r.Header.Get("X-Request-Category") != "requirement_summary" {
+			t.Errorf("unexpected summary headers %v", r.Header)
+		}
+		content := `{"summary":"Retain ABC."}`
+		if calls == 2 {
+			content = `{"summary":"Retain ABC for 42 days."}`
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": content}}}})
+	}))
+	defer server.Close()
+	makeModel := func(name string) *SummaryOpenAICompatible {
+		g, err := NewSummaryOpenAICompatible(server.URL+"/v1", "ollama."+name+"."+pinnedDigest, "", "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	src := summarySource("Retain ABC for 42 days.")
+	ctx := infermeta.With(t.Context(), infermeta.RequirementSummary)
+	if _, err := makeModel("first").Summarize(ctx, src); err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	if _, err := makeModel("replacement").Summarize(ctx, src); err == nil || calls != 2 {
+		t.Fatalf("profile changed within a group: calls=%d err=%v", calls, err)
 	}
 }

@@ -38,8 +38,16 @@ func TestManagedExplanationUsesTheProfileTokenBudget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var counts, completions int
+			var group string
 			probed := map[string]string{}
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id := r.Header.Get("X-Request-Group")
+				if group == "" {
+					group = id
+				}
+				if r.Header.Get("X-Request-Category") != "classification_explanation" || r.Header.Get("X-Request-Source") != "project-creator" || len(id) != 32 || group != id {
+					t.Errorf("wrong explanation metadata: %v", r.Header)
+				}
 				wire, err := io.ReadAll(r.Body)
 				if err != nil {
 					t.Error(err)

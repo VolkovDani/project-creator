@@ -89,7 +89,7 @@ func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *c
 		chatModelLimits: newChatModelLimits(model, counting, "compatible\n"+client.Identity()),
 		managedNPU:      npu,
 		managedOllama:   localManagedChat && strings.HasPrefix(model, "ollama."),
-		managedVLLM:     strings.HasPrefix(model, "vllm.") && managedChatModelID.MatchString(model),
+		managedVLLM:     strings.HasPrefix(model, "vllm.") && oaicompat.IsManagerProfile(model),
 	}
 	if limits.managedOllama || limits.managedNPU {
 		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {

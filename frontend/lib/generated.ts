@@ -39,9 +39,11 @@ export type CreateRequirementInput = {
 };
 
 export type ExplainClassificationInput = {
+  cancel?: boolean | null | undefined;
   locale: string;
   projectId: string | number;
   representationType: string;
+  requestId?: string | null | undefined;
   requirementId: string | number;
   revision: number;
   semanticType: string;

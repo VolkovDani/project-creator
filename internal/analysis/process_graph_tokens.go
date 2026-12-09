@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 )
 
@@ -20,6 +21,7 @@ func (s *SummaryOllama) PlanProcessGraphWithContext(ctx context.Context, req pro
 }
 
 func (s *SummaryOpenAICompatible) PlanProcessGraphWithContext(ctx context.Context, req processgraph.Request) (processgraph.BatchPlan, error) {
+	ctx = infermeta.With(ctx, infermeta.ProcessGraph)
 	limits, err := s.read(ctx)
 	if err != nil {
 		return processgraph.BatchPlan{}, err

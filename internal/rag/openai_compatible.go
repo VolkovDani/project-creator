@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
@@ -67,7 +68,7 @@ func (p *OpenAICompatible) Embed(ctx context.Context, texts []string) ([][]float
 			Embedding embeddingVector `json:"embedding"`
 		} `json:"data"`
 	}
-	if err := p.client.Post(ctx, "/embeddings", body, &response); err != nil {
+	if err := p.client.Post(infermeta.Default(ctx, infermeta.RequirementIndexing), "/embeddings", body, &response); err != nil {
 		return nil, err
 	}
 	if len(response.Data) != len(texts) {

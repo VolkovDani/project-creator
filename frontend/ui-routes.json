@@ -1,0 +1,78 @@
+{
+  "analysis": [
+    "StartProjectAnalysis",
+    "ReplaceProjectAnalysis",
+    "RetryProjectAnalysis",
+    "AnalysisHistory",
+    "AnalysisPairConnection",
+    "ProjectAnalysisSummary",
+    "CancelProjectAnalysis",
+    "AnalysisPairSources",
+    "AnalysisPairTechnical",
+    "AnalysisRunMetadata",
+    "ScheduleAnalysisDeletion",
+    "DeleteMarkedAnalysis"
+  ],
+  "chat-model-limits": ["ChatModelLimits", "SetChatModelLimit"],
+  "classification-review": ["ClassificationReviewCard", "ExplainRequirementClassification"],
+  "classification": [
+    "RequirementClassification",
+    "ClassificationHistory",
+    "ConfirmClassification",
+    "ClassificationPageIds",
+    "ClassificationProgress",
+    "ClassificationGroups",
+    "BackfillClassifications",
+    "RetryFailedClassifications",
+    "RetryClassification"
+  ],
+  "external-proposals": ["ExternalProposals"],
+  "glossary": [
+    "GlossaryList",
+    "GlossaryTermsByIds",
+    "RequirementGlossary",
+    "SaveTerm",
+    "DeleteTerm",
+    "GlossaryTermPages",
+    "GlossaryCandidatePages",
+    "GlossaryMentions",
+    "SuggestGlossaryDefinition"
+  ],
+  "indexing": ["RequirementIndexByIds", "RequirementIndexProgress"],
+  "process-graph": ["StartBackgroundProcessGraph", "LatestProcessGraphRun"],
+  "projects": [
+    "ProjectDetail",
+    "CreateProject",
+    "AddRequirement",
+    "EditRequirement",
+    "SetRequirementIdentifier",
+    "RemoveRequirement",
+    "ProjectConnection",
+    "RequirementConnection",
+    "RequirementRevisionHistory",
+    "ArchiveRequirement",
+    "RestoreRequirement",
+    "ArchivedRequirements"
+  ],
+  "rag": ["RequirementMatches", "SearchRequirements", "IndexRequirement"],
+  "requirement-identifiers": ["RequirementIdentifiers"],
+  "summaries": [
+    "RequirementSummariesByIds",
+    "RequirementSummaryProvenance",
+    "RetryRequirementSummary",
+    "CancelRequirementSummary",
+    "FailedRequirementSummaryCount",
+    "RetryFailedRequirementSummaries"
+  ],
+  "test-case-assistant": ["RequestTestCaseAssistance"],
+  "test-case-impact": ["TestCaseImpact", "StartTestCaseImpact", "DecideTestCaseImpactEdit"],
+  "test-cases": [
+    "ProjectTestCases",
+    "ProjectTestCase",
+    "TestCaseSource",
+    "TestCaseSources",
+    "SaveProjectTestCase",
+    "AttachProjectTestCase",
+    "SetEffectiveRequirement"
+  ]
+}

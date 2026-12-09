@@ -4,7 +4,7 @@ import { clientCache, clientSessionVersion, query } from '../../../../lib/client
 import {
   ConfirmClassificationDocument,
   RequirementClassificationDocument,
-} from '../../../../lib/generated';
+} from '../../../../lib/ui';
 
 type Outcome = 'confirmed' | 'changed' | 'failed';
 export default function useSelectedSuggestions(projectId: string) {

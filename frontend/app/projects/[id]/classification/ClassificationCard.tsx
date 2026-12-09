@@ -10,14 +10,14 @@ import {
   type SavedSuggestion,
 } from '../../../../lib/classificationReview';
 import { query } from '../../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import {
   type ClassificationFieldsFragment,
   ClassificationReviewCardDocument,
   ConfirmClassificationDocument,
   RequirementClassificationDocument,
   RetryClassificationDocument,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
+} from '../../../../lib/ui';
 import { useResource } from '../../../../lib/useResource';
 import Group from '../../../components/Group';
 import ResourceState from '../../../components/ResourceState';

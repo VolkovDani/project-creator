@@ -1,11 +1,12 @@
 import { query } from './client';
-import { ProjectConnectionDocument } from './generated';
+import { ProjectConnectionDocument, type ProjectConnectionQuery } from './ui';
 import { useInfinite } from './useInfinite';
 
 async function loadProjects(after: string | null) {
   return (await query(ProjectConnectionDocument, { first: 40, after })).projectsConnection;
 }
 
-export function useProjects() {
-  return useInfinite({ identity: 'projects', tags: ['projects'], load: loadProjects });
+export type ProjectPage = ProjectConnectionQuery['projectsConnection'];
+export function useProjects(initial?: ProjectPage | null) {
+  return useInfinite({ identity: 'projects', initial, tags: ['projects'], load: loadProjects });
 }

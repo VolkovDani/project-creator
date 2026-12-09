@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { proxyGraphQL } from '../lib/graphqlProxy.ts';
+import { handleUI } from '../lib/handler.ts';
 
-test('proxy lets analysis finish after 10 seconds and forwards cancellation', async () => {
+test('scoped handler lets analysis finish after 10 seconds and forwards cancellation', async () => {
   const originalFetch = globalThis.fetch,
     originalTimeout = AbortSignal.timeout;
   const oldToken = process.env.PROJECT_CREATOR_TOKEN;
@@ -18,12 +18,18 @@ test('proxy lets analysis finish after 10 seconds and forwards cancellation', as
       signal.throwIfAborted();
       return Response.json({ data: { startProjectAnalysis: { status: 'completed' } } });
     };
-    const response = await proxyGraphQL(
-      new Request('http://localhost/api/graphql', {
+    const response = await handleUI(
+      new Request('http://localhost/api/ui/analysis/start-project-analysis', {
         method: 'POST',
-        body: JSON.stringify({ query: 'mutation{startProjectAnalysis(projectId:"p"){status}}' }),
+        headers: {
+          origin: 'http://localhost',
+          host: 'localhost',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ projectId: 'p', mode: 'all' }),
         signal: controller.signal,
       }),
+      'analysis/start-project-analysis',
     );
     assert.equal(response.status, 200);
     assert.equal((await response.json()).data.startProjectAnalysis.status, 'completed');
@@ -37,7 +43,7 @@ test('proxy lets analysis finish after 10 seconds and forwards cancellation', as
   }
 });
 
-test('proxy rejects foreign origins before forwarding private data', async () => {
+test('scoped handler rejects foreign origins before forwarding private data', async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   try {
@@ -45,12 +51,13 @@ test('proxy rejects foreign origins before forwarding private data', async () =>
       calls++;
       return Response.json({});
     };
-    const response = await proxyGraphQL(
-      new Request('http://localhost/api/graphql', {
+    const response = await handleUI(
+      new Request('http://localhost/api/ui/analysis/start-project-analysis', {
         method: 'POST',
         headers: { origin: 'http://evil.example', host: 'localhost' },
         body: '{}',
       }),
+      'analysis/start-project-analysis',
     );
     assert.equal(response.status, 403);
     assert.equal(calls, 0);

@@ -150,7 +150,7 @@ export function ProjectNavigation({
   }
 
   return (
-    <div className={styles.workspace} data-expanded={expanded && !!name}>
+    <div className={styles.workspace} data-mobile={mobile} data-expanded={expanded && !!name}>
       <div className={styles.toolbar}>
         {name && (
           <button

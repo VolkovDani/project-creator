@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { ProcessGraphRunFieldsFragment } from '../lib/generated';
+import { mockBackend, test } from './backend';
 
 const nodes = [
   { id: 'check', kind: 'action', label: 'Проверить заявку' },
@@ -116,7 +117,6 @@ test('a graph continues in the background and restores progress and cited result
   page,
 }) => {
   const anchors: unknown[] = [];
-  const batches: unknown[] = [];
   const latestReads: unknown[] = [];
   const preparation = Promise.withResolvers<void>();
   let failNextRead = false;
@@ -148,10 +148,11 @@ test('a graph continues in the background and restores progress and cited result
   }
 
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
+    expect(operationName).not.toBe('ProcessGraphBatch');
     switch (operationName) {
       case 'RequirementIdentifiers':
         data = { requirementIdentifiers: [] };
@@ -207,10 +208,6 @@ test('a graph continues in the background and restores progress and cited result
           latestReadGate = undefined;
           await gate.promise;
         }
-        break;
-      case 'ProcessGraphBatch':
-        batches.push(variables.input);
-        data = {};
         break;
       default:
         data = { projectsConnection: { items: [], pageInfo } };
@@ -451,7 +448,6 @@ test('a graph continues in the background and restores progress and cited result
     expect(anchors[1]).toEqual({ projectId: 'demo', termId: 'request-term' });
     expect(latestReads.length).toBeGreaterThanOrEqual(4);
     expect(latestReads).toEqual(latestReads.map(() => ({ projectId: 'demo' })));
-    expect(batches).toEqual([]);
 
     const beforeReadingReplacement = latestReads.length;
     await openOverview();
@@ -538,8 +534,8 @@ test('a requirement diagram restores its mode, cites versions, and exports its t
   let latest: ProcessGraphRunFieldsFragment | null = null;
   const inputs: unknown[] = [];
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
@@ -655,8 +651,8 @@ async function mockSavedGraph(
   mode: 'PROCESS' | 'REQUIREMENTS' = 'PROCESS',
 ) {
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName } = route.payload;
     const data: Record<string, unknown> = {
       ProjectDetail: { project: { id: 'demo', name: 'Заявки', goal: '', description: '' } },
       RequirementIdentifiers: { requirementIdentifiers: [] },

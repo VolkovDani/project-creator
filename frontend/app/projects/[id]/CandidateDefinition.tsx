@@ -1,12 +1,12 @@
 'use client';
 import { useRef, useState } from 'react';
 import { query } from '../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
 import {
   type GlossaryCandidatePagesQuery,
   SuggestGlossaryDefinitionDocument,
   type SuggestGlossaryDefinitionMutation,
-} from '../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
 
 export type Candidate =
   GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];

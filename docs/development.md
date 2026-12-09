@@ -498,22 +498,26 @@ export PROJECT_CREATOR_TOKEN='the-same-secret-as-the-server'
 bun run dev -- -H 127.0.0.1
 ```
 
-Open `http://127.0.0.1:3000`. The Next.js server forwards GraphQL requests to
-`http://127.0.0.1:8080/graphql`; for another address, set the server-side
-`PROJECT_CREATOR_GRAPHQL_URL` variable. The token is not sent to the browser.
-This is a local single-user mode: do not expose the interface to the internet
-without separate authentication and access control.
+Open `http://127.0.0.1:3000`. Next.js renders projects and the first requirements
+page on the server. It sends GraphQL to the internal `PROJECT_CREATOR_GRAPHQL_URL`
+(default `http://127.0.0.1:8080/graphql`). To add a UI operation, define the
+typed document in `operations/`, allow it in `ui-routes.json` and run
+`bun run codegen`. Client components import calls from `lib/ui`.
+See [SSR boundaries and measurements](adr/013-server-rendering.md).
 
-To serve the frontend under `/project-creator`, set the build argument
-`PROJECT_CREATOR_BASE_PATH=/project-creator` when building `frontend/Dockerfile`.
-For a gateway that uses the BFF's `XSRF-TOKEN` cookie, also build with
-`PROJECT_CREATOR_BFF_CSRF=1`. Keep `/login` on the same origin so the browser
-can obtain the CSRF cookie when needed. Route `/project-creator` and its children
-to Next.js with the prefix and browser `Host` intact. Send the frontend's HTTP
-probes to `/project-creator` and let the gateway stream `/project-creator/api/events`
-without a whole-request timeout. Set `PROJECT_CREATOR_GRAPHQL_URL` to the Go
-service's internal `/graphql` endpoint. The Go service uses a workspace token,
-so the gateway session controls access to the shared workspace.
+Local mode uses one server token for one workspace. Network deployments need
+external authentication across the application. Check the gateway session
+for HTML, RSC, POST and SSE. To mount under `/project-creator`, build
+`frontend/Dockerfile` with `PROJECT_CREATOR_BASE_PATH=/project-creator`.
+For a BFF using the `XSRF-TOKEN` cookie also set `PROJECT_CREATOR_BFF_CSRF=1`
+and keep `/login` on the same origin. Preserve the prefix, query string
+(including `_rsc`), cookies, request body, public `Host`, scheme and headers
+`RSC`, `Next-Router-State-Tree`, `Next-Router-Prefetch`, `Next-Action`,
+`X-XSRF-TOKEN` and `Last-Event-ID`. Allow POST to page URLs and `/api/ui/…`.
+Honor `Vary` and `Cache-Control`. Stream HTML and SSE without buffering.
+Remove the whole-request timeout only for `/project-creator/api/events`.
+The `GET /project-creator/api/health` probe requires neither a session nor a Go
+connection. Omit the prefix for root builds.
 
 The workspace opens in dark mode on the first visit and restores an explicitly selected theme on later visits. Both themes use the same semantic tokens from `frontend/app/tokens.css`. Text passages have a reading measure, while tables and analysis panels use the available workspace width.
 
@@ -531,7 +535,7 @@ Use static imports for interface images. Pass the import to `next/image`, or use
 
 After changing the GraphQL schema and operations, run:
 
-The generator reads the local SDL and `operations/*.graphql` with GraphQL Code Generator Core and the two pinned TypeScript plugins. CI validates the operations and compares the generated file with Git.
+The generator reads the local SDL and `operations/*.graphql` with GraphQL Code Generator Core and the two pinned TypeScript plugins. CI validates the operations and compares the generated files with Git.
 
 ```bash
 cd frontend
@@ -692,8 +696,8 @@ If the last subscriber disconnects during the 50 ms notification window, the cli
 marks affected retained lists stale so they refresh when reopened.
 
 History is limited to the latest 1000 events. `Last-Event-ID` is an opaque cursor;
-unknown, foreign, or deleted cursors cause `cache.reset`. The first connection also
-triggers reconciliation. The client reloads data while preserving unsaved input.
+unknown, foreign, or deleted cursors cause `cache.reset`. After SSR the first connection resumes from the snapshot cursor.
+A missing cursor triggers reconciliation. The client reloads data while preserving unsaved input.
 The stream checks for new rows every 300 ms and sends a heartbeat every 15 seconds;
 after disconnection the client reconnects with exponential backoff up to 30 seconds.
 Offline/online recovery uses the same mechanism. `resetSession()` clears the cache

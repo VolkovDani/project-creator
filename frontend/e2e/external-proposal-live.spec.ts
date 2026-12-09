@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { goGraphQL, goHeaders, test } from './backend';
 
 test('a saved proposal appears in the open review and retains the cited version after editing', async ({
   context,
@@ -6,7 +7,10 @@ test('a saved proposal appears in the open review and retains the cited version 
   request,
 }) => {
   async function graphql(query: string, variables?: Record<string, unknown>) {
-    const response = await request.post('/api/graphql', { data: { query, variables } });
+    const response = await request.post(goGraphQL, {
+      headers: goHeaders,
+      data: { query, variables },
+    });
     expect(response.ok()).toBe(true);
     const { data, errors } = await response.json();
     expect(errors).toBeUndefined();

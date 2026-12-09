@@ -1,5 +1,5 @@
 import { clientCache, clientSessionVersion, query } from './client.ts';
-import { type GlossaryFieldsFragment, GlossaryTermsByIdsDocument } from './generated.ts';
+import { type GlossaryFieldsFragment, GlossaryTermsByIdsDocument } from './ui.ts';
 
 const batchLimit = 100;
 type Card = GlossaryFieldsFragment | undefined;

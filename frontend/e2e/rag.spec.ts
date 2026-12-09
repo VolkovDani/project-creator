@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { mockBackend, test } from './backend';
 
 function connection<T extends { id: string }>(rows: T[], variables: Record<string, unknown>) {
   const offset = variables.after ? Number(String(variables.after).replace('cursor-', '')) : 0;
@@ -26,8 +27,8 @@ test('search result groups align and literal hits show the original match', asyn
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     const project = { id: 'demo', name: 'Поиск требований', goal: 'G', description: '' };
     const data =
       operationName === 'SearchRequirements'
@@ -106,14 +107,14 @@ test('requirements search submits both queries and keeps text matches when seman
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, query, variables } = route.payload;
     let data: unknown;
-    if (query.includes('query RequirementMatches')) {
-      literalQueries.push({ match: variables.match, after: variables.after });
+    if (operationName === 'RequirementMatches') {
+      literalQueries.push({ match: variables.match, after: variables.after ?? null });
       literalStarted();
       data = { requirementsConnection: connection(matches, variables) };
-    } else if (query.includes('searchRequirements(')) {
+    } else if (operationName === 'SearchRequirements') {
       semanticQueries.push(variables.text);
       await literalRequested;
       await route.fulfill({ json: { errors: [{ message: 'search unavailable' }] } });
@@ -188,8 +189,8 @@ test('search discards superseded responses and clears both groups when access is
       ? route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' })
       : route.fulfill({ status: 403 }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     const keyword = query.includes('query RequirementMatches');
     const semantic = query.includes('searchRequirements(');
     const search = variables.match ?? variables.text;
@@ -273,8 +274,8 @@ test('index retry and search are explicit and retain versioned sources', async (
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('indexRequirement(')) {
       indexCalls++;
@@ -413,8 +414,8 @@ test('search links focus a requirement from the next cursor batch', async ({ pag
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('requirementIndex(')) data = { requirementIndex: [] };
     else if (query.includes('searchRequirements('))
@@ -478,8 +479,8 @@ test('navigation away cancels a delayed source scan', async ({ page }) => {
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('requirementIndex(')) data = { requirementIndex: [] };
     else if (query.includes('requirementsConnection(')) {
@@ -519,8 +520,8 @@ test('requirement draft is locked until its save response completes', async ({ p
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('createRequirement(')) {
       started();

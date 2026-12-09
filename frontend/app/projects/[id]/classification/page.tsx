@@ -3,6 +3,8 @@ import { useCallback, useState } from 'react';
 import rules from '../../../../../contracts/classification.json';
 import { classificationCounts } from '../../../../lib/classificationReview';
 import { query } from '../../../../lib/client';
+import { fieldErrorMessage, t } from '../../../../lib/i18n';
+import { offsetConnection } from '../../../../lib/infinite';
 import {
   BackfillClassificationsDocument,
   ClassificationGroupsDocument,
@@ -10,9 +12,7 @@ import {
   ClassificationProgressDocument,
   type ClassificationProgressQuery,
   RetryFailedClassificationsDocument,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, t } from '../../../../lib/i18n';
-import { offsetConnection } from '../../../../lib/infinite';
+} from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { useResource } from '../../../../lib/useResource';
 import Group from '../../../components/Group';

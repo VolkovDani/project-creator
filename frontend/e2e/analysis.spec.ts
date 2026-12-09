@@ -1,4 +1,5 @@
-import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
+import { mockBackend, observeBackend, test, waitForBackendResponse } from './backend';
 import { expectLayout, layoutCases, openProjectMenu, setLayout } from './layout-assertions';
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -149,8 +150,8 @@ async function fixture(
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('requirementIdentifiers(')) data = { requirementIdentifiers: [] };
     else if (query.includes('replaceProjectAnalysis(')) {
@@ -300,8 +301,8 @@ test('a late metadata response cannot replace an explicitly started run', async 
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('startProjectAnalysis(')) {
       await start;
@@ -389,8 +390,8 @@ test('invalidation refreshes a completed result to stale without rerunning the m
       body: 'id: changed\nevent: cache.invalidate\ndata: {"schemaVersion":1,"keys":["project:demo:requirements"]}\n\n',
     });
   });
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('startProjectAnalysis(')) {
       calls++;
@@ -507,12 +508,12 @@ async function liveFixture(
     waiting.delete(id);
     await route.fulfill({ status: 200, contentType: 'text/event-stream', body }).catch(() => {});
   });
-  await context.route('**/api/graphql', async (route) => {
+  mockBackend(async (route) => {
     if (denied) {
       await route.fulfill({ status: 403, json: { error: 'forbidden' } });
       return;
     }
-    const { query, variables } = route.request().postDataJSON();
+    const { query, variables } = route.payload;
     let data: unknown;
     if (query.includes('retryProjectAnalysis(')) {
       retries++;
@@ -615,15 +616,11 @@ test('preparation stages do not invent a total and candidates expose numeric pro
       pairs: [],
     }),
   );
-  const initialStatus = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/graphql') &&
-      /projectAnalysisSummary\s*\(|analysisRunMetadata\s*\(|projectAnalysis\s*\(/.test(
-        response.request().postDataJSON().query,
-      ),
+  const initialStatus = waitForBackendResponse(({ query }) =>
+    /projectAnalysisSummary\s*\(|analysisRunMetadata\s*\(|projectAnalysis\s*\(/.test(query),
   );
   await page.goto('/projects/demo/analysis');
-  expect((await (await initialStatus).json()).data.projectAnalysis).toBeNull();
+  expect(await initialStatus).toMatchObject({ data: { projectAnalysis: null } });
   await expect(
     page.getByRole('button', { name: 'Проверить требования', exact: true }),
   ).toBeEnabled();
@@ -914,11 +911,8 @@ test('large groups use global coverage and append bounded cursor batches', async
     }),
   );
   const requests: Record<string, unknown>[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql')) {
-      const payload = request.postDataJSON();
-      if (payload.query.includes('analysisPairsConnection(')) requests.push(payload.variables);
-    }
+  observeBackend((payload) => {
+    if (payload.query.includes('analysisPairsConnection(')) requests.push(payload.variables);
   });
   await page.goto('/projects/demo/analysis?listMode=pages&page=2');
   const area = analysisRegion(page);
@@ -968,12 +962,9 @@ test('closed analysis groups load independently only when expanded', async ({ pa
   });
   const requests: Record<string, unknown>[] = [];
   const summaries: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql')) {
-      const payload = request.postDataJSON();
-      if (payload.query.includes('ProjectAnalysis')) summaries.push(payload.query);
-      if (payload.query.includes('analysisPairsConnection(')) requests.push(payload.variables);
-    }
+  observeBackend((payload) => {
+    if (payload.query.includes('ProjectAnalysis')) summaries.push(payload.query);
+    if (payload.query.includes('analysisPairsConnection(')) requests.push(payload.variables);
   });
   await page.goto('/projects/demo/analysis');
   const area = analysisRegion(page);
@@ -1024,8 +1015,8 @@ test('history preserves the original generator profile and reused comparison pro
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     let data: unknown;
     const selected = variables.analysisId === 'old' ? old : current;
     if (query.includes('analysisHistory(')) data = { analysisHistory: [current, old] };
@@ -1094,11 +1085,8 @@ test('selection defaults to related with configurable threshold and all pairs is
 }) => {
   const calls = await fixture(page);
   const starts: Record<string, unknown>[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql')) {
-      const payload = request.postDataJSON();
-      if (payload.query.includes('startProjectAnalysis(')) starts.push(payload.variables);
-    }
+  observeBackend((payload) => {
+    if (payload.query.includes('startProjectAnalysis(')) starts.push(payload.variables);
   });
   await page.goto('/projects/demo/analysis');
   const area = analysisRegion(page);
@@ -1135,11 +1123,8 @@ test('replacing a running analysis requires an explicit wait or cancel strategy'
     });
   });
   const replacements: Record<string, unknown>[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql')) {
-      const payload = request.postDataJSON();
-      if (payload.query.includes('replaceProjectAnalysis(')) replacements.push(payload.variables);
-    }
+  observeBackend((payload) => {
+    if (payload.query.includes('replaceProjectAnalysis(')) replacements.push(payload.variables);
   });
   await page.goto('/projects/demo/analysis');
   const area = analysisRegion(page);
@@ -1282,9 +1267,9 @@ test('scrolling through analysis history appends runs and stops at the final bat
     id: `history-${index}`,
   }));
   const offsets: number[] = [];
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
-    if (!query.includes('analysisHistory(')) return route.fallback();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
+    if (operationName !== 'AnalysisHistory') return route.fallback();
     offsets.push(variables.offset);
     const history = runs.slice(variables.offset, variables.offset + variables.limit);
     await route.fulfill({ json: { data: { analysisHistory: history } } });
@@ -1314,8 +1299,8 @@ test('historical failures cannot retry work after a newer run exists', async ({ 
   });
   const old = { ...current, id: 'old', createdAt: '2025-12-31T23:59:59.999Z' };
   await fixture(page, current);
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query, variables } = route.payload;
     if (query.includes('analysisHistory(')) {
       await route.fulfill({ json: { data: { analysisHistory: [current, old] } } });
     } else if (
@@ -1396,8 +1381,8 @@ test('cancel failure leaves the running analysis available for another attempt',
   page,
 }) => {
   await fixture(page, complete({ status: 'running', outcome: '' }));
-  await page.route('**/api/graphql', async (route) => {
-    if (!route.request().postDataJSON().query.includes('cancelProjectAnalysis(')) {
+  mockBackend(async (route) => {
+    if (!route.payload.query.includes('cancelProjectAnalysis(')) {
       await route.fallback();
       return;
     }
@@ -1472,8 +1457,8 @@ test('selected history can be marked and deleted only after confirmation', async
   let scheduled = false;
   let deleted = false;
   await fixture(page, latest);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     const saved = {
       ...old,
       revision: scheduled ? '99' : old.revision,
@@ -1507,9 +1492,7 @@ test('selected history can be marked and deleted only after confirmation', async
     return route.fallback();
   });
   const names: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql')) names.push(request.postDataJSON().operationName);
-  });
+  observeBackend(({ operationName }) => names.push(operationName));
   await page.goto('/projects/demo/analysis');
   await expect(analysisRegion(page).getByText('Анализ выполняется', { exact: true })).toBeVisible();
   await expect(analysisRegion(page).getByLabel('История запусков')).toHaveCount(0);
@@ -1556,8 +1539,8 @@ test('history invalidation replaces a deleted latest run and clears a deleted se
   const latest = complete({ id: 'new' });
   const live = await liveFixture(context, latest);
   let runs = [latest, old];
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     if (operationName === 'AnalysisHistory')
       return route.fulfill({ json: { data: { analysisHistory: runs } } });
     if (operationName === 'ProjectAnalysisSummary')

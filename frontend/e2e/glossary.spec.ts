@@ -1,5 +1,6 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { GlossaryFieldsFragment } from '../lib/generated';
+import { mockBackend, test, waitForBackendResponse } from './backend';
 import { openProjectMenu } from './layout-assertions';
 
 const candidate = {
@@ -42,8 +43,8 @@ async function visitGlossary(
   await page.route('**/api/events', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     let data: unknown;
     switch (operationName) {
       case 'ProjectDetail':
@@ -236,8 +237,8 @@ test('changing the concept name ignores a late suggestion and failed generation 
   await generate.click();
   await expect.poll(() => requests.length).toBe(1);
   await name.fill('Новое название');
-  const oldResponse = page.waitForResponse(
-    (r) => r.request().postDataJSON()?.operationName === 'SuggestGlossaryDefinition',
+  const oldResponse = waitForBackendResponse(
+    ({ operationName }) => operationName === 'SuggestGlossaryDefinition',
   );
   release();
   await oldResponse;
@@ -421,10 +422,10 @@ test('scrolling inside the mentions dialog loads the next cursor without moving 
   await page.setViewportSize({ width: 900, height: 480 });
   await visitGlossary(page, [], [], [term]);
   const cursors: Array<string | null> = [];
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     if (operationName === 'GlossaryMentions') {
-      cursors.push(variables.after);
+      cursors.push(variables.after ?? null);
       const start = variables.after ? 20 : 0;
       const items = Array.from({ length: start === 0 ? 20 : 1 }, (_, i) => ({
         id: `r${start + i}`,

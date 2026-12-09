@@ -94,16 +94,14 @@ docker compose ps
 embeddings не зависит. Смена генератора требует нового анализа, существующие
 векторы остаются пригодны.
 
-Healthchecks проверяют PostgreSQL, доступность процесса Ollama и реальный
-авторизованный запрос через backend/Next.js. Backend применяет миграции до
-приёма запросов. Статус `healthy` не подтверждает загрузку весов или качество LLM.
-Для диагностики используйте `docker compose logs --tail=100 backend frontend ollama`
-и результат запроса (поле `errors` должно отсутствовать):
+Проверки готовности охватывают PostgreSQL, процесс Ollama и авторизованный запрос
+к Go после миграций. Проба Next.js проверяет только доступность фронтенда,
+даже когда Go недоступен. Статус `healthy` не подтверждает загрузку весов или
+качество модели. Для диагностики проверьте логи и ответ `{"status":"ok"}`.
 
 ```bash
-curl -fsS http://127.0.0.1:3000/api/graphql \
-  -H 'Content-Type: application/json' \
-  --data '{"query":"{projects(limit:1,offset:0){id}}"}'
+docker compose logs --tail=100 backend frontend ollama
+curl -fsS http://127.0.0.1:3000/api/health
 ```
 
 Локальные логи и диагностические отчёты сохраняйте в корневой `logs/`:

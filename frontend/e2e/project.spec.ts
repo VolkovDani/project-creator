@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, observeBackend, test, waitForBackendRequest } from './backend';
 
 async function addRequirement(page: Page, text: string) {
   await page.locator('#requirement-entry').click();
@@ -182,12 +183,7 @@ test('only the selected archived requirement can be permanently deleted after co
     await expect(list.getByRole('button', { name: text, exact: true })).toBeVisible();
   }
   const mutations: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql') && request.method() === 'POST') {
-      const operation = request.postDataJSON()?.operationName;
-      if (operation) mutations.push(operation);
-    }
-  });
+  observeBackend(({ operationName }) => mutations.push(operationName));
   const details = page.locator('article[id^="requirement-"]').filter({ hasText: selected });
   const move = details.getByRole('button', { name: 'В архив', exact: true });
   await expect(page.getByRole('button', { name: 'Удалить навсегда' })).toHaveCount(0);
@@ -232,13 +228,11 @@ test('pair analysis uses the threshold configured on the running backend', async
 
   const input = page.getByRole('spinbutton', { name: 'Порог семантической близости' });
   await expect(input).toHaveValue('0.735');
-  const started = page.waitForRequest(
-    (request) =>
-      request.url().endsWith('/api/graphql') &&
-      request.postDataJSON()?.operationName === 'StartProjectAnalysis',
+  const started = waitForBackendRequest(
+    ({ operationName }) => operationName === 'StartProjectAnalysis',
   );
   await page.getByRole('button', { name: 'Проверить требования', exact: true }).click();
-  expect((await started).postDataJSON().variables.threshold).toBe(0.735);
+  expect((await started).variables.threshold).toBe(0.735);
 });
 test('create stays locked until its response completes', async ({ page }) => {
   let release!: () => void;
@@ -249,8 +243,8 @@ test('create stays locked until its response completes', async ({ page }) => {
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const payload = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const payload = route.payload;
     if (payload.query.includes('mutation CreateProject')) {
       calls++;
       await pending;
@@ -293,7 +287,7 @@ test('create stays locked until its response completes', async ({ page }) => {
   await page.getByLabel('Цель').fill('goal');
   await page.getByRole('button', { name: 'Создать проект' }).click();
   await expect(page.getByRole('button', { name: 'Создание…' })).toBeDisabled();
-  expect(calls).toBe(1);
+  await expect.poll(() => calls).toBe(1);
   release();
   await expect(page.getByRole('heading', { name: 'new', exact: true })).toBeVisible();
 });

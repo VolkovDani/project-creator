@@ -1,9 +1,9 @@
 'use client';
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react';
 import { query } from '../../../lib/client';
-import { RequirementIdentifiersDocument } from '../../../lib/generated';
 import { t } from '../../../lib/i18n';
 import { batchRequirementIdentifiers } from '../../../lib/requirementIdentifierBatch';
+import { RequirementIdentifiersDocument } from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
 import { useLocale } from '../../components/LocaleProvider';
 

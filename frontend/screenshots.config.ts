@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { nextBackend } from './e2e/backend-env';
 export default defineConfig({
   testDir: './e2e',
   testMatch: 'screenshots.spec.ts',
@@ -9,8 +10,9 @@ export default defineConfig({
     launchOptions: { args: ['--no-sandbox'] },
   },
   webServer: {
+    env: nextBackend,
     command: 'bun run start -- -p 3101',
-    url: 'http://127.0.0.1:3101',
+    url: 'http://127.0.0.1:3101/favicon.ico',
     reuseExistingServer: false,
     timeout: 120000,
   },

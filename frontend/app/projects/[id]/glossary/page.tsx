@@ -2,12 +2,9 @@
 import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
-import {
-  GlossaryCandidatePagesDocument,
-  GlossaryTermPagesDocument,
-} from '../../../../lib/generated';
 import { t } from '../../../../lib/i18n';
 import { requirementURL } from '../../../../lib/rag';
+import { GlossaryCandidatePagesDocument, GlossaryTermPagesDocument } from '../../../../lib/ui';
 import { DesignIcon } from '../../../components/DesignIcon';
 import Group from '../../../components/Group';
 import rowStyles from '../../../components/RecordIcons.module.css';

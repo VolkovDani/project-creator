@@ -1,5 +1,12 @@
-import { expect, type Page, test } from '@playwright/test';
-import { expectLayout, layoutCases, openProjectMenu, setLayout } from './layout-assertions';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, test, waitForBackendResponse } from './backend';
+import {
+  expectLayout,
+  layoutCases,
+  openProjectMenu,
+  projectMenuToggle,
+  setLayout,
+} from './layout-assertions';
 
 const requirementRows = '#requirements-list button[id^="requirement-row-"]';
 
@@ -33,8 +40,8 @@ test('requirement details identify the selected record and preserve the list on 
     text: 'Архивное правило согласования.',
     archivedAt,
   };
-  await page.route('**/api/graphql', (route) => {
-    const { operationName } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName } = route.payload;
     if (operationName !== 'RequirementConnection' && operationName !== 'ArchivedRequirements')
       return route.fallback();
     const batch = operationName === 'RequirementConnection' ? active : [archived];
@@ -110,8 +117,8 @@ test('a glossary definition inside narrow requirement details closes before the 
     variants: [],
     version: 1,
   };
-  await page.route('**/api/graphql', (route) => {
-    const { operationName } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName } = route.payload;
     if (operationName === 'RequirementGlossary')
       return route.fulfill({
         json: {
@@ -150,9 +157,8 @@ test('a classification dialog closes without dismissing narrow requirement detai
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'narrow', 'Narrow requirements dialog');
   await fixture(page, 1);
-  await page.route('**/api/graphql', (route) => {
-    if (route.request().postDataJSON().operationName !== 'RequirementClassification')
-      return route.fallback();
+  mockBackend((route) => {
+    if (route.payload.operationName !== 'RequirementClassification') return route.fallback();
     return route.fulfill({
       json: {
         data: {
@@ -198,7 +204,7 @@ test('project menu groups sections and keeps diagnostics accessible on a direct 
 }, testInfo) => {
   await fixture(page, 1);
   await page.goto('/projects/demo/indexing');
-  const toggle = page.locator('button[aria-controls="project-sidebar"]');
+  const toggle = await projectMenuToggle(page);
   const nav = page.getByRole('navigation', { name: 'Разделы проекта' });
   const narrow = testInfo.project.name === 'narrow';
   await expect(toggle).toHaveAttribute('aria-expanded', String(!narrow));
@@ -271,8 +277,8 @@ test('project menu groups sections and keeps diagnostics accessible on a direct 
 test('switch projects from the sidebar using the keyboard', async ({ page }, testInfo) => {
   const other = { ...project, id: 'another', name: 'Другой проект' };
   await fixture(page, 1);
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     if (operationName === 'ProjectDetail' && variables.id === other.id)
       return route.fulfill({ json: { data: { project: other, analysisDefaultThreshold: 0.65 } } });
     if (operationName !== 'ProjectConnection') return route.fallback();
@@ -291,7 +297,7 @@ test('switch projects from the sidebar using the keyboard', async ({ page }, tes
   });
   await page.goto('/projects/demo/technical?oldProjectContext=demo');
   const narrow = testInfo.project.name === 'narrow';
-  const menu = page.locator('button[aria-controls="project-sidebar"]');
+  const menu = await projectMenuToggle(page);
   const sidebar = page.getByRole('complementary');
   if (narrow) await menu.press('Enter');
   const switcher = sidebar.getByRole('button', { name: /Сменить проект/ });
@@ -326,8 +332,7 @@ test('requirements use the same name in the section, menu and tab in both langua
   await expect(page).toHaveTitle('Требования — Project Creator');
   await expect(description).toHaveAttribute('content', /редактируйте требования проекта/);
 
-  const toggle = page.locator('button[aria-controls="project-sidebar"]');
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await openProjectMenu(page);
   const sidebar = page.getByRole('complementary');
   await expect(sidebar.getByRole('link', { name: 'Требования', exact: true })).toBeVisible();
   await sidebar.getByRole('combobox', { name: 'Язык' }).selectOption('en');
@@ -346,7 +351,7 @@ test('section metadata follows navigation and the saved language', async ({ page
   await expect(page).toHaveTitle('Классификация — Project Creator');
   await expect(description).toHaveAttribute('content', /классификацию/);
   await expect(page.getByRole('heading', { name: project.name })).toBeVisible();
-  const toggle = page.locator('button[aria-controls="project-sidebar"]');
+  const toggle = await projectMenuToggle(page);
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
     await expect(page.getByRole('button', { name: 'Тёмная тема' })).toBeHidden();
     await toggle.click();
@@ -486,8 +491,8 @@ test('requirement forms assign, rename and clear a project identifier', async ({
   const row = { ...requirement(0), identifier: 'BR-1' as string | null };
   let created = false;
   const submissions: Record<string, unknown>[] = [];
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     if (operationName === 'RequirementConnection') {
       return route.fulfill({
         json: {
@@ -503,7 +508,7 @@ test('requirement forms assign, rename and clear a project identifier', async ({
     }
     if (operationName !== 'AddRequirement' && operationName !== 'SetRequirementIdentifier')
       return route.fallback();
-    const { text, identifier } = variables.input;
+    const { identifier } = variables.input;
     submissions.push(variables.input);
     const mutation =
       operationName === 'AddRequirement' ? 'createRequirement' : 'setRequirementIdentifier';
@@ -526,7 +531,7 @@ test('requirement forms assign, rename and clear a project identifier', async ({
         },
       });
     row.identifier = identifier || null;
-    if (!created) row.text = text;
+    if (operationName === 'AddRequirement') row.text = variables.input.text;
     created = true;
     return route.fulfill({ json: { data: { [mutation]: { requirement: row, fieldErrors: [] } } } });
   });
@@ -607,8 +612,8 @@ test('revision history pages by version and distinguishes creation from legacy e
   const api = await fixture(page, 1);
   for (let version = 2; version <= 13; version++) api.setText(`Текст ${version}`);
   const cursors: Array<number | null> = [];
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     if (operationName !== 'RequirementRevisionHistory') return route.fallback();
     expect(variables.projectId).toBe('demo');
     expect(variables.requirementId).toBe('r0');
@@ -791,8 +796,8 @@ async function fixture(
     const body = await new Promise<string>((resolve) => waiting.add(resolve));
     await route.fulfill({ status: 200, contentType: 'text/event-stream', body }).catch(() => {});
   });
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, query, variables } = route.payload;
     let data: unknown;
     if (query.includes('updateRequirement(') && editGate) {
       editStarted?.();
@@ -810,7 +815,7 @@ async function fixture(
         return;
       }
       data = { requirementIndexProgress: progress };
-    } else if (query.includes('updateRequirement(')) {
+    } else if (operationName === 'EditRequirement') {
       const input = variables.input;
       if (nextEditConflict) {
         nextEditConflict = false;
@@ -825,10 +830,10 @@ async function fixture(
       } else {
         const index = rows.findIndex((row) => row.id === input.id);
         editWrites.push({
-          id: input.id,
+          id: String(input.id),
           text: input.text,
           version: input.version,
-          changeReason: input.changeReason,
+          changeReason: input.changeReason ?? '',
         });
         rows[index] = { ...rows[index], text: input.text, version: rows[index].version + 1 };
         data = {
@@ -838,10 +843,14 @@ async function fixture(
           },
         };
       }
-    } else if (query.includes('requirementSummariesByIds(')) {
+    } else if (
+      operationName === 'RequirementSummariesByIds' ||
+      operationName === 'RequirementSummaryProvenance'
+    ) {
+      const ids = [variables.requirementIds].flat();
       data = {
         requirementSummariesByIds: rows
-          .filter((row) => variables.requirementIds.includes(row.id))
+          .filter((row) => ids.includes(row.id))
           .map((row) => ({
             requirementId: row.id,
             projectId: row.projectId,
@@ -863,7 +872,10 @@ async function fixture(
           pageInfo: { endCursor: null, hasNextPage: false },
         },
       };
-    } else if (query.includes('requirementsConnection(')) {
+    } else if (
+      operationName === 'RequirementConnection' ||
+      operationName === 'ArchivedRequirements'
+    ) {
       reads++;
       connectionReads.push({ first: Number(variables.first), after: variables.after ?? null });
       if (delay && (!delayAfterFirst || variables.after)) await delay;
@@ -883,8 +895,9 @@ async function fixture(
           totalCount: rows.length,
         },
       };
-    } else if (query.includes('requirementIndexByIds(')) {
-      indexReads.push(variables.requirementIds);
+    } else if (operationName === 'RequirementIndexByIds') {
+      const ids = [variables.requirementIds].flat().map(String);
+      indexReads.push(ids);
       if (failure || indexFailure) {
         await route.fulfill({
           status: failure || indexFailure,
@@ -894,10 +907,10 @@ async function fixture(
       }
       data = {
         requirementIndexByIds: indexes
-          .filter((entry) => variables.requirementIds.includes(entry.requirementId))
+          .filter((entry) => ids.includes(entry.requirementId))
           .reverse(),
       };
-    } else if (query.includes('requirementIndex('))
+    } else if (operationName === 'RequirementIndexList')
       data = {
         requirementIndex: indexes.slice(variables.offset, variables.offset + variables.limit),
       };
@@ -1146,6 +1159,11 @@ test('legacy list URLs open the first cursor batch without pagination controls',
   page,
 }) => {
   const api = await fixture(page, 45);
+  mockBackend((route) => {
+    if (route.payload.operationName === 'RequirementConnection')
+      expect(route.headers['x-project-creator-snapshot']).toBe('1');
+    return route.fallback();
+  });
   await page.goto('/projects/demo/requirements?listMode=pages&page=2&source=bookmark');
   await expect(page.getByRole('heading', { name: 'Требования', exact: true })).toBeVisible();
   await expect(page.getByLabel('Режим списка')).toHaveCount(0);
@@ -1156,20 +1174,24 @@ test('legacy list URLs open the first cursor batch without pagination controls',
   expect(new URL(page.url()).searchParams.get('source')).toBe('bookmark');
 });
 
-test('first load reserves space and a failed first request has a local retry', async ({ page }) => {
+test('a failed server request has a local retry that reserves space while loading', async ({
+  page,
+}) => {
   const api = await fixture(page);
-  const release = api.delay();
+  api.fail(503);
   await page.goto('/projects/demo/requirements');
-  await expect.poll(api.reads).toBeGreaterThan(0);
+  const retry = page.getByRole('button', { name: 'Повторить', exact: true });
+  await expect(retry).toBeVisible();
+  expect(api.reads()).toBe(1);
+  await expect(page.locator('#requirement-row-r0')).toHaveCount(0);
+  api.fail(0);
+  const release = api.delay();
+  await retry.click();
+  await expect.poll(api.reads).toBe(2);
   await expect(page.getByText('Загрузка…', { exact: true })).toBeVisible();
   await expect(page.locator('.skeleton')).toBeVisible();
   await expect(page.getByText('Требований пока нет', { exact: true })).toHaveCount(0);
-  api.fail(503);
   release();
-  await expect(page.getByRole('button', { name: 'Повторить', exact: true })).toBeVisible();
-  await expect(page.locator('#requirement-row-r0')).toHaveCount(0);
-  api.fail(0);
-  await page.getByRole('button', { name: 'Повторить', exact: true }).click();
   await expect(page.locator('#requirement-row-r0')).toBeVisible();
 });
 
@@ -1441,9 +1463,10 @@ test('a failed project continuation retries the same cursor and preserves earlie
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { variables } = route.request().postDataJSON();
-    reads.push(variables.after);
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
+    if (operationName !== 'ProjectConnection') return route.fallback();
+    reads.push(variables.after ?? null);
     if (variables.after && failed) {
       await route.fulfill({ status: 503, json: { error: 'unavailable' } });
       return;
@@ -1492,8 +1515,8 @@ test('a late create response does not redirect after the user has left the form'
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { query } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { query } = route.payload;
     if (query.includes('createProject(')) {
       started();
       await pending;
@@ -1527,13 +1550,9 @@ test('a late create response does not redirect after the user has left the form'
   await sent;
   await page.getByRole('link', { name: 'Все проекты', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  const response = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/graphql') &&
-      response.request().postDataJSON().query.includes('createProject('),
-  );
+  const response = waitForBackendResponse(({ operationName }) => operationName === 'CreateProject');
   release();
-  await (await response).finished();
+  await response;
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -1585,7 +1604,7 @@ for (const { width, zoom } of layoutCases) {
       await page.locator('.language select').selectOption(locale);
       for (const path of ['requirements', 'indexing', 'analysis']) {
         await page.goto(`/projects/demo/${path}`);
-        const toggle = page.locator('button[aria-controls="project-sidebar"]');
+        const toggle = await projectMenuToggle(page);
         const collapsed = (await toggle.getAttribute('aria-expanded')) === 'false';
         if (collapsed) await toggle.click();
         await expect(

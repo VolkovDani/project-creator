@@ -3,6 +3,13 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import contract from '../../../../contracts/requirement.json';
 import { query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
+import { useInvalidation } from '../../../lib/live';
+import {
+  validateChangeReason,
+  validateRequirement,
+  validateRequirementIdentifier,
+} from '../../../lib/requirementValidation';
 import {
   AddRequirementDocument,
   type AddRequirementMutation,
@@ -14,14 +21,7 @@ import {
   RequirementConnectionDocument,
   RestoreRequirementDocument,
   SetRequirementIdentifierDocument,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
-import { useInvalidation } from '../../../lib/live';
-import {
-  validateChangeReason,
-  validateRequirement,
-  validateRequirementIdentifier,
-} from '../../../lib/requirementValidation';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
@@ -32,6 +32,7 @@ import RequirementConfirmation from './RequirementConfirmation';
 import RequirementDetails from './RequirementDetails';
 import { useRequirementSummaries } from './RequirementSummary';
 import RetryFailedSummaries from './RetryFailedSummaries';
+import { type InitialRequirements, requirementPage } from './requirements/connection';
 import styles from './requirements/requirements.module.css';
 import { useNarrowWorkspace } from './useNarrowWorkspace';
 
@@ -49,10 +50,12 @@ export default function Requirements({
   projectId,
   projectName,
   locale,
+  initial,
 }: {
   projectId: string;
   projectName: string;
   locale: Locale;
+  initial?: InitialRequirements;
 }) {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -88,7 +91,9 @@ export default function Requirements({
     code: string;
     params: Record<string, number>;
   } | null>(null);
-  const [sourceTarget, setSourceTarget] = useState<string>();
+  const params = useSearchParams();
+  const source = params.get('requirement');
+  const [sourceTarget, setSourceTarget] = useState(source ?? undefined);
   const operation = useRef(0);
   const active = useRef(true);
   const clear = useCallback(() => {
@@ -125,7 +130,7 @@ export default function Requirements({
   useInvalidation([`project:${projectId}`, `project:${projectId}:requirements`], () => {}, clear);
   const connectionLoader = useCallback(
     async (after: string | null) =>
-      (await query(RequirementConnectionDocument, { projectId, first: 40, after }))
+      (await query(RequirementConnectionDocument, requirementPage(projectId, after)))
         .requirementsConnection,
     [projectId],
   );
@@ -133,10 +138,11 @@ export default function Requirements({
     identity: `requirements:${projectId}`,
     tags: [`project:${projectId}`, `project:${projectId}:requirements`],
     load: connectionLoader,
+    initial,
   });
   const loadArchived = useCallback(
     async (after: string | null) =>
-      (await query(ArchivedRequirementsDocument, { projectId, first: 40, after }))
+      (await query(ArchivedRequirementsDocument, requirementPage(projectId, after)))
         .requirementsConnection,
     [projectId],
   );
@@ -155,8 +161,6 @@ export default function Requirements({
     if (!infinite.loading && !infinite.error && infinite.hasNextPage)
       void infinite.loadMore().catch(() => {});
   }, [infinite.loading, infinite.error, infinite.hasNextPage, infinite.loadMore]);
-  const params = useSearchParams();
-  const source = params.get('requirement');
   const previousSource = useRef(source);
   const mentionVersion = Number(params.get('version'));
   const start = Number(params.get('start'));
@@ -202,7 +206,9 @@ export default function Requirements({
     ? undefined
     : selection
       ? rows.find((row) => row.id === selection.id)
-      : rows[0];
+      : seeking
+        ? activeTarget
+        : rows[0];
   const archivedSelection = selection?.archived
     ? archived.rows.find((row) => row.id === selection.id)
     : undefined;

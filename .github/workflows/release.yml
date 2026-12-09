@@ -126,7 +126,7 @@ jobs:
           bun audit
           bun run lint:ci
           bun run codegen
-          git diff --exit-code -- lib/generated.ts
+          git diff --exit-code -- lib/generated.ts lib/ui.ts 'lib/*.generated.ts'
           bun run test
           bun run typecheck
           bun run build

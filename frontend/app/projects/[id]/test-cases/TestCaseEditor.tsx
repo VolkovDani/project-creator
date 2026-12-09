@@ -3,13 +3,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useId, useState } from 'react';
 import { clientCache, query } from '../../../../lib/client';
-import {
-  SaveProjectTestCaseDocument,
-  type SaveTestCaseInput,
-  type TestCaseCoverageInput,
-  type TestCaseFieldsFragment,
-  type TestCaseStepInput,
-} from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import {
   caseTextFields,
@@ -17,6 +10,13 @@ import {
   testCaseLimits,
   validateTestCase,
 } from '../../../../lib/testCaseValidation';
+import {
+  SaveProjectTestCaseDocument,
+  type SaveTestCaseInput,
+  type TestCaseCoverageInput,
+  type TestCaseFieldsFragment,
+  type TestCaseStepInput,
+} from '../../../../lib/ui';
 import { type SuggestedCase, TestCaseAssistant } from './TestCaseAssistant';
 import { CaseErrors, SourceList } from './TestCaseDetails';
 import { TestCaseSourcePicker } from './TestCaseSourcePicker';

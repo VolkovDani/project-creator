@@ -1,5 +1,3 @@
-import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { print } from 'graphql';
 import { TaggedCache } from './cache.ts';
 import { publicPath } from './publicPath.ts';
 
@@ -31,6 +29,14 @@ let sessionEpoch = 0;
 export function clientSessionVersion() {
   return sessionEpoch;
 }
+// Next can remount a cached RSC payload after a session reset. Only a fresh
+// response may seed the new session. Weak keys do not retain discarded pages.
+const snapshotSessions = new WeakMap<object, number>();
+export function sessionSnapshot<T extends object>(initial: T | null | undefined) {
+  if (!initial) return initial;
+  if (!snapshotSessions.has(initial)) snapshotSessions.set(initial, sessionEpoch);
+  return snapshotSessions.get(initial) === sessionEpoch ? initial : undefined;
+}
 export function clearClientSession() {
   sessionEpoch++;
   unauthorized = false;
@@ -51,8 +57,13 @@ function fallbackTags(variables: unknown) {
   const id = v.projectId || v.input?.projectId || v.id;
   return ['projects', ...(id ? [`project:${id}`, `project:${id}:requirements`] : [])];
 }
+type Reply<T> = { status: number; data?: T; tags?: string[] };
+export type Endpoint<T, V> = {
+  path: string;
+  mutate?: (variables: V) => Promise<Reply<T>>;
+};
 export async function query<T, V>(
-  document: TypedDocumentNode<T, V>,
+  endpoint: Endpoint<T, V>,
   variables: V,
   options?: {
     tags?: string[];
@@ -63,10 +74,12 @@ export async function query<T, V>(
   },
 ): Promise<T> {
   const epoch = sessionEpoch;
-  const source = print(document);
-  const operation = document.definitions.find((def) => def.kind === 'OperationDefinition');
-  const mutation = operation?.kind === 'OperationDefinition' && operation.operation === 'mutation';
-  const load = async () => {
+  const mutation = endpoint.mutate;
+  const submit = async (): Promise<Reply<T>> => {
+    // Native actions cannot carry the BFF header or an AbortSignal.
+    if (mutation && !options?.signal && process.env.NEXT_PUBLIC_PROJECT_CREATOR_BFF_CSRF !== '1') {
+      return mutation(variables);
+    }
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (
       process.env.NEXT_PUBLIC_PROJECT_CREATOR_BFF_CSRF === '1' &&
@@ -76,32 +89,27 @@ export async function query<T, V>(
       ensureSession(epoch);
       if (token) headers['X-XSRF-TOKEN'] = token;
     }
-    const response = await fetch(publicPath('/api/graphql'), {
+    const response = await fetch(publicPath('/api/ui/' + endpoint.path), {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        query: source,
-        variables,
-        operationName:
-          operation?.kind === 'OperationDefinition' ? operation.name?.value : undefined,
-      }),
+      body: JSON.stringify(variables),
       cache: 'no-store',
       signal: options?.signal,
     });
+    if (!response.ok) return { status: response.status };
+    const payload = await response.json();
+    return { status: response.status, data: payload.data, tags: payload.tags };
+  };
+  const load = async () => {
+    const response = await submit();
     ensureSession(epoch);
     if (response.status === 401 || response.status === 403) {
       rejectClientSession();
       throw Error('unauthorized');
     }
-    if (!response.ok) throw Error('request failed');
+    if (response.status !== 200 || !response.data) throw Error('request failed');
     unauthorized = false;
-    const payload = await response.json();
-    ensureSession(epoch);
-    if (payload.errors?.length || !payload.data) throw Error('graphql error');
-    const tags = Array.isArray(payload.extensions?.cacheTags)
-      ? payload.extensions.cacheTags.filter((tag: unknown) => typeof tag === 'string')
-      : fallbackTags(variables);
-    return { data: payload.data as T, tags: options?.tags ?? tags };
+    return { data: response.data, tags: options?.tags ?? response.tags ?? fallbackTags(variables) };
   };
   if (mutation) {
     const result = await load();
@@ -117,7 +125,7 @@ export async function query<T, V>(
     return result.data;
   }
   const result = await clientCache.read(
-    JSON.stringify([source, variables, options?.version]),
+    JSON.stringify([endpoint.path, variables, options?.version]),
     load,
   );
   ensureSession(epoch);

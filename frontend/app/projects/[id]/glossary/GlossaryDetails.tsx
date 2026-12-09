@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
-import { DeleteTermDocument, type GlossaryFieldsFragment as Term } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
+import { DeleteTermDocument, type GlossaryFieldsFragment as Term } from '../../../../lib/ui';
 import ConfirmationDialog from '../../../components/ConfirmationDialog';
 import GlossaryEditor from '../GlossaryEditor';
 import layout from '../requirements/requirements.module.css';

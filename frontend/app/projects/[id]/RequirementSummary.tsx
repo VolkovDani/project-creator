@@ -1,15 +1,15 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { query } from '../../../lib/client';
+import { type Locale, summaryErrorMessage, t } from '../../../lib/i18n';
+import { Latest } from '../../../lib/latest';
+import { useInvalidation } from '../../../lib/live';
 import {
   CancelRequirementSummaryDocument,
   RequirementSummariesByIdsDocument,
   type RequirementSummariesByIdsQuery,
   RetryRequirementSummaryDocument,
-} from '../../../lib/generated';
-import { type Locale, summaryErrorMessage, t } from '../../../lib/i18n';
-import { Latest } from '../../../lib/latest';
-import { useInvalidation } from '../../../lib/live';
+} from '../../../lib/ui';
 import { RequirementMarkdown } from './RequirementMarkdown';
 
 type Summary = RequirementSummariesByIdsQuery['requirementSummariesByIds'][number];

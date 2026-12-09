@@ -3,12 +3,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { clientCache, query } from '../../../../../lib/client';
-import {
-  SetEffectiveRequirementDocument,
-  type TestCaseCoverageInput,
-} from '../../../../../lib/generated';
 import { type Locale, t } from '../../../../../lib/i18n';
 import type { TestCaseError } from '../../../../../lib/testCaseValidation';
+import { SetEffectiveRequirementDocument, type TestCaseCoverageInput } from '../../../../../lib/ui';
 import ResourceState from '../../../../components/ResourceState';
 import { MatchedText } from '../../MatchedText';
 import { useProject } from '../../ProjectShell';

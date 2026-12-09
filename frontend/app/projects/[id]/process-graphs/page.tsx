@@ -2,12 +2,6 @@
 
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { clientCache, clientSessionVersion, query } from '../../../../lib/client';
-import {
-  LatestProcessGraphRunDocument,
-  type ProcessGraphMode,
-  type ProcessGraphRunFieldsFragment,
-  StartBackgroundProcessGraphDocument,
-} from '../../../../lib/generated';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import { Latest } from '../../../../lib/latest';
 import {
@@ -19,6 +13,12 @@ import {
   useInvalidation,
   useProcessGraphProgress,
 } from '../../../../lib/live';
+import {
+  LatestProcessGraphRunDocument,
+  type ProcessGraphMode,
+  type ProcessGraphRunFieldsFragment,
+  StartBackgroundProcessGraphDocument,
+} from '../../../../lib/ui';
 import { useProject } from '../ProjectShell';
 import { ProcessGraph } from './ProcessGraph';
 import { ProcessGraphGlossary } from './ProcessGraphGlossary';

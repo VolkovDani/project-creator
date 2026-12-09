@@ -35,6 +35,7 @@ type Server struct {
 	stopHistoryCleanup func()
 	backgroundRuns     *processgraph.BackgroundRuns
 	classifications    *classification.Service
+	explanations       *explanation.Service
 	summaries          *summary.Service
 	db                 *sql.DB
 	h                  http.Handler
@@ -199,8 +200,9 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		db.Close()
 		return nil, errors.New("startup cache invalidation unavailable")
 	}
+	resolver.Explanations.Start(workspaces)
 	h := &relay.Handler{Schema: schema}
-	return &Server{stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return &Server{explanations: resolver.Explanations, stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql" && r.URL.Path != "/events" {
 			markRequestFailure(r, "route_not_found")
 			http.NotFound(w, r)
@@ -264,6 +266,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.h.ServeHT
 func (s *Server) Close() error {
 	s.stopHistoryCleanup()
 	s.backgroundRuns.Close()
+	s.explanations.Close()
 	s.classifications.Close()
 	s.summaries.Close()
 	s.analysis.Close()

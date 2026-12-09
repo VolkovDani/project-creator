@@ -50,7 +50,7 @@ type ClassificationPayload { classification: RequirementClassification fieldErro
 type GlossaryTermsPage { items: [GlossaryTerm!]! pageInfo: PageInfo! }
 type GlossaryMatchesPage { items: [GlossaryCandidate!]! pageInfo: PageInfo! }
 type GlossaryMentionPage { items: [Requirement!]! pageInfo: PageInfo! }
-input ExplainClassificationInput { projectId: ID! requirementId: ID! textVersion: Int! revision: Int! suggestionRevision: Int! semanticType: String! representationType: String! locale: String! }
+input ExplainClassificationInput { requestId: String cancel: Boolean projectId: ID! requirementId: ID! textVersion: Int! revision: Int! suggestionRevision: Int! semanticType: String! representationType: String! locale: String! }
 type ClassificationExplanationCriterion { name: String! status: String! evidence: String! note: String! }
 type ClassificationExplanationAssessment { verdict: String! reason: String! criteria: [ClassificationExplanationCriterion!]! }
 type ClassificationExplanationResult { meaning: ClassificationExplanationAssessment! form: ClassificationExplanationAssessment! questions: [String!]! wording: String! limitations: String! }

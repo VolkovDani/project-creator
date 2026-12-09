@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/analysis"
@@ -22,7 +23,7 @@ import (
 
 type explanationStub struct {
 	collisionGenerator
-	calls int
+	calls atomic.Int32
 }
 
 func TestManagedNPUAssessmentThroughGraphQL(t *testing.T) {
@@ -302,7 +303,7 @@ VALUES('a','p','r',1,1,'unknown','unknown','needs_review','model','2','test-mode
 
 func (*explanationStub) ExplanationProfile() string { return "test-profile" }
 func (g *explanationStub) ExplainClassificationAxes(_ context.Context, _ explanation.Source, target explanation.Target, axes []explanation.Axis) (map[explanation.Axis]explanation.AxisResult, error) {
-	g.calls++
+	g.calls.Add(1)
 	results := make(map[explanation.Axis]explanation.AxisResult, len(axes))
 	for _, axis := range axes {
 		assessment := explanation.Assessment{Verdict: "partial", Reason: target.Representation}
@@ -358,16 +359,25 @@ INSERT INTO requirement_classifications(workspace,project_id,requirement_id,revi
 	if rev := call("token-a", eligibility, field); rev != float64(2) {
 		t.Fatalf("missing proposal %v", rev)
 	}
-	ready := call("token-a", fmt.Sprintf(mutation, 2), "explainRequirementClassification").(map[string]any)
-	if ready["status"] != "ready" || generator.calls != 1 {
-		t.Fatal(ready, generator.calls)
+	queued := strings.Replace(fmt.Sprintf(mutation, 2), "input:{", `input:{requestId:"review-1",`, 1)
+	ready := call("token-a", queued, "explainRequirementClassification").(map[string]any)
+	if ready["status"] != "pending" || ready["result"] != nil {
+		t.Fatalf("want pending, got %v", ready)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for ready["status"] == "pending" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		ready = call("token-a", queued, "explainRequirementClassification").(map[string]any)
+	}
+	if ready["status"] != "ready" || generator.calls.Load() != 1 {
+		t.Fatal(ready, generator.calls.Load())
 	}
 	axes := ready["result"].(map[string]any)
 	if axes["meaning"].(map[string]any)["reason"] != "functional_requirement" || axes["form"].(map[string]any)["reason"] != "user_story" {
 		t.Fatal(axes)
 	}
-	if got := call("token-b", fmt.Sprintf(mutation, 2), "explainRequirementClassification").(map[string]any); got["result"] != nil || generator.calls != 1 {
-		t.Fatal(got, generator.calls)
+	if got := call("token-b", fmt.Sprintf(mutation, 2), "explainRequirementClassification").(map[string]any); got["result"] != nil || generator.calls.Load() != 1 {
+		t.Fatal(got, generator.calls.Load())
 	}
 	if rev := call("token-b", eligibility, field); rev != float64(0) {
 		t.Fatalf("foreign proposal %v", rev)

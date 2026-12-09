@@ -26,10 +26,14 @@ func (r *Resolver) ExplainRequirementClassification(ctx context.Context, a Expla
 		return nil, err
 	}
 	in := a.Input
-	result, status, fields, err := r.Explanations.Explain(ctx, workspace(ctx), explanation.Request{
+	var requestID string
+	if in.RequestId != nil {
+		requestID = *in.RequestId
+	}
+	result, status, fields, err := r.Explanations.Submit(ctx, workspace(ctx), explanation.Request{
 		ProjectID: string(in.ProjectId), RequirementID: string(in.RequirementId), TextVersion: in.TextVersion, Revision: in.Revision, SuggestionRevision: in.SuggestionRevision,
 		Target: explanation.Target{Semantic: in.SemanticType, Representation: in.RepresentationType, Locale: in.Locale},
-	})
+	}, requestID, in.Cancel != nil && *in.Cancel)
 	if err != nil {
 		return nil, errors.New("explanation unavailable")
 	}

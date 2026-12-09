@@ -508,6 +508,7 @@ test('requests an independent explanation only on demand for a saved proposal an
   );
   expect(explanations).toEqual([
     {
+      requestId: expect.any(String),
       projectId: 'demo',
       requirementId: '1',
       textVersion: 1,
@@ -538,14 +539,30 @@ test('requests an independent explanation only on demand for a saved proposal an
   expect(saves).toHaveLength(0);
 });
 
-test('cancels a pending explanation on target change or close and shows a recoverable model failure', async ({
+test('cancels a pending explanation explicitly or on target change and shows a recoverable failure', async ({
   page,
 }) => {
   await fixture(page);
   const releases: (() => void)[] = [];
+  const cancelled: string[] = [];
   await page.route('**/api/graphql', async (route) => {
     if (route.request().postDataJSON().operationName !== 'ExplainRequirementClassification')
       return route.fallback();
+    const input = route.request().postDataJSON().variables.input;
+    if (input.cancel) {
+      cancelled.push(input.requestId);
+      return route.fulfill({
+        json: {
+          data: {
+            explainRequirementClassification: {
+              status: 'cancelled',
+              result: null,
+              fieldErrors: [],
+            },
+          },
+        },
+      });
+    }
     if (releases.length < 2) {
       await new Promise<void>((resolve) => releases.push(resolve));
     }
@@ -572,14 +589,16 @@ test('cancels a pending explanation on target change or close and shows a recove
     );
     await change();
     releases[index]?.();
-    await failed;
+    const aborted = await failed;
+    await expect
+      .poll(() => cancelled[index])
+      .toBe(aborted.postDataJSON().variables.input.requestId);
     await expect(busy).toHaveCount(0);
   }
   await cancelPending(0, () =>
     card.getByRole('combobox', { name: 'Целевая форма' }).selectOption('test_case'),
   );
-  await cancelPending(1, () => title.click());
-  await title.click();
+  await cancelPending(1, () => card.getByRole('button', { name: 'Отмена', exact: true }).click());
   await request.click();
   await expect(busy).toBeVisible();
   await expect(request).toBeEnabled();
@@ -624,4 +643,65 @@ test('distinguishes an invalid model assessment from a failed request and allows
   await request.click();
   await expect(card.getByText('Предлагаемая редакция записи.')).toBeVisible();
   expect(attempts).toBe(3);
+});
+
+test('polls the same background assessment while the model is working', async ({ page }) => {
+  await fixture(page);
+  const requests: string[] = [];
+  await page.route('**/api/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName !== 'ExplainRequirementClassification') return route.fallback();
+    requests.push(variables.input.requestId);
+    if (requests.length > 1) return route.fallback();
+    await route.fulfill({
+      json: {
+        data: {
+          explainRequirementClassification: { status: 'pending', result: null, fieldErrors: [] },
+        },
+      },
+    });
+  });
+  await page.goto('/projects/demo/classification');
+  const card = page.locator('[data-classification-id="1"]');
+  await card.getByText('Независимая оценка ИИ', { exact: true }).click();
+  const request = card.getByRole('button', { name: 'Объяснить классификацию' });
+  await request.click();
+  await expect(request).toBeDisabled();
+  await expect(card.getByText('Предлагаемая редакция записи.')).toBeVisible();
+  expect(requests[0]).toBeTruthy();
+  expect(requests).toEqual([requests[0], requests[0]]);
+  await expect(request).toBeEnabled();
+});
+
+test('leaving the card stops polling without cancelling a background assessment', async ({
+  page,
+}) => {
+  await fixture(page);
+  const requests: string[] = [];
+  await page.route('**/api/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON();
+    if (operationName !== 'ExplainRequirementClassification') return route.fallback();
+    requests.push(variables.input.cancel ? 'cancelled' : variables.input.requestId);
+    if (requests.length > 1) return route.fallback();
+    await route.fulfill({
+      json: {
+        data: {
+          explainRequirementClassification: { status: 'pending', result: null, fieldErrors: [] },
+        },
+      },
+    });
+  });
+  await page.goto('/projects/demo/classification');
+  const card = page.locator('[data-classification-id="1"]');
+  const title = card.getByText('Независимая оценка ИИ', { exact: true });
+  await title.click();
+  const request = card.getByRole('button', { name: 'Объяснить классификацию' });
+  await request.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await title.click();
+  await expect(request).toHaveCount(0);
+  await title.click();
+  await request.click();
+  await expect(card.getByText('Предлагаемая редакция записи.')).toBeVisible();
+  expect(requests).toEqual([requests[0], requests[0]]);
 });

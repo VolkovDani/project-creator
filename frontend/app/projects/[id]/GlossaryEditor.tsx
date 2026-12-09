@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import limits from '../../../../contracts/glossary.json';
 import { query } from '../../../lib/client';
+import { validateGlossary } from '../../../lib/glossaryValidation';
+import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
 import {
   GlossaryListDocument,
   SaveTermDocument,
   type GlossaryFieldsFragment as Term,
-} from '../../../lib/generated';
-import { validateGlossary } from '../../../lib/glossaryValidation';
-import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
 import CandidateDefinition, { type Candidate } from './CandidateDefinition';
 import CandidateExcerpt from './glossary/CandidateExcerpt';

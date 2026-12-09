@@ -3,13 +3,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { clientCache, query } from '../../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
+import type { TestCaseError } from '../../../../lib/testCaseValidation';
 import {
   AttachProjectTestCaseDocument,
   type TestCaseCoverageInput,
   type TestCaseFieldsFragment,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
-import type { TestCaseError } from '../../../../lib/testCaseValidation';
+} from '../../../../lib/ui';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';

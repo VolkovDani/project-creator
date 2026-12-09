@@ -2,14 +2,14 @@
 import { type FormEvent, useCallback, useId, useState } from 'react';
 import constraints from '../../../../../../contracts/chat-model-limits.json';
 import { query } from '../../../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../../../lib/i18n';
 import {
   type ChatModelLimitFieldsFragment,
   type ChatModelLimitInput,
   ChatModelLimitsDocument,
   SetChatModelLimitDocument,
   type SetChatModelLimitMutation,
-} from '../../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../../lib/i18n';
+} from '../../../../../lib/ui';
 import { useResource } from '../../../../../lib/useResource';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';

@@ -18,6 +18,11 @@ import { acceptSnapshot } from '../../../lib/analysisLive';
 import type { AnalysisSnapshot } from '../../../lib/analysisSnapshot';
 import { analysisRules, validateAnalysisSelection } from '../../../lib/analysisValidation';
 import { clientCache, query } from '../../../lib/client';
+import { generationErrorMessage, type Locale, t } from '../../../lib/i18n';
+import { offsetConnection } from '../../../lib/infinite';
+import { Latest } from '../../../lib/latest';
+import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
+import { requirementURL } from '../../../lib/rag';
 import {
   AnalysisHistoryDocument,
   AnalysisPairConnectionDocument,
@@ -29,12 +34,7 @@ import {
   ReplaceProjectAnalysisDocument,
   RetryProjectAnalysisDocument,
   StartProjectAnalysisDocument,
-} from '../../../lib/generated';
-import { generationErrorMessage, type Locale, t } from '../../../lib/i18n';
-import { offsetConnection } from '../../../lib/infinite';
-import { Latest } from '../../../lib/latest';
-import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
-import { requirementURL } from '../../../lib/rag';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import { useResource } from '../../../lib/useResource';
 import { DesignIcon } from '../../components/DesignIcon';

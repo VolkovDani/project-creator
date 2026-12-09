@@ -20,7 +20,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -449,10 +448,10 @@ class Config:
 
 
 class Runner:
-    def run(self, args, *, capture=False, env=None, cwd=None, timeout=120, code='COMMAND'):
+    def run(self, args, *, capture=False, env=None, cwd=None, timeout=120, code='COMMAND', stdin=None):
         try:
             result = subprocess.run(list(map(str, args)), check=False, text=True, cwd=cwd,
-                                    env=env, stdout=subprocess.PIPE if capture else None,
+                                    env=env, input=stdin, stdout=subprocess.PIPE if capture else None,
                                     stderr=subprocess.PIPE if capture else None, timeout=timeout)
         except FileNotFoundError:
             raise Failure(code, f'Required executable {Path(args[0]).name} is missing.') from None
@@ -731,12 +730,16 @@ class Installer:
             except Failure:
                 raise Failure('MODELS_NETWORK', 'The selected Docker network is unavailable. Start the manager or run setup --models-configurator-dir.') from None
 
-    def compose(self, *args, capture=False, timeout=240, code='COMPOSE'):
-        if not self.config.state.get('project'):
+    def compose(self, *args, capture=False, timeout=240, code='COMPOSE', stdin=None, allow_manual=False):
+        project = self.config.state.get('project')
+        if not project and (self.config.state or not allow_manual):
             raise Failure('CONFIG_STATE', 'Run setup first.')
-        command = ['docker', 'compose', '--project-directory', str(self.root), '--env-file', str(self.root / '.env'),
-                   '--project-name', self.config.state['project'], '-f', str(self.root / 'compose.yml')]
-        device = self.config.state.get('device')
+        command = ['docker', 'compose', '--project-directory', str(self.root), '--env-file', str(self.root / '.env')]
+        if project:
+            command += ['--project-name', project]
+        command += ['-f', str(self.root / 'compose.yml')]
+        # A manual stack only needs the base file to exec its existing frontend.
+        device = self.config.state.get('device') if project else 'none'
         if device not in gpu.DEVICES:
             raise Failure('CONFIG_STATE', 'Unknown saved device; restore installation state.')
         ollama_device = self.config.state.get('ollama_device', 'cpu') if device == 'npu' else device
@@ -772,7 +775,7 @@ class Installer:
             if selected is not None and not re.fullmatch(r'[0-9]+', selected):
                 raise Failure('GPU_SELECTION', 'Vulkan requires one numeric Ollama GPU index; explicitly switch devices if desired.')
             environment['GGML_VK_VISIBLE_DEVICES'] = selected or ''
-        return self.runner.run(command + list(args), capture=capture, timeout=timeout, env=environment, code=code)
+        return self.runner.run(command + list(args), capture=capture, timeout=timeout, env=environment, code=code, stdin=stdin)
 
     def gpu_id(self, device):
         if self.config.state.get('ollama_device', self.config.state.get('device')) == device and self.config.state.get('gpu_id') is not None:
@@ -1243,15 +1246,17 @@ class Installer:
             self.say('execution', role=role, device=execution_device, id=record['requested_gpu'] or 'auto', vram=record['size_vram'], size=record['size'])
 
     def graphql(self, query, variables=None):
-        request = urllib.request.Request(self.url+'/api/graphql', data=json.dumps({'query': query, 'variables': variables or {}}).encode(), headers={'Content-Type': 'application/json'})
+        client = Path(__file__).with_name('graphql.mjs').read_text()
+        response = self.compose('exec', '-T', 'frontend', 'bun', '-e', client, capture=True, code='API', allow_manual=True,
+                                stdin=json.dumps({'query': query, 'variables': variables or {}}))
         try:
-            with urllib.request.urlopen(request, timeout=210) as response:
-                value = json.load(response)
-            if value.get('errors') or not value.get('data'):
-                raise Failure('API', 'GraphQL rejected the operation; inspect backend logs without publishing secrets.')
-            return value['data']
-        except (OSError, ValueError, urllib.error.URLError):
-            raise Failure('API', 'Frontend GraphQL proxy is unavailable or returned invalid JSON.') from None
+            value = json.loads(response)
+        except ValueError:
+            raise Failure('API', 'The backend returned invalid JSON.') from None
+        data = value.get('data') if isinstance(value, dict) else None
+        if not isinstance(data, dict) or not data or value.get('errors'):
+            raise Failure('API', 'GraphQL rejected the operation; inspect backend logs without publishing secrets.')
+        return data
 
     def clear_analysis_history(self, project, confirmed):
         page_size = 100

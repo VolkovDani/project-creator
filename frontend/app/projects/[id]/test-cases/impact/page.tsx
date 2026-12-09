@@ -3,15 +3,15 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { clientCache, query } from '../../../../../lib/client';
+import { type Locale, t } from '../../../../../lib/i18n';
+import { requirementURL } from '../../../../../lib/rag';
 import {
   DecideTestCaseImpactEditDocument,
   StartTestCaseImpactDocument,
   type TestCaseImpactDecision,
   TestCaseImpactDocument,
   type TestCaseImpactReportFieldsFragment,
-} from '../../../../../lib/generated';
-import { type Locale, t } from '../../../../../lib/i18n';
-import { requirementURL } from '../../../../../lib/rag';
+} from '../../../../../lib/ui';
 import { useResource } from '../../../../../lib/useResource';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';

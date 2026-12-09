@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import rules from '../../../../../contracts/classification.json';
 import { pollAssessment } from '../../../../lib/classificationReview';
 import { clientSessionVersion, query } from '../../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
 import {
   type ClassificationFieldsFragment,
   ExplainRequirementClassificationDocument,
   type ExplainRequirementClassificationMutation,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
+} from '../../../../lib/ui';
 
 type Payload = ExplainRequirementClassificationMutation['explainRequirementClassification'];
 type Result = NonNullable<Payload['result']>;

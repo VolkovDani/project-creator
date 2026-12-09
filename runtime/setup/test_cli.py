@@ -274,6 +274,51 @@ class ClearAICacheTests(InstallerTestCase):
         self.assertEqual(self.runner.calls, [])
 
 
+class InternalGraphQLTests(InstallerTestCase):
+    def test_graphql_uses_container_auth_and_sends_only_the_operation_on_stdin(self):
+        query = 'query($id:ID!){project(id:$id){name}}'
+        variables = {'id': 'private-project'}
+        self.app.runner = cli.Runner()
+        response = SimpleNamespace(returncode=0, stdout='{"data":{"project":{"name":"Example"}}}')
+        with patch.object(cli.urllib.request, 'urlopen', side_effect=AssertionError('unexpected host HTTP request')), \
+                patch.object(cli.subprocess, 'run', return_value=response) as run:
+            self.assertEqual(self.app.graphql(query, variables), {'project': {'name': 'Example'}})
+        command, = run.call_args.args
+        options = run.call_args.kwargs
+        self.assertEqual(command[command.index('exec'):-1], ['exec', '-T', 'frontend', 'bun', '-e'])
+        self.assertEqual(command[command.index('--project-name') + 1], self.app.config.state['project'])
+        self.assertEqual(json.loads(options['input']), {'query': query, 'variables': variables})
+        self.assertNotIn('private-project', ' '.join(command))
+        self.assertNotIn('PROJECT_CREATOR_TOKEN', options['env'])
+        self.assertNotIn(self.app.config.values['PROJECT_CREATOR_TOKEN'], ' '.join(command) + options['input'])
+        self.assertEqual(options['stderr'], subprocess.PIPE)
+
+    def test_manual_installation_uses_repository_compose_defaults_without_creating_state(self):
+        self.app.config.path.unlink()
+        app = cli.Installer(self.root, runner=self.runner)
+        self.runner.responses['exec -T frontend'] = '{"data":{"projects":[]}}'
+        with patch.dict(os.environ, {'COMPOSE_PROJECT_NAME': 'other', 'COMPOSE_FILE': 'other.yml'}):
+            self.assertEqual(app.graphql('{projects{id}}'), {'projects': []})
+        command, = self.runner.calls
+        self.assertIn(str(self.root / '.env'), command)
+        self.assertIn(str(self.root / 'compose.yml'), command)
+        self.assertNotIn('--project-name', command)
+        self.assertNotIn('COMPOSE_PROJECT_NAME', self.runner.envs[0])
+        self.assertNotIn('COMPOSE_FILE', self.runner.envs[0])
+        self.assertFalse(app.config.path.exists())
+        with self.assertRaisesRegex(cli.Failure, 'CONFIG_STATE'):
+            app.compose('up')
+
+    def test_graphql_rejects_bad_responses_without_echoing_private_details(self):
+        for response in ('invalid private data', 'null', '{"data":{}}',
+                         '{"errors":[{"message":"private"}],"data":{"project":null}}'):
+            with self.subTest(response=response), patch.object(self.app, 'compose', return_value=response), \
+                    patch.object(cli.urllib.request, 'urlopen', side_effect=AssertionError('unexpected host HTTP request')):
+                with self.assertRaisesRegex(cli.Failure, 'API') as error:
+                    self.app.graphql('{projects{id}}')
+                self.assertNotIn('private', str(error.exception))
+
+
 class InstallTests(InstallerTestCase):
     @unittest.skipUnless(cli.shutil.which('docker'), 'Docker Compose is required')
     def test_compose_passes_analysis_threshold_from_dotenv_to_backend(self):

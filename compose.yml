@@ -94,7 +94,7 @@ services:
         - bun
         - -e
         - >-
-          fetch('http://127.0.0.1:3000/api/graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:'{projects(limit:1,offset:0){id}}'}),signal:AbortSignal.timeout(4000)}).then(async r=>{const x=await r.json();if(!r.ok||x.errors||!Array.isArray(x.data?.projects))process.exit(1)}).catch(()=>process.exit(1))
+          fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(4000)}).then(async r=>{if(!r.ok||(await r.json()).status!=='ok')process.exit(1)}).catch(()=>process.exit(1))
       interval: 5s
       timeout: 5s
       retries: 20

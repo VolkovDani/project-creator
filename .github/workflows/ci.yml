@@ -91,7 +91,7 @@ jobs:
         working-directory: frontend
       - run: bun run lint:ci
         working-directory: frontend
-      - run: bun run codegen && git diff --exit-code -- lib/generated.ts
+      - run: bun run codegen && git diff --exit-code -- lib/generated.ts lib/ui.ts 'lib/*.generated.ts'
         working-directory: frontend
       - run: bun run test
         working-directory: frontend

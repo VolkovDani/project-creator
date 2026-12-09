@@ -2,9 +2,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef } from 'react';
 import { query } from '../../../../lib/client';
-import { GlossaryMentionsDocument } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import { requirementURL } from '../../../../lib/rag';
+import { GlossaryMentionsDocument } from '../../../../lib/ui';
 import { GlossaryListView } from './GlossaryListView';
 
 export default function GlossaryMentions({

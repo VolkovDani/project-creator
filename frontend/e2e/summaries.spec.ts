@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, test } from './backend';
 
 const project = {
   id: 'summary-project',
@@ -97,8 +98,8 @@ async function fixture(
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, query, variables } = route.payload;
     let data: unknown;
     if (operationName === 'RequirementSummaryProvenance') {
       provenanceReads.push(variables);
@@ -131,7 +132,7 @@ async function fixture(
       };
     } else if (query.includes('glossaryTermsByIds(')) {
       termReads++;
-      expect(route.request().postDataJSON().variables).toEqual({
+      expect(route.payload.variables).toEqual({
         projectId: project.id,
         ids: [term.id],
       });
@@ -142,10 +143,10 @@ async function fixture(
       }
       data = { glossaryTermsByIds: [term] };
     } else if (query.includes('failedRequirementSummaryCount(')) {
-      expect(route.request().postDataJSON().variables).toEqual({ projectId: project.id });
+      expect(route.payload.variables).toEqual({ projectId: project.id });
       data = { failedRequirementSummaryCount: failedCount() };
     } else if (query.includes('retryFailedRequirementSummaries(')) {
-      expect(route.request().postDataJSON().variables).toEqual({ projectId: project.id });
+      expect(route.payload.variables).toEqual({ projectId: project.id });
       bulkRetries++;
       data = { retryFailedRequirementSummaries: failedCount() };
       offscreenFailures = 0;
@@ -158,9 +159,9 @@ async function fixture(
       cancellations++;
       status = 'cancelled';
       data = { cancelRequirementSummary: summary() };
-    } else if (query.includes('updateRequirement(input:')) {
-      sourceVersion = Number(route.request().postDataJSON().variables.input.version) + 1;
-      sourceText = route.request().postDataJSON().variables.input.text;
+    } else if (operationName === 'EditRequirement') {
+      sourceVersion = Number(variables.input.version) + 1;
+      sourceText = variables.input.text;
       summaryVersion = sourceVersion;
       status = 'ready';
       data = {

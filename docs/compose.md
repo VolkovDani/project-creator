@@ -98,17 +98,14 @@ embedding profile requires reindexing requirements for semantic search; full
 pair analysis does not depend on embeddings. Changing the generator requires a
 new analysis; existing vectors remain usable.
 
-Health checks verify PostgreSQL, that the Ollama process is available, and a real
-authenticated request through backend/Next.js. The backend applies migrations
-before accepting requests. `healthy` does not confirm that weights are loaded or
-that the LLM is high quality. For diagnostics, use
-`docker compose logs --tail=100 backend frontend ollama` and inspect the request
-result (the `errors` field should be absent):
+Health checks cover PostgreSQL, the Ollama process and an authenticated Go
+request after migrations. The Next.js liveness probe works independently of
+Go. A healthy status gives no information about loaded weights or model
+quality. For diagnostics, check the logs and look for `{"status":"ok"}`.
 
 ```bash
-curl -fsS http://127.0.0.1:3000/api/graphql \
-  -H 'Content-Type: application/json' \
-  --data '{"query":"{projects(limit:1,offset:0){id}}"}'
+docker compose logs --tail=100 backend frontend ollama
+curl -fsS http://127.0.0.1:3000/api/health
 ```
 
 Store local logs and diagnostic reports in the root `logs/` directory. NPU

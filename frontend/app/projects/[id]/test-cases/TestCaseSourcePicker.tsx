@@ -1,13 +1,13 @@
 'use client';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
+import { type Locale, t } from '../../../../lib/i18n';
 import {
   type TestCaseCoverageInput,
   type TestCaseEvidenceInput,
   type TestCaseSourcePurpose,
   TestCaseSourcesDocument,
-} from '../../../../lib/generated';
-import { type Locale, t } from '../../../../lib/i18n';
+} from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';

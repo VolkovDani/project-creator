@@ -1,10 +1,10 @@
 'use client';
-import { useParams, usePathname } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext } from 'react';
 import { query } from '../../../lib/client';
-import { ProjectDetailDocument, type ProjectDetailQuery } from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
-import { useResource } from '../../../lib/useResource';
+import { ProjectDetailDocument, type ProjectDetailQuery } from '../../../lib/ui';
+import { type Initial, useResource } from '../../../lib/useResource';
 import { useLocale } from '../../components/LocaleProvider';
 import ResourceState from '../../components/ResourceState';
 import { GlossaryActions } from './GlossaryActions';
@@ -22,19 +22,19 @@ export function useProject() {
   if (!context) throw Error('Project context unavailable');
   return context;
 }
-export default function ProjectShell({ children }: { children: React.ReactNode }) {
-  const { id } = useParams<{ id: string }>();
-  return (
-    <ProjectContent key={id} id={id}>
-      {children}
-    </ProjectContent>
-  );
-}
-function ProjectContent({ id, children }: { id: string; children: React.ReactNode }) {
+export default function ProjectShell({
+  id,
+  children,
+  initial,
+}: {
+  id: string;
+  children: React.ReactNode;
+  initial: Initial<ProjectDetailQuery>;
+}) {
   const { locale } = useLocale();
   const pathname = usePathname();
   const loader = useCallback(() => query(ProjectDetailDocument, { id }), [id]);
-  const { data, loading, error, reload } = useResource(loader, [`project:${id}`]);
+  const { data, loading, error, reload } = useResource(loader, [`project:${id}`], initial);
   const project = data?.project;
   const base = `/projects/${encodeURIComponent(id)}`;
   return (

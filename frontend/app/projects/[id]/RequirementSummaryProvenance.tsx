@@ -1,11 +1,11 @@
 'use client';
 import { useCallback, useState } from 'react';
 import { query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
 import {
   type RequirementSummariesByIdsQuery,
   RequirementSummaryProvenanceDocument,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
 import ResourceState from '../../components/ResourceState';
 

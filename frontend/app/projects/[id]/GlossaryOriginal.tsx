@@ -1,8 +1,8 @@
 'use client';
 import { useCallback, useState } from 'react';
 import { query } from '../../../lib/client';
-import { RequirementGlossaryDocument } from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
+import { RequirementGlossaryDocument } from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
 import { RequirementMarkdown } from './RequirementMarkdown';
 

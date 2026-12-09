@@ -1,5 +1,12 @@
 'use client';
-import { type ComponentProps, type ReactNode, type Ref, useId, useRef } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useId,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { type Locale, t } from '../../../lib/i18n';
 import Group from '../../components/Group';
 import ClassificationCard from './classification/ClassificationCard';
@@ -33,12 +40,19 @@ type Props = {
   mentionChanged?: boolean;
 };
 
+const subscribeToHydration = () => () => {};
+
 function MetadataDate({ value, locale }: { value: string; locale: Locale }) {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return (
     <time dateTime={value}>
-      {date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium' })}
+      {hydrated ? date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium' }) : value}
     </time>
   );
 }

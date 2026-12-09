@@ -5,8 +5,15 @@ export const layoutCases = [
   { width: 1920, zoom: 2 },
 ];
 
+export async function projectMenuToggle(page: Page) {
+  // The server starts with the desktop layout. Wait for the browser to apply its viewport.
+  const mobile = await page.evaluate(() => matchMedia('(max-width: 48rem)').matches);
+  await expect(page.locator('[data-mobile]')).toHaveAttribute('data-mobile', String(mobile));
+  return page.locator('button[aria-controls="project-sidebar"]');
+}
+
 export async function openProjectMenu(page: Page) {
-  const toggle = page.locator('button[aria-controls="project-sidebar"]');
+  const toggle = await projectMenuToggle(page);
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
 }
 

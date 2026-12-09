@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, test } from './backend';
 import { expectLayout } from './layout-assertions';
 
 const project = { id: 'demo', name: 'Demo', goal: 'G', description: '' };
@@ -52,13 +53,13 @@ async function fixture(page: Page) {
     }
     window.IntersectionObserver = ManualPagingObserver;
   });
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, query, variables } = route.payload;
     let data: unknown;
     if (query.includes('requirementIdentifiers(')) {
       expect(variables.projectId).toBe(project.id);
       data = { requirementIdentifiers: [{ id: 'payment', identifier }] };
-    } else if (query.includes('externalProposals(')) {
+    } else if (operationName === 'ExternalProposals') {
       expect(variables.projectId).toBe(project.id);
       if (denied) return route.fulfill({ status: 403 });
       cursors.push(variables.after ?? null);
@@ -185,8 +186,8 @@ test('a failed identifier lookup keeps the internal ID hidden and recovers after
 }) => {
   await fixture(page);
   let failed = false;
-  await page.route('**/api/graphql', async (route) => {
-    if (!failed && route.request().postDataJSON().operationName === 'RequirementIdentifiers') {
+  mockBackend(async (route) => {
+    if (!failed && route.payload.operationName === 'RequirementIdentifiers') {
       failed = true;
       return route.fulfill({ status: 503 });
     }

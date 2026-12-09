@@ -2,15 +2,16 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { clientCache, clientSessionVersion, query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
+import { useInvalidation } from '../../../lib/live';
+import { publicPath } from '../../../lib/publicPath';
+import { indexStatus, requirementURL } from '../../../lib/rag';
 import {
   type RequirementIndexByIdsQuery,
   RequirementMatchesDocument,
   SearchRequirementsDocument,
   type SearchRequirementsQuery,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
-import { useInvalidation } from '../../../lib/live';
-import { indexStatus, requirementURL } from '../../../lib/rag';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import { DesignIcon } from '../../components/DesignIcon';
 import { LoadMore } from '../../components/ListControls';
@@ -19,6 +20,19 @@ import ResourceState from '../../components/ResourceState';
 import { GlossaryText } from './GlossaryActions';
 import { RequirementLabel } from './RequirementIdentifiers';
 import styles from './requirements/requirements.module.css';
+
+// A result on the current requirements page only changes selection. Keep the
+// existing cursor prefix and let useSearchParams follow Back/Forward.
+function selectSource(projectId: string, id: string, onSource?: (id: string) => void) {
+  return (event: { preventDefault: () => void }) => {
+    const url = new URL(publicPath(requirementURL(projectId, id)), window.location.origin);
+    if (url.pathname === window.location.pathname) {
+      event.preventDefault();
+      if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    }
+    onSource?.(id);
+  };
+}
 
 type Index = RequirementIndexByIdsQuery['requirementIndexByIds'][number];
 export function RequirementIndexAction({
@@ -146,7 +160,7 @@ function LiteralResults({
           </p>
           <Link
             href={requirementURL(projectId, hit.id)}
-            onNavigate={() => onSource?.(hit.id)}
+            onNavigate={selectSource(projectId, hit.id, onSource)}
             prefetch={false}
             scroll={false}
           >
@@ -291,7 +305,7 @@ export default function ProjectSearch({
                   </p>
                   <Link
                     href={requirementURL(projectId, hit.requirementId)}
-                    onNavigate={() => onSource?.(hit.requirementId)}
+                    onNavigate={selectSource(projectId, hit.requirementId, onSource)}
                     prefetch={false}
                     scroll={false}
                   >

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, test } from './backend';
 import { openProjectMenu } from './layout-assertions';
 
 const base = '/projects/demo';
@@ -22,8 +23,8 @@ async function fixture(page: Page, initialCase: Record<string, unknown> | null =
   await page.route('**/api/events', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
@@ -270,9 +271,12 @@ test('shows a historical Unicode range and opens the actual effective revision',
 
 test('creates coverage from a selected passage and navigates to the requirement and back', async ({
   page,
-}) => {
+}, testInfo) => {
   const { writes } = await fixture(page);
   await page.goto(`${base}/requirements?requirement=${requirementId}`);
+  await expect(page.locator('#requirements-list')).toHaveAttribute('data-restored', 'true');
+  if (testInfo.project.name === 'narrow')
+    await expect(page.getByRole('dialog', { name: 'Сведения о требовании' })).toBeVisible();
   const original = page.getByRole('region', { name: 'Полный исходный текст требования' });
   const text = original.locator('[data-glossary-text]');
   await expect(text).toHaveText(historicalText);
@@ -289,7 +293,9 @@ test('creates coverage from a selected passage and navigates to the requirement 
   await page.getByRole('link', { name: 'Создать тест-кейс' }).click();
   await fillCase(page);
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  expect(writes).toMatchObject([{ coverage: [{ requirementId, version: 3, start: 2, end: 13 }] }]);
+  await expect
+    .poll(() => writes)
+    .toMatchObject([{ coverage: [{ requirementId, version: 3, start: 2, end: 13 }] }]);
   await page.getByRole('link', { name: 'Требование ДОСТУП-1, версия 3' }).click();
   await expect(page.locator('mark')).toHaveText('A confirmed');
   await page.getByRole('link', { name: 'Открыть карточку требования' }).click();
@@ -329,8 +335,8 @@ test('attaches an existing case from a requirement card', async ({ page }) => {
 
 test('explains how to prepare citation sources in an empty picker', async ({ page }) => {
   await fixture(page);
-  await page.route('**/api/graphql', async (route) => {
-    if (route.request().postDataJSON().operationName !== 'TestCaseSources') return route.fallback();
+  mockBackend(async (route) => {
+    if (route.payload.operationName !== 'TestCaseSources') return route.fallback();
     await route.fulfill({
       json: {
         data: { testCaseSources: { items: [], pageInfo: { endCursor: null, hasNextPage: false } } },
@@ -355,8 +361,8 @@ test('explains how to prepare citation sources in an empty picker', async ({ pag
 
 test('explains empty requirement coverage and how to confirm a source', async ({ page }) => {
   await fixture(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     if (operationName !== 'TestCaseSources') return route.fallback();
     expect(variables.purpose).toBe('COVERAGE');
     await route.fulfill({

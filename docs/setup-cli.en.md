@@ -180,7 +180,9 @@ When switching away from NPU, the managed runtime is stopped; NPU weights are no
 
 ## Clear analysis history for one project
 
-With Project Creator running, copy the project ID from `/projects/<id>` in the browser URL. Replace `PROJECT_ID` below with that ID. The command uses the local frontend proxy on `APP_PORT` (default `3000`).
+With Project Creator running, copy the project ID from `/projects/<id>` in the browser URL. Replace `PROJECT_ID` below with that ID. The command runs a GraphQL client inside the running `frontend` container using `docker compose exec`. The client reads the token in that container and calls the backend over the private Compose network.
+
+The CLI uses the saved Compose project. For a manual installation without setup state, run the command in the same checkout with its original `.env`. Compose uses `COMPOSE_PROJECT_NAME` from that file or its default project name. If you started the stack with `-p`, set the same name in `.env` before running the command.
 
 ```bash
 ./project-creator clear-analysis-history --project-id PROJECT_ID
@@ -281,7 +283,7 @@ If interrupted, rerun the same `setup --device ...`. Do not delete `.npu`, `.pro
 
 ## Verify the result
 
-Success is reported only after a UI/API response and the complete path through the frontend proxy: three synthetic projects → two requirements each → indexing → analysis. The checks cover a known collision, compatible requirements, and missing conditions, including exact IDs/versions/source text, explanation, and expected verdict. The generator instruction requires explaining obligations and missing criteria first, then choosing a verdict; uncertain conditions are not evidence of compatibility. The instruction text is part of the Ollama/NPU generator profile: after it changes, a previous analysis becomes stale and must be run again. The NPU weight profile does not change.
+The CLI checks the UI on `APP_PORT` (default `3000`) and calls GraphQL from the `frontend` container over the private Compose network. With a generator configured, it creates three synthetic projects with two requirements each, then checks indexing and analysis. The checks cover a known collision, compatible requirements, and missing conditions, including exact IDs/versions/source text, explanation, and expected verdict. The generator instruction requires explaining obligations and missing criteria first, then choosing a verdict; uncertain conditions are not evidence of compatibility. The instruction text is part of the Ollama/NPU generator profile: after it changes, a previous analysis becomes stale and must be run again. The NPU weight profile does not change.
 
 The NPU adapter sorts a pair by text (string comparison), then sends the model the texts with short `left`/`right` references and fixed technical versions. After strict response validation it restores the original IDs/versions from the validated pair and checks the result again. UUIDs and version counters must not affect the model's semantic conclusion; unknown references and incorrect versions are rejected before restoration. Reversing the two requirements gives the model the same request; the result is returned with IDs/versions in the original order. Positional words in generated explanations may refer to the model's order; verify their meaning against both source texts. Diagnostic projects are named `Installation diagnostic: ... [marker]`, are created explicitly by this command, and remain in the application. A retry uses its own projects, does not change existing customer requirement text, and does not remove manual edits in a diagnostic project. If diagnostic requirements change, the check stops with `FIXTURE_CHANGED`.
 

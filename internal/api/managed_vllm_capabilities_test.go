@@ -207,6 +207,10 @@ func exerciseModelManagerVLLMChatCapabilities(t *testing.T, binary string) {
 	if run := waitAnalysis(t, request, "p"); run["compatiblePairs"] != float64(1) {
 		t.Fatalf("managed pair analysis: %v", run)
 	}
+	reviewed, err := generator.AnalyzeGitLab(t.Context(), analysis.GitLabInput{Title: "Notify operators"})
+	if err != nil || len(reviewed.Proposals) != 1 || reviewed.Proposals[0].Text != "Notify operators" {
+		t.Fatalf("managed GitLab review: %+v %v", reviewed, err)
+	}
 	const graphStart = `mutation{startProcessGraph(input:{projectId:"p",keyword:"Operator"}){status run{id revision total}}}`
 	call("token-b", graphStart, "startProcessGraph", "not_found")
 	started := call("token-a", graphStart, "startProcessGraph", "ready")
@@ -247,7 +251,7 @@ func exerciseModelManagerVLLMChatCapabilities(t *testing.T, binary string) {
 	if binary == "" && calls["token count"] == 0 {
 		t.Error("no operation exercised the managed vLLM token-count fallback")
 	}
-	for _, operation := range []string{"pair", "graph", "explanation meaning", "explanation form", "glossary", "testcase draft", "testcase review", "testcase impact"} {
+	for _, operation := range []string{"gitlab", "pair", "graph", "explanation meaning", "explanation form", "glossary", "testcase draft", "testcase review", "testcase impact"} {
 		if calls[operation] != 1 {
 			t.Errorf("%s reached managed vLLM %d times, want one", operation, calls[operation])
 		}
@@ -257,6 +261,8 @@ func exerciseModelManagerVLLMChatCapabilities(t *testing.T, binary string) {
 func managedVLLMCapabilityReply(t *testing.T, fields map[string]json.RawMessage, system, user string) (string, string) {
 	t.Helper()
 	switch {
+	case fields["conflicts"] != nil && fields["proposals"] != nil:
+		return "gitlab", `{"conflicts":[],"proposals":[{"text":"Notify operators","quote":"Notify operators","noteId":0,"question":"","requirementId":""}],"question":""}`
 	case fields["summary"] != nil:
 		var source analysis.Source
 		if err := json.Unmarshal([]byte(user), &source); err != nil || source.Text == "" {

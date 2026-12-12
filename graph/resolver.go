@@ -10,6 +10,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
+	"github.com/VolkovDani/project-creator/internal/gitlabreview"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/project"
@@ -43,6 +44,7 @@ func WithWorkspace(ctx context.Context, workspace string) context.Context {
 func workspace(ctx context.Context) string { v, _ := ctx.Value(workspaceKey{}).(string); return v }
 
 type Resolver struct {
+	GitLab            *gitlabreview.Service
 	ImpactReports     *testcaseimpact.Store
 	ImpactScanner     *testcaseimpact.Scanner
 	TestCaseAssistant *testcaseassistant.Service

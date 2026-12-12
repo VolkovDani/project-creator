@@ -18,6 +18,7 @@ import (
 
 	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/gitlabreader"
+	"github.com/VolkovDani/project-creator/internal/joblease"
 )
 
 type Reader interface {
@@ -148,27 +149,37 @@ func (s *Service) run(ctx context.Context, ws, p, issue, day string) string {
 		return "busy"
 	}
 	scope := s.scope(p)
-	result, err := s.db.ExecContext(ctx, `INSERT INTO gitlab_runs(workspace,project_id,scope,status,scheduled_day)
+	var started time.Time
+	err := s.db.QueryRowContext(ctx, `INSERT INTO gitlab_runs(workspace,project_id,scope,status,scheduled_day)
  VALUES($1,$2,$3,'running',$4) ON CONFLICT(workspace,project_id,scope) DO UPDATE
  SET status='running',warning='',started_at=clock_timestamp(),checked=0,failed=0,created=0,
  scheduled_day=coalesce(nullif($4,''),gitlab_runs.scheduled_day)
- WHERE $4='' OR gitlab_runs.scheduled_day<>$4`, ws, p, scope, day)
+ WHERE $4='' OR gitlab_runs.scheduled_day<>$4 RETURNING started_at`, ws, p, scope, day).Scan(&started)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "busy"
+	}
 	if err != nil {
 		return "unavailable"
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return "busy"
 	}
 	s.running[p] = true
 	s.wg.Go(func() {
 		defer func() { s.mu.Lock(); delete(s.running, p); s.mu.Unlock() }()
+		call, cancel := joblease.Watch(s.ctx, func(ctx context.Context) bool {
+			var active bool
+			err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gitlab_runs WHERE workspace=$1 AND project_id=$2 AND scope=$3 AND started_at=$4 AND status='running')`, ws, p, scope, started).Scan(&active)
+			return err == nil && active
+		})
+		defer cancel()
 		select {
 		case s.slot <- struct{}{}:
 			defer func() { <-s.slot }()
-		case <-s.ctx.Done():
+		case <-call.Done():
 			return
 		}
-		stats := s.scan(s.ctx, p, issue)
+		stats := s.scan(call, p, issue, started)
+		if call.Err() != nil {
+			return
+		}
 		status := "completed"
 		if stats.Failed > 0 {
 			status = "partial"
@@ -176,7 +187,7 @@ func (s *Service) run(ctx context.Context, ws, p, issue, day string) string {
 				status = "failed"
 			}
 		}
-		_, err := s.db.ExecContext(s.ctx, `UPDATE gitlab_runs SET status=$4,checked=$5,failed=$6,created=$7,warning=$8 WHERE workspace=$1 AND project_id=$2 AND scope=$3`, ws, p, scope, status, stats.Checked, stats.Failed, stats.Created, stats.Warning)
+		_, err := s.db.ExecContext(s.ctx, `UPDATE gitlab_runs SET status=$4,checked=$5,failed=$6,created=$7,warning=$8 WHERE workspace=$1 AND project_id=$2 AND scope=$3 AND started_at=$9 AND status='running'`, ws, p, scope, status, stats.Checked, stats.Failed, stats.Created, stats.Warning, started)
 		if err != nil && s.ctx.Err() == nil {
 			log.Print("cannot save GitLab scan status")
 		}
@@ -189,7 +200,7 @@ type Stats struct {
 	Warning                  string
 }
 
-func (s *Service) scan(ctx context.Context, p, only string) Stats {
+func (s *Service) scan(ctx context.Context, p, only string, started time.Time) Stats {
 	rules, err := s.baseline(ctx, p)
 	if err != nil {
 		return Stats{Failed: 1, Warning: "storage"}
@@ -205,7 +216,7 @@ func (s *Service) scan(ctx context.Context, p, only string) Stats {
 			return nil
 		}
 		seen[key] = true
-		n, err := s.analyze(ctx, p, key, issue, rules)
+		n, err := s.analyze(ctx, p, key, issue, rules, started)
 		if err != nil {
 			stats.Failed++
 			stats.Warning = "storage"

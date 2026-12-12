@@ -6,6 +6,15 @@ import { backendPort, goGraphQL, goHeaders } from './backend-env';
 
 export { goGraphQL, goHeaders };
 
+// Existing fixtures exercise local installations. Gateway scenarios override the
+// viewer explicitly. Real backend responses always bypass this stub.
+const localAccess = {
+  login: '',
+  gateway: false,
+  systemAdmin: false,
+  canCreateProjects: true,
+  revision: '0',
+};
 type Documents = typeof import('../lib/generated');
 type DocumentName = Extract<keyof Documents, `${string}Document`>;
 type Payload = {
@@ -110,6 +119,16 @@ async function serve(backend: Backend, req: IncomingMessage, res: ServerResponse
         res.destroy();
       },
       async fulfill({ json, status = 200, headers }) {
+        if (
+          payload.query.includes('currentAccess') &&
+          json &&
+          typeof json === 'object' &&
+          'data' in json &&
+          json.data &&
+          typeof json.data === 'object'
+        ) {
+          json = { ...json, data: { currentAccess: localAccess, ...json.data } };
+        }
         res.writeHead(status, { 'content-type': 'application/json', ...headers });
         res.end(JSON.stringify(json));
         for (const listener of backend.responses) listener(payload, json);

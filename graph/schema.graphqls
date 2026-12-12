@@ -26,7 +26,7 @@ type ChatModelLimits { canEdit: Boolean! models: [ChatModelLimit!]! }
 input ChatModelLimitInput { promptTokens: Int responseTokens: Int thinkingTokenBudget: Int }
 type ChatModelLimitPayload { model: ChatModelLimit fieldErrors: [FieldError!]! }
 
-type Project { id: ID! name: String! goal: String! description: String! createdAt: String! updatedAt: String! }
+type Project { role: String! archived: Boolean! id: ID! name: String! goal: String! description: String! createdAt: String! updatedAt: String! }
 input ProjectInput { name: String! goal: String! description: String! }
 type FieldError { path: [String!]! code: String! messageKey: String! params: [ErrorParam!]! }
 type ErrorParam { key: String! value: Int! }
@@ -110,7 +110,22 @@ type TestCaseSourcePage { items: [TestCaseSourceItem!]! pageInfo: PageInfo! }
 input SetEffectiveRequirementRevisionInput { projectId: ID! requirementId: ID! version: Int! classificationRevision: Int! expectedClassificationRevision: Int! expectedActivationRevision: Int! }
 type EffectiveRequirementRevisionPayload { source: TestCaseSource fieldErrors: [FieldError!]! }
 
+type ProjectArchivePreview { projectId: ID! archived: Boolean! pending: Int! active: Int! }
+type CurrentAccess { login: String! gateway: Boolean! systemAdmin: Boolean! canCreateProjects: Boolean! revision: String! }
+type AccessUser { login: String! canCreateProjects: Boolean! }
+type ProjectMember { login: String! role: String! }
+type AccessProject { projectId: ID! name: String! archived: Boolean! members: [ProjectMember!]! }
+type AccessMatrix { revision: String! users: [AccessUser!]! systemAdmins: [String!]! projects: [AccessProject!]! }
+type AccessAuditEntry { projectName: String! id: ID! actor: String! login: String! projectId: ID action: String! previousValue: String! newValue: String! createdAt: String! }
+type AccessAuditPage { items: [AccessAuditEntry!]! pageInfo: PageInfo! }
+input ProjectRoleChangeInput { projectId: ID! login: String! previousRole: String! role: String! }
+type AccessResult { status: String! }
+
 type Query {
+  currentAccess: CurrentAccess!
+  accessMatrix(projectId: ID withoutAdmins: Boolean): AccessMatrix!
+  accessAudit(projectId: ID first: Int! after: String): AccessAuditPage!
+  projectArchivePreview(projectId: ID!): ProjectArchivePreview!
   gitLabReviews(projectId: ID! first: Int after: String): GitLabReviewPage!
 
   requirementIdentifiers(projectId: ID! ids: [ID!]!): [RequirementIdentifier!]!
@@ -130,8 +145,14 @@ classificationList(projectId: ID! semanticType: String representationType: Strin
 classificationListByIds(projectId: ID! requirementIds: [ID!]!): [ClassificationListItem!]!
 classificationGroups(projectId: ID!): [ClassificationGroup!]!
 analysisDeletionRetentionDays: Int!
-analysisDefaultThreshold: Float! glossaryTermsByIds(projectId: ID! ids: [ID!]!): [GlossaryTerm!]! glossaryMentions(projectId: ID! termId: ID! first: Int after: String): GlossaryMentionPage! glossaryTermsConnection(projectId: ID! search: String! first: Int after: String): GlossaryTermsPage! glossaryCandidatesConnection(projectId: ID! first: Int after: String): GlossaryMatchesPage! requirementClassification(projectId: ID! requirementId: ID!): RequirementClassification requirementClassificationHistory(projectId: ID! requirementId: ID! limit: Int! offset: Int!): [RequirementClassification!]! classifiedRequirements(projectId: ID! semanticType: String representationType: String limit: Int! offset: Int!): [RequirementClassification!]!  glossaryCandidates(projectId: ID! limit: Int! offset: Int!): GlossaryCandidatePage!  glossaryTerms(projectId: ID! search: String! limit: Int! offset: Int!): [GlossaryTerm!]! requirementGlossary(projectId: ID! analysisId: ID requirementId: ID! version: Int!): RequirementGlossary  failedRequirementSummaryCount(projectId: ID!): Int! requirementSummariesByIds(projectId: ID! requirementIds: [ID!]!): [RequirementSummary!]!  requirementIndexProgress(projectId: ID!): RequirementIndexProgress! projectAnalysis(projectId: ID! analysisId: ID): ProjectAnalysis projectAnalysisSummary(projectId: ID! analysisId: ID): ProjectAnalysisSummary analysisRunMetadata(projectId: ID! analysisId: ID!): AnalysisRunMetadata analysisPair(projectId: ID! analysisId: ID! pairId: ID!): AnalysisPair analysisPairs(projectId: ID! analysisId: ID! limit: Int! offset: Int! status: String! verdict: String!): [AnalysisPair!]! analysisPairsConnection(projectId: ID! analysisId: ID! first: Int after: String status: String verdict: String): AnalysisPairConnection! analysisHistory(projectId: ID! limit: Int! offset: Int!): [ProjectAnalysis!]! requirementIndex(projectId: ID! limit: Int! offset: Int!): [RequirementIndex!]! requirementIndexByIds(projectId: ID! requirementIds: [ID!]!): [RequirementIndex!]! searchRequirements(projectId: ID! text: String! limit: Int!): [RequirementSearchHit!]!  requirements(projectId: ID! limit: Int! offset: Int!): [Requirement!]! requirementsConnection(projectId: ID! archived: Boolean first: Int after: String match: String): RequirementConnection! project(id: ID!): Project projects(limit: Int! offset: Int!): [Project!]! projectsConnection(first: Int after: String): ProjectConnection! }
+analysisDefaultThreshold: Float! glossaryTermsByIds(projectId: ID! ids: [ID!]!): [GlossaryTerm!]! glossaryMentions(projectId: ID! termId: ID! first: Int after: String): GlossaryMentionPage! glossaryTermsConnection(projectId: ID! search: String! first: Int after: String): GlossaryTermsPage! glossaryCandidatesConnection(projectId: ID! first: Int after: String): GlossaryMatchesPage! requirementClassification(projectId: ID! requirementId: ID!): RequirementClassification requirementClassificationHistory(projectId: ID! requirementId: ID! limit: Int! offset: Int!): [RequirementClassification!]! classifiedRequirements(projectId: ID! semanticType: String representationType: String limit: Int! offset: Int!): [RequirementClassification!]!  glossaryCandidates(projectId: ID! limit: Int! offset: Int!): GlossaryCandidatePage!  glossaryTerms(projectId: ID! search: String! limit: Int! offset: Int!): [GlossaryTerm!]! requirementGlossary(projectId: ID! analysisId: ID requirementId: ID! version: Int!): RequirementGlossary  failedRequirementSummaryCount(projectId: ID!): Int! requirementSummariesByIds(projectId: ID! requirementIds: [ID!]!): [RequirementSummary!]!  requirementIndexProgress(projectId: ID!): RequirementIndexProgress! projectAnalysis(projectId: ID! analysisId: ID): ProjectAnalysis projectAnalysisSummary(projectId: ID! analysisId: ID): ProjectAnalysisSummary analysisRunMetadata(projectId: ID! analysisId: ID!): AnalysisRunMetadata analysisPair(projectId: ID! analysisId: ID! pairId: ID!): AnalysisPair analysisPairs(projectId: ID! analysisId: ID! limit: Int! offset: Int! status: String! verdict: String!): [AnalysisPair!]! analysisPairsConnection(projectId: ID! analysisId: ID! first: Int after: String status: String verdict: String): AnalysisPairConnection! analysisHistory(projectId: ID! limit: Int! offset: Int!): [ProjectAnalysis!]! requirementIndex(projectId: ID! limit: Int! offset: Int!): [RequirementIndex!]! requirementIndexByIds(projectId: ID! requirementIds: [ID!]!): [RequirementIndex!]! searchRequirements(projectId: ID! text: String! limit: Int!): [RequirementSearchHit!]!  requirements(projectId: ID! limit: Int! offset: Int!): [Requirement!]! requirementsConnection(projectId: ID! archived: Boolean first: Int after: String match: String): RequirementConnection! project(id: ID!): Project projects(limit: Int! offset: Int!): [Project!]! projectsConnection(first: Int after: String archived: Boolean): ProjectConnection! }
 type Mutation {
+  updateProject(projectId: ID! input: ProjectInput!): CreateProjectPayload!
+  changeProjectRoles(changes: [ProjectRoleChangeInput!]! revision: String!): AccessResult!
+  setProjectCreation(login: String! allowed: Boolean! revision: String!): AccessResult!
+  leaveProject(projectId: ID! revision: String!): AccessResult!
+  archiveProject(projectId: ID!): ProjectArchivePreview!
+  restoreProject(projectId: ID!): ProjectArchivePreview!
   startGitLabReview(projectId: ID! issue: String): GitLabAction!
   decideGitLabProposal(input: GitLabDecisionInput!): GitLabAction!
   setRequirementIdentifier(input: SetRequirementIdentifierInput!): RequirementPayload!

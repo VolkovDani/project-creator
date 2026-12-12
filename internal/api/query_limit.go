@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
 )
@@ -9,9 +10,14 @@ import (
 // validateQueryBudget limits expanded fields before any resolver can execute.
 // All operations are counted conservatively, even if operationName selects one.
 func validateQueryBudget(query string) error {
+	_, err := parseBoundedQuery(query)
+	return err
+}
+
+func parseBoundedQuery(query string) (*ast.QueryDocument, error) {
 	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, 10000)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	remaining := 100
 	active := map[string]bool{}
@@ -53,8 +59,8 @@ func validateQueryBudget(query string) error {
 	}
 	for _, op := range doc.Operations {
 		if err := walk(op.SelectionSet, 0); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return doc, nil
 }

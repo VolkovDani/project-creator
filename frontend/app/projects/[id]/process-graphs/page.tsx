@@ -1,5 +1,4 @@
 'use client';
-
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { clientCache, clientSessionVersion, query } from '../../../../lib/client';
 import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
@@ -19,6 +18,7 @@ import {
   type ProcessGraphRunFieldsFragment,
   StartBackgroundProcessGraphDocument,
 } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { useProject } from '../ProjectShell';
 import { ProcessGraph } from './ProcessGraph';
 import { ProcessGraphGlossary } from './ProcessGraphGlossary';
@@ -75,6 +75,7 @@ export default function ProcessGraphsPage() {
 }
 
 function ProcessGraphBuilder({ projectId, locale }: { projectId: string; locale: Locale }) {
+  const { canEdit } = useCapabilities();
   const [mode, setMode] = useState<'keyword' | 'term'>('keyword');
   const [selectedGraphMode, setSelectedGraphMode] = useState<ProcessGraphMode>();
   const [keyword, setKeyword] = useState('');
@@ -291,143 +292,146 @@ function ProcessGraphBuilder({ projectId, locale }: { projectId: string; locale:
     <>
       <section>
         <h2>{t(locale, 'nav.process-graphs')}</h2>
-        <form onSubmit={build}>
-          <fieldset className={styles.modes} disabled={running}>
-            <legend>{t(locale, 'processGraph.diagramMode')}</legend>
-            {(['PROCESS', 'REQUIREMENTS'] as const).map((option) => (
-              <label key={option}>
+        {canEdit && (
+          <form onSubmit={build}>
+            <fieldset className={styles.modes} disabled={running}>
+              <legend>{t(locale, 'processGraph.diagramMode')}</legend>
+              {(['PROCESS', 'REQUIREMENTS'] as const).map((option) => (
+                <label key={option}>
+                  <input
+                    type="radio"
+                    name="process-graph-mode"
+                    checked={graphMode === option}
+                    onChange={() => {
+                      clearFeedback();
+                      setSelectedGraphMode(option);
+                    }}
+                  />
+                  {t(locale, `processGraph.mode.${option}`)}
+                </label>
+              ))}
+            </fieldset>
+            <fieldset className={styles.modes}>
+              <legend>{t(locale, 'processGraph.anchor')}</legend>
+              <label>
                 <input
                   type="radio"
-                  name="process-graph-mode"
-                  checked={graphMode === option}
+                  name="process-graph-anchor"
+                  checked={mode === 'keyword'}
                   onChange={() => {
                     clearFeedback();
-                    setSelectedGraphMode(option);
+                    setMode('keyword');
                   }}
                 />
-                {t(locale, `processGraph.mode.${option}`)}
+                {t(locale, 'processGraph.keywordMode')}
               </label>
-            ))}
-          </fieldset>
-          <fieldset className={styles.modes}>
-            <legend>{t(locale, 'processGraph.anchor')}</legend>
-            <label>
-              <input
-                type="radio"
-                name="process-graph-anchor"
-                checked={mode === 'keyword'}
-                onChange={() => {
+              <label>
+                <input
+                  type="radio"
+                  name="process-graph-anchor"
+                  checked={mode === 'term'}
+                  onChange={() => {
+                    clearFeedback();
+                    setMode('term');
+                  }}
+                />
+                {t(locale, 'processGraph.termMode')}
+              </label>
+            </fieldset>
+            {mode === 'keyword' ? (
+              <label>
+                {t(locale, 'processGraph.keyword')}
+                <input
+                  value={keyword}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={invalid ? 'process-graph-status' : undefined}
+                  onChange={(event) => {
+                    clearFeedback();
+                    setKeyword(event.target.value);
+                  }}
+                />
+              </label>
+            ) : (
+              <ProcessGraphGlossary
+                projectId={projectId}
+                locale={locale}
+                tag={glossaryTag}
+                selected={term}
+                select={(next) => {
                   clearFeedback();
-                  setMode('keyword');
+                  setTerm(next);
                 }}
               />
-              {t(locale, 'processGraph.keywordMode')}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="process-graph-anchor"
-                checked={mode === 'term'}
-                onChange={() => {
-                  clearFeedback();
-                  setMode('term');
-                }}
-              />
-              {t(locale, 'processGraph.termMode')}
-            </label>
-          </fieldset>
-          {mode === 'keyword' ? (
-            <label>
-              {t(locale, 'processGraph.keyword')}
-              <input
-                value={keyword}
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? 'process-graph-status' : undefined}
-                onChange={(event) => {
-                  clearFeedback();
-                  setKeyword(event.target.value);
-                }}
-              />
-            </label>
-          ) : (
-            <ProcessGraphGlossary
-              projectId={projectId}
-              locale={locale}
-              tag={glossaryTag}
-              selected={term}
-              select={(next) => {
-                clearFeedback();
-                setTerm(next);
+            )}
+            <span
+              className={styles.buildAction}
+              onPointerEnter={(event) => {
+                if (event.pointerType !== 'touch') setShowBuildHelp(true);
               }}
-            />
-          )}
-          <span
-            className={styles.buildAction}
-            onPointerEnter={(event) => {
-              if (event.pointerType !== 'touch') setShowBuildHelp(true);
-            }}
-            onPointerLeave={(event) => {
-              if (!event.currentTarget.matches(':focus-within')) setShowBuildHelp(false);
-            }}
-          >
-            <button
-              type="submit"
-              disabled={!running && (!anchor || result === undefined)}
-              aria-disabled={running || undefined}
-              aria-describedby={running ? buildHelpId : undefined}
-              onFocus={() => setShowBuildHelp(true)}
-              onBlur={(event) => {
-                if (!event.currentTarget.parentElement?.matches(':hover')) setShowBuildHelp(false);
+              onPointerLeave={(event) => {
+                if (!event.currentTarget.matches(':focus-within')) setShowBuildHelp(false);
               }}
             >
-              {t(
-                locale,
-                graphMode === 'REQUIREMENTS'
-                  ? 'processGraph.buildRequirements'
-                  : 'processGraph.build',
-              )}
-            </button>
-            {running && (
-              <span
-                id={buildHelpId}
-                role="tooltip"
-                className={styles.buildHelp}
-                hidden={!showBuildHelp}
+              <button
+                type="submit"
+                disabled={!running && (!anchor || result === undefined)}
+                aria-disabled={running || undefined}
+                aria-describedby={running ? buildHelpId : undefined}
+                onFocus={() => setShowBuildHelp(true)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.parentElement?.matches(':hover'))
+                    setShowBuildHelp(false);
+                }}
               >
-                {t(locale, 'processGraph.buildBusy')}
-              </span>
-            )}
-          </span>
-          <output id="process-graph-status" className={styles.status}>
-            {progress?.topic && (
-              <span className={styles.topic}>
-                {t(locale, 'processGraph.topic', { topic: progress.topic })}
-              </span>
-            )}
-            {fieldError
-              ? fieldErrorMessage(locale, fieldError)
-              : statusKey &&
-                t(
+                {t(
                   locale,
-                  statusKey,
-                  activeBatch
-                    ? { batch: activeBatch.completed + 1, total: activeBatch.total }
-                    : undefined,
+                  graphMode === 'REQUIREMENTS'
+                    ? 'processGraph.buildRequirements'
+                    : 'processGraph.build',
                 )}
-            {!!progress?.total && (
-              <span>
-                {' '}
-                {t(locale, 'processGraph.completedBatches', {
-                  completed: progress.completed,
-                  total: progress.total,
-                })}
-              </span>
-            )}
-            {!!progress?.failed && (
-              <span> {t(locale, 'processGraph.failedBatches', { failed: progress.failed })}</span>
-            )}
-          </output>
-        </form>
+              </button>
+              {running && (
+                <span
+                  id={buildHelpId}
+                  role="tooltip"
+                  className={styles.buildHelp}
+                  hidden={!showBuildHelp}
+                >
+                  {t(locale, 'processGraph.buildBusy')}
+                </span>
+              )}
+            </span>
+          </form>
+        )}
+        <output id="process-graph-status" className={styles.status}>
+          {progress?.topic && (
+            <span className={styles.topic}>
+              {t(locale, 'processGraph.topic', { topic: progress.topic })}
+            </span>
+          )}
+          {fieldError
+            ? fieldErrorMessage(locale, fieldError)
+            : statusKey &&
+              t(
+                locale,
+                statusKey,
+                activeBatch
+                  ? { batch: activeBatch.completed + 1, total: activeBatch.total }
+                  : undefined,
+              )}
+          {!!progress?.total && (
+            <span>
+              {' '}
+              {t(locale, 'processGraph.completedBatches', {
+                completed: progress.completed,
+                total: progress.total,
+              })}
+            </span>
+          )}
+          {!!progress?.failed && (
+            <span> {t(locale, 'processGraph.failedBatches', { failed: progress.failed })}</span>
+          )}
+        </output>
       </section>
       {draft && (
         <ProcessGraph

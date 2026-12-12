@@ -216,6 +216,26 @@ async function stream(signal: AbortSignal) {
       const decoder = new TextDecoder();
       const parser = new SSEParser((frame) => {
         if (session !== clientSessionVersion()) return;
+        if (frame.event === 'access.changed') {
+          cursor = undefined;
+          clearUpdates();
+          clearClientSession();
+          // Drop the Next.js router cache too, including prefetched server data.
+          const removed: unknown = JSON.parse(frame.data);
+          const home = publicPath('/');
+          const lost =
+            Array.isArray(removed) &&
+            removed.some(
+              (id) =>
+                typeof id === 'string' &&
+                (location.pathname + '/').startsWith(
+                  publicPath('/projects/' + encodeURIComponent(id) + '/'),
+                ),
+            );
+          if (lost) location.replace(home);
+          else location.reload();
+          return;
+        }
         if (frame.event === 'process_graph.progress') {
           let progress: ReturnType<typeof parseProcessGraphProgress>;
           try {

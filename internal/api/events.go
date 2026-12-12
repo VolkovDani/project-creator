@@ -6,15 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/processgraph"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
-const analysisEventPrefix = "project:"
+const projectEventPrefix = "project:"
 const analysisEventSuffix = ":analysis"
 
 type eventCursor struct {
@@ -23,10 +25,87 @@ type eventCursor struct {
 	initialized bool
 }
 type cacheEvent struct {
-	seq  int64
-	id   string
-	keys []string
+	seq     int64
+	id      string
+	keys    []string
+	project string
 }
+
+func (event cacheEvent) analysisProject(key string) string {
+	tag, ok := strings.CutPrefix(key, projectEventPrefix)
+	if !ok {
+		return ""
+	}
+	project, ok := strings.CutSuffix(tag, analysisEventSuffix)
+	if !ok || (event.project != "" && event.project != project) {
+		return ""
+	}
+	return project
+}
+
+// Journal producers record one project per row. Match their keys as a group
+// because legacy project IDs can themselves contain the tag delimiter.
+// An empty project with ok=true represents a workspace-wide event.
+func journalProject(keys []string) (project string, ok bool) {
+	if len(keys) == 0 {
+		return "", false
+	}
+	first := keys[0]
+	switch first {
+	case "access", "directory":
+		return "", len(keys) == 1
+	case "projects":
+		if len(keys) == 3 && keys[2] == keys[1]+":archive" {
+			project, ok = strings.CutPrefix(keys[1], projectEventPrefix)
+			return project, ok && project != ""
+		}
+		if len(keys) == 2 && keys[1] == "chat-model-limits" {
+			return "", true
+		}
+		if len(keys) < 3 || keys[2] != keys[1]+":requirements" {
+			return "", false
+		}
+		project, ok = strings.CutPrefix(keys[1], projectEventPrefix)
+		switch len(keys) {
+		case 3:
+			return project, ok && project != ""
+		case 5, 6:
+			return project, ok && project != "" &&
+				keys[3] == keys[1]+":classifications" && keys[4] == keys[1]+":classification-profile" && (len(keys) == 5 || keys[5] == keys[1]+":gitlab")
+		default:
+			return "", false
+		}
+	case "chat-model-limits":
+		return "", len(keys) == 1
+	}
+	tag, ok := strings.CutPrefix(first, projectEventPrefix)
+	if !ok || tag == "" {
+		return "", false
+	}
+	separator := strings.LastIndexByte(tag, ':')
+	if separator < 0 {
+		return tag, len(keys) == 1
+	}
+	project = tag[:separator]
+	if project == "" {
+		return "", false
+	}
+	prefix := projectEventPrefix + project
+	switch tag[separator+1:] {
+	case "analysis":
+		return project, len(keys) == 1 || (len(keys) == 2 && keys[1] == prefix+":analysis-history")
+	case "glossary":
+		return project, len(keys) == 1 ||
+			(len(keys) == 3 && keys[1] == prefix+":analysis" && keys[2] == prefix+":analysis-history")
+	case "classifications":
+		return project, len(keys) == 2 && strings.HasPrefix(keys[1], prefix+":classification:")
+	case "gitlab", "summaries", "external-proposals", "process-graph", "test-cases", "test-case-impact":
+		return project, len(keys) == 1
+	default:
+		return "", false
+	}
+}
+
 type analysisProgressSnapshot struct {
 	DeletionScheduledFor  *string  `json:"deletionScheduledFor"`
 	LayaSkippedPairs      int      `json:"layaSkippedPairs"`
@@ -77,6 +156,9 @@ type analysisProgressEvent struct {
 	Snapshot      analysisProgressSnapshot `json:"snapshot"`
 }
 type eventBatch struct {
+	changed  bool
+	expanded bool
+	revoked  []string
 	cursor   eventCursor
 	reset    bool
 	events   []cacheEvent
@@ -140,14 +222,35 @@ func readAnalysisProgress(ctx context.Context, tx *sql.Tx, workspace, project st
 }
 
 // Each poll is a coherent snapshot of retention, cursor validity and events.
-// Cursor IDs and event payloads are always looked up within the authorized workspace.
+// Cursor IDs are workspace-local. Resolve grants before materializing progress.
 func readEventBatch(ctx context.Context, db *sql.DB, workspace string, cursor eventCursor, profiles ...string) (eventBatch, error) {
+	principal, managed := projectaccess.FromContext(ctx)
+
 	result := eventBatch{cursor: cursor}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback()
+	if managed {
+		current, err := principal.Refresh(ctx, tx, workspace)
+		if err != nil {
+			return result, err
+		}
+		if principal.CanCreate != current.CanCreate || !maps.Equal(principal.Roles, current.Roles) {
+			result.changed = true
+			result.expanded = principal.CanCreate == current.CanCreate
+			for id, role := range principal.Roles {
+				if current.Roles[id] != role {
+					result.expanded = false
+				}
+				if !current.Allows(id) {
+					result.revoked = append(result.revoked, id)
+				}
+			}
+			return result, nil
+		}
+	}
 	var minimum, maximum int64
 	if err = tx.QueryRowContext(ctx, `SELECT coalesce(min(seq),0),coalesce(max(seq),0) FROM cache_events`).Scan(&minimum, &maximum); err != nil {
 		return result, err
@@ -193,8 +296,16 @@ func readEventBatch(ctx context.Context, db *sql.DB, workspace string, cursor ev
 			if event.keys == nil {
 				event.keys = []string{}
 			}
+			result.cursor.seq = event.seq
+			result.cursor.id = event.id
+			if principal.Restricted() {
+				project, ok := journalProject(event.keys)
+				if !ok || (project != "" && !principal.Allows(project)) {
+					continue
+				}
+				event.project = project
+			}
 			result.events = append(result.events, event)
-			result.cursor = eventCursor{seq: event.seq, id: event.id, initialized: true}
 		}
 		err = rows.Err()
 		rows.Close()
@@ -204,14 +315,9 @@ func readEventBatch(ctx context.Context, db *sql.DB, workspace string, cursor ev
 		lastAnalysisEvent := map[string]cacheEvent{}
 		for _, event := range result.events {
 			for _, key := range event.keys {
-				if !strings.HasPrefix(key, analysisEventPrefix) || !strings.HasSuffix(key, analysisEventSuffix) {
-					continue
+				if project := event.analysisProject(key); project != "" {
+					lastAnalysisEvent[project] = event
 				}
-				project := strings.TrimSuffix(strings.TrimPrefix(key, analysisEventPrefix), analysisEventSuffix)
-				if project == "" {
-					continue
-				}
-				lastAnalysisEvent[project] = event
 			}
 		}
 		for project, cursorEvent := range lastAnalysisEvent {
@@ -263,6 +369,17 @@ func writeAnalysisProgress(w http.ResponseWriter, event analysisProgressEvent) e
 	return err
 }
 
+// A cursor carried from server rendering or an earlier connection also
+// identifies the permissions used to render the existing browser state.
+func eventScope(ctx context.Context, workspace string) string {
+	p, ok := projectaccess.FromContext(ctx)
+	if !ok {
+		return ""
+	}
+	_, hash, _ := strings.Cut(p.CursorScope(workspace), "\x00")
+	return hash + ":"
+}
+
 func serveEvents(db *sql.DB, workspace string, w http.ResponseWriter, r *http.Request, runs *processgraph.BackgroundRuns, profiles ...string) {
 	serveEventsWithProfiles(db, workspace, w, r, 300*time.Millisecond, 15*time.Second, runs, profiles...)
 }
@@ -277,10 +394,23 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 		http.Error(w, "streaming unavailable", http.StatusInternalServerError)
 		return
 	}
+	principal, managed := projectaccess.FromContext(r.Context())
 	id := r.Header.Get("Last-Event-ID")
 	// Oversized or malformed cursors receive the same reset as unknown cursors.
 	if len(id) > 128 || strings.ContainsAny(id, "\r\n") {
 		id = ""
+	}
+	scope := eventScope(r.Context(), workspace)
+	if managed {
+		if old, raw, ok := strings.Cut(id, ":"); ok {
+			if old+":" != scope {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Cache-Control", "no-store")
+				fmt.Fprint(w, "event: access.changed\ndata: []\n\n")
+				return
+			}
+			id = raw
+		}
 	}
 	batch, err := readEventBatch(r.Context(), db, workspace, eventCursor{id: id}, profiles...)
 	if err != nil {
@@ -301,8 +431,23 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 	}
 	send := func(batch eventBatch) bool {
 		_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if batch.changed {
+			// Assigning the creator grants a new role while their mutation may
+			// still be in flight. Drop cached reads and reconnect from scratch,
+			// preserving the session when no existing role has changed.
+			if batch.expanded {
+				if writeCacheEvent(w, "", "cache.reset", nil) == nil {
+					flush()
+				}
+				return false
+			}
+			removed, _ := json.Marshal(batch.revoked)
+			fmt.Fprintf(w, "event: access.changed\ndata: %s\n\n", removed)
+			flush()
+			return false
+		}
 		if batch.reset {
-			if writeCacheEvent(w, batch.cursor.id, "cache.reset", nil) != nil {
+			if writeCacheEvent(w, scope+batch.cursor.id, "cache.reset", nil) != nil {
 				return false
 			}
 		}
@@ -315,21 +460,18 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 		for _, event := range batch.events {
 			keys := make([]string, 0, len(event.keys))
 			for _, key := range event.keys {
-				project := ""
-				if strings.HasPrefix(key, analysisEventPrefix) && strings.HasSuffix(key, analysisEventSuffix) {
-					project = strings.TrimSuffix(strings.TrimPrefix(key, analysisEventPrefix), analysisEventSuffix)
-				}
-				if project != "" && projectsWithProgress[project] {
+				if project := event.analysisProject(key); projectsWithProgress[project] {
 					continue
 				}
 				keys = append(keys, key)
 			}
 			if progress := progressByID[event.id]; progress != nil {
 				progress.Keys = keys
+				progress.CursorID = scope + event.id
 				if writeAnalysisProgress(w, *progress) != nil {
 					return false
 				}
-			} else if len(keys) > 0 && writeCacheEvent(w, event.id, "cache.invalidate", keys) != nil {
+			} else if len(keys) > 0 && writeCacheEvent(w, scope+event.id, "cache.invalidate", keys) != nil {
 				return false
 			}
 		}
@@ -341,7 +483,9 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 		}
 	}
 	if !send(batch) {
-		markRequestFailure(r, "stream_write_failed")
+		if !batch.changed {
+			markRequestFailure(r, "stream_write_failed")
+		}
 		return
 	}
 	if state := logState(r.Context()); state != nil {
@@ -350,10 +494,22 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 	var graphChanged <-chan struct{}
 	var lastGraphProgress map[string]processgraph.BackgroundProgress
 	sendGraphProgress := func() bool {
+		if managed {
+			current, err := projectaccess.Lookup(r.Context(), db, workspace, principal.Login, principal.Admins)
+			if err != nil {
+				return false
+			}
+			if !maps.Equal(principal.Roles, current.Roles) {
+				return true
+			}
+		}
 		snapshots := runs.ProgressSnapshots(workspace)
 		current := make(map[string]processgraph.BackgroundProgress, len(snapshots))
 		wrote := false
 		for _, snapshot := range snapshots {
+			if !principal.Allows(snapshot.ProjectID) {
+				continue
+			}
 			current[snapshot.ProjectID] = snapshot
 			if lastGraphProgress[snapshot.ProjectID] == snapshot {
 				continue
@@ -395,8 +551,14 @@ func serveEventsWithProfiles(db *sql.DB, workspace string, w http.ResponseWriter
 			if err != nil {
 				return
 			} // Close and let EventSource reconnect; never disclose SQL details.
-			if batch.reset || len(batch.events) > 0 {
+			if batch.changed || batch.reset || len(batch.events) > 0 {
 				if !send(batch) {
+					return
+				}
+			}
+			if managed && batch.reset && runs != nil {
+				lastGraphProgress = nil
+				if !sendGraphProgress() {
 					return
 				}
 			}

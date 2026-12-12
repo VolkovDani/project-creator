@@ -38,7 +38,10 @@ export async function handleUI(request: Request, path: string) {
     return reject(400);
   }
   try {
-    const { data, tags } = await execute(document, input, { signal: request.signal });
+    const { data, tags } = await execute(document, input, {
+      signal: request.signal,
+      source: request.headers,
+    });
     return Response.json({ data, tags }, { headers });
   } catch (error) {
     return reject(failureStatus(error));

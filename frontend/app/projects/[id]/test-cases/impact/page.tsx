@@ -13,6 +13,7 @@ import {
   type TestCaseImpactReportFieldsFragment,
 } from '../../../../../lib/ui';
 import { useResource } from '../../../../../lib/useResource';
+import { useCapabilities } from '../../../../components/Access';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
 import { RequirementLabel } from '../../RequirementIdentifiers';
@@ -87,6 +88,7 @@ function ImpactReview({
   reportId: string | null;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ScanStatus>();
@@ -124,9 +126,11 @@ function ImpactReview({
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void start()}>
-        {t(locale, 'caseImpact.start')}
-      </button>
+      {canEdit && (
+        <button type="button" disabled={busy} onClick={() => void start()}>
+          {t(locale, 'caseImpact.start')}
+        </button>
+      )}
       {busy && <p role="status">{t(locale, 'caseImpact.scanning')}</p>}
       {status && (
         <p role="alert" className="error">
@@ -255,6 +259,7 @@ function ImpactEdit({
   reportId: string;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const label = useId();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DecisionStatus>();
@@ -329,7 +334,7 @@ function ImpactEdit({
           </ul>
         </>
       )}
-      {!done && (
+      {canEdit && !done && (
         <div className={styles.actions}>
           <button type="button" disabled={busy || stale} onClick={() => void decide('APPROVE')}>
             {t(locale, 'caseImpact.approve')}

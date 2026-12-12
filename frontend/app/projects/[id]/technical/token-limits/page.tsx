@@ -11,6 +11,8 @@ import {
   type SetChatModelLimitMutation,
 } from '../../../../../lib/ui';
 import { useResource } from '../../../../../lib/useResource';
+import { useCapabilities } from '../../../../components/Access';
+import { useLocale } from '../../../../components/LocaleProvider';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
 import styles from './ChatModelLimits.module.css';
@@ -23,6 +25,11 @@ type Field = (typeof fields)[number] | typeof thinkingField;
 type FieldError = SetChatModelLimitMutation['setChatModelLimit']['fieldErrors'][number];
 
 export default function TokenLimitsPage() {
+  const { locale } = useLocale();
+  const { canSetLimits } = useCapabilities();
+  return canSetLimits ? <TokenLimits /> : <p>{t(locale, 'access.forbidden')}</p>;
+}
+function TokenLimits() {
   const {
     project: { id: projectId },
     locale,

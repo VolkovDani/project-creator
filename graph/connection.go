@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
 const defaultConnectionSize = 40
@@ -58,7 +60,14 @@ func (r *Resolver) ProjectsConnection(ctx context.Context, args ProjectsConnecti
 	if err != nil {
 		return nil, err
 	}
-	curScope := workspace(ctx)
+	addCacheDependency(ctx, "projects")
+	principal, _ := projectaccess.FromContext(ctx)
+	ws := workspace(ctx)
+	curScope := principal.CursorScope(ws)
+	archived := args.Archived != nil && *args.Archived
+	if archived {
+		curScope += "\x00archived"
+	}
 	var key, id string
 	if args.After != nil {
 		cursor, e := decodeConnectionCursor(*args.After, "projects", curScope)
@@ -73,30 +82,25 @@ func (r *Resolver) ProjectsConnection(ctx context.Context, args ProjectsConnecti
 	}
 	defer tx.Rollback()
 	var total int32
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM projects WHERE workspace=$1`, curScope).Scan(&total); err != nil {
-		return nil, errors.New("storage failure")
+	params := []any{ws, principal.Login, principal.Restricted(), archived}
+	if err = tx.QueryRowContext(ctx, "SELECT count(*)"+projectList, params...).Scan(&total); err != nil {
+		return nil, accessError(err)
 	}
-	query := `SELECT id,name,goal,description,created_at,updated_at FROM projects WHERE workspace=$1`
-	var rows *sql.Rows
-	if args.After == nil {
-		rows, err = tx.QueryContext(ctx, query+` ORDER BY created_at,id LIMIT $2`, curScope, first+1)
+	query := projectColumns + projectList
+	if args.After != nil {
+		query += " AND (p.created_at,p.id)>($6,$7)"
+		params = append(params, first+1, key, id)
 	} else {
-		rows, err = tx.QueryContext(ctx, query+` AND (created_at,id)>($2,$3) ORDER BY created_at,id LIMIT $4`, curScope, key, id, first+1)
+		params = append(params, first+1)
 	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY p.created_at,p.id LIMIT $5", params...)
 	if err != nil {
-		return nil, errors.New("storage failure")
+		return nil, accessError(err)
 	}
 	defer rows.Close()
-	items := []*Project{}
-	for rows.Next() {
-		p := &Project{}
-		if err = rows.Scan(&p.ID, &p.Name, &p.Goal, &p.Description, &p.CreatedAt, &p.UpdatedAt); err != nil {
-			return nil, errors.New("storage failure")
-		}
-		items = append(items, p)
-	}
-	if rows.Err() != nil {
-		return nil, errors.New("storage failure")
+	items, err := scanProjects(rows)
+	if err != nil {
+		return nil, err
 	}
 	hasNext := len(items) > first
 	if hasNext {

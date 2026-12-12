@@ -33,3 +33,21 @@ func healthcheck(ctx context.Context, endpoint, token string) error {
 	}
 	return nil
 }
+
+// A probe proves connectivity without registering a synthetic gateway login.
+func gatewayHealthcheck(ctx context.Context, endpoint, token string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return errors.New("backend not ready")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return errors.New("backend not ready")
+	}
+	return nil
+}

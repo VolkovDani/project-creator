@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { t } from '../../../lib/i18n';
 import { DesignIcon } from '../../components/DesignIcon';
+import { ProjectActions } from './ProjectActions';
 import { sectionLabel, sections } from './ProjectNavigation';
 import { useProject } from './ProjectShell';
 import styles from './ProjectShell.module.css';
@@ -14,6 +15,7 @@ export default function ProjectPage() {
       <p className="user-content">{project.goal}</p>
       <h3>{t(locale, 'app.description')}</h3>
       <p className="user-content">{project.description}</p>
+      <ProjectActions project={project} locale={locale} />
       <div className={`overview-links ${styles.cards}`}>
         {sections
           .filter((key) => key !== 'overview')

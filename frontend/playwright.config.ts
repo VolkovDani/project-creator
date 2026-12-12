@@ -8,6 +8,7 @@ export default defineConfig({
   testDir: './e2e',
   testIgnore: [
     'ux.spec.ts',
+    'access.spec.ts',
     'external-proposals.spec.ts',
     'gitlab.spec.ts',
     'chat-model-limits.spec.ts',

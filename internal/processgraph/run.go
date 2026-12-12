@@ -18,6 +18,9 @@ const (
 )
 
 type Target struct {
+	// A restore cannot revive old batches. Completed drafts remain reusable
+	// because archiving does not change the source content.
+	ArchiveRevision                     int64 `json:"-"`
 	Workspace, Project, TermID, Keyword string
 	Mode                                Mode `json:",omitempty"`
 }
@@ -53,6 +56,9 @@ type graphRun struct {
 	inspected   map[string]bool
 
 	// Store bookkeeping uses RunStore.mu. The gate serializes the run state.
+	lifetime context.Context
+	cancel   context.CancelFunc
+	complete bool
 	lastUsed time.Time
 	users    int
 }
@@ -189,12 +195,26 @@ func (s *RunStore) Advance(ctx context.Context, workspace, project, id string, r
 		return RunResult{Status: "not_found"}, nil
 	}
 	defer s.release(run)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(run.lifetime, cancel)
+	defer stop()
 	select {
 	case <-ctx.Done():
 		return RunResult{}, ctx.Err()
 	case run.gate <- struct{}{}:
 	}
-	defer func() { <-run.gate }()
+	defer func() {
+		if run.status != "ready" {
+			s.mu.Lock()
+			run.complete = true
+			s.mu.Unlock()
+		}
+		<-run.gate
+	}()
+	if err := run.lifetime.Err(); err != nil {
+		return RunResult{}, err
+	}
 
 	if run.status == "stale" {
 		return run.result(), nil
@@ -351,6 +371,7 @@ func (s *RunStore) save(run *graphRun) bool {
 		}
 		delete(s.runs, oldest.progress.ID)
 	}
+	run.lifetime, run.cancel = context.WithCancel(context.Background())
 	run.lastUsed = now
 	s.runs[run.progress.ID] = run
 	return true

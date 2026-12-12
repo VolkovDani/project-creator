@@ -19,6 +19,7 @@ export default function ProjectLayout({
   const [section = 'overview', child] = useSelectedLayoutSegments();
 
   const pages: Record<string, [string, string]> = {
+    'technical/administration': ['access.administration', 'access.adminHelp'],
     'technical/analysis-history': ['analysis.history', 'analysis.historyHelp'],
     'analysis/external-proposals': ['externalProposals.title', 'externalProposals.help'],
     'analysis/gitlab': ['gitlab.title', 'gitlab.help'],

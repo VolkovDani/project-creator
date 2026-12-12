@@ -36,8 +36,15 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string) erro
 			return errors.New("MCP requires a valid PROJECT_CREATOR_ADDR with a numeric port")
 		}
 	}
+	token := getenv("PROJECT_CREATOR_TOKEN")
+	if getenv("PROJECT_CREATOR_AUTH_MODE") == "gateway" {
+		token = getenv("PROJECT_CREATOR_MCP_TOKEN")
+		if token == "" || token == getenv("PROJECT_CREATOR_TOKEN") {
+			return errors.New("gateway MCP requires a separate PROJECT_CREATOR_MCP_TOKEN")
+		}
+	}
 	server, err := assistantmcp.New(assistantmcp.Config{
-		Port: uint16(port), Token: getenv("PROJECT_CREATOR_TOKEN"), ProjectID: *project, Sharing: *sharing,
+		Port: uint16(port), Token: token, ProjectID: *project, Sharing: *sharing,
 	})
 	if err != nil {
 		return err

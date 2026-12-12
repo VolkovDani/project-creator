@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/infermeta"
+	"github.com/VolkovDani/project-creator/internal/joblease"
 )
 
 // The coordinator session lock fences competing run owners. Within its lease,
@@ -132,10 +133,15 @@ func (s *Service) claim(conn *sql.Conn) (string, *Run, error) {
 	return workspace, r, nil
 }
 func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
-	ctx, cancel := context.WithCancel(s.ctx)
-	defer cancel()
-	// Finalization replaces the entire run. Keep the heartbeat on the original claim.
+	// Finalization replaces the entire run. Keep both checks on the original
+	// claim. Another server can archive and restore between heartbeats.
 	projectID, runID, workerID := r.ProjectID, r.ID, r.workerID
+	ctx, cancel := joblease.Watch(s.ctx, func(c context.Context) bool {
+		var active bool
+		err := s.db.QueryRowContext(c, `SELECT EXISTS(SELECT FROM analysis_runs WHERE id=$1 AND worker_id=$2 AND status='running')`, runID, workerID).Scan(&active)
+		return err == nil && active
+	})
+	defer cancel()
 	s.workersMu.Lock()
 	s.workers[runID] = cancel
 	s.workersMu.Unlock()

@@ -15,6 +15,7 @@ import {
 } from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { useResource } from '../../../../lib/useResource';
+import { useCapabilities } from '../../../components/Access';
 import Group from '../../../components/Group';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
@@ -67,6 +68,7 @@ const initialFilters = { semanticType: '', representationType: '', status: '' };
 type Axis = keyof typeof filterCodes;
 
 export default function ClassificationPage() {
+  const { canEdit } = useCapabilities();
   const { project, locale } = useProject();
   const projectId = project.id;
   const tag = `project:${projectId}:classifications`;
@@ -183,23 +185,27 @@ export default function ClassificationPage() {
                 failed: info.failed,
               })}
             </p>
-            {!info.configured && <p>{t(locale, 'review.offline')}</p>}
-            <button
-              type="button"
-              disabled={
-                batch.busy || busy || !info.configured || info.unclassified + info.stale === 0
-              }
-              onClick={() => void enqueue(false)}
-            >
-              {t(locale, 'review.backfill')}
-            </button>
-            <button
-              type="button"
-              disabled={batch.busy || busy || !info.configured || info.failed === 0}
-              onClick={() => void enqueue(true)}
-            >
-              {t(locale, 'review.retryFailed')}
-            </button>
+            {canEdit && (
+              <>
+                {!info.configured && <p>{t(locale, 'review.offline')}</p>}
+                <button
+                  type="button"
+                  disabled={
+                    batch.busy || busy || !info.configured || info.unclassified + info.stale === 0
+                  }
+                  onClick={() => void enqueue(false)}
+                >
+                  {t(locale, 'review.backfill')}
+                </button>
+                <button
+                  type="button"
+                  disabled={batch.busy || busy || !info.configured || info.failed === 0}
+                  onClick={() => void enqueue(true)}
+                >
+                  {t(locale, 'review.retryFailed')}
+                </button>
+              </>
+            )}
             <button
               type="button"
               disabled={batch.busy}
@@ -285,13 +291,15 @@ export default function ClassificationPage() {
           retry={() => void list.retry().catch(() => {})}
         />
         {list.loaded && !ids.length && <p>{t(locale, 'review.empty')}</p>}
-        <button
-          type="button"
-          disabled={!batch.selected.size || batch.busy || !!frozenIds}
-          onClick={() => void batch.confirm()}
-        >
-          {t(locale, 'review.confirmSelected', { count: batch.selected.size })}
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            disabled={!batch.selected.size || batch.busy || !!frozenIds}
+            onClick={() => void batch.confirm()}
+          >
+            {t(locale, 'review.confirmSelected', { count: batch.selected.size })}
+          </button>
+        )}
         {batch.outcomes.size > 0 && (
           <>
             <p role="status">

@@ -1,4 +1,12 @@
 {
+  "access": [
+    "CurrentAccess",
+    "AccessMatrix",
+    "AccessAudit",
+    "ChangeProjectRoles",
+    "SetProjectCreation",
+    "LeaveProject"
+  ],
   "analysis": [
     "StartProjectAnalysis",
     "ReplaceProjectAnalysis",
@@ -44,6 +52,10 @@
   "projects": [
     "ProjectDetail",
     "CreateProject",
+    "UpdateProject",
+    "ProjectArchivePreview",
+    "ArchiveProject",
+    "RestoreProject",
     "AddRequirement",
     "EditRequirement",
     "SetRequirementIdentifier",

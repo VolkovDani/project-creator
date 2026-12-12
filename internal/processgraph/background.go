@@ -14,6 +14,7 @@ type projectScope struct {
 }
 
 type backgroundRun struct {
+	cancel      context.CancelFunc
 	target      Target
 	snapshotKey string
 	result      RunResult
@@ -58,6 +59,14 @@ func (s *BackgroundRuns) Close() {
 func (s *BackgroundRuns) Start(ctx context.Context, target Target, req Request, snapshotKey string, partial bool,
 	check func(context.Context, Target) (string, error),
 ) (RunResult, error) {
+	return s.StartGuarded(ctx, target, req, snapshotKey, partial, check, nil)
+}
+
+// StartGuarded joins a background run to the project's lifetime, independent
+// of the HTTP request. The caller supplies the durable archive check.
+func (s *BackgroundRuns) StartGuarded(ctx context.Context, target Target, req Request, snapshotKey string, partial bool,
+	check func(context.Context, Target) (string, error), guard func(context.Context) (context.Context, context.CancelFunc, bool),
+) (RunResult, error) {
 	scope := projectScope{target.Workspace, target.Project}
 	if existing, err := s.reuse(ctx, scope, target, snapshotKey); err != nil || existing.Status != "" {
 		return existing, err
@@ -96,7 +105,20 @@ func (s *BackgroundRuns) Start(ctx context.Context, target Target, req Request, 
 	s.installResult(entry, result)
 	s.latest[scope] = entry
 	if result.Status == "ready" || result.Status == "planning" {
-		s.work.Go(func() { s.execute(run, entry, check) })
+		var call context.Context
+		var cancel context.CancelFunc
+		if guard == nil {
+			call, cancel = context.WithCancel(s.ctx)
+		} else {
+			var ok bool
+			call, cancel, ok = guard(s.ctx)
+			if !ok {
+				delete(s.latest, scope)
+				return RunResult{Status: "unavailable"}, nil
+			}
+		}
+		entry.cancel = cancel
+		s.work.Go(func() { defer cancel(); s.execute(call, run, entry, check) })
 	} else {
 		entry.finishedAt = time.Now()
 	}
@@ -187,29 +209,29 @@ func (s *BackgroundRuns) Latest(ctx context.Context, workspace, project string,
 	return result, nil
 }
 
-func (s *BackgroundRuns) execute(run *graphRun, entry *backgroundRun, check func(context.Context, Target) (string, error)) {
+func (s *BackgroundRuns) execute(ctx context.Context, run *graphRun, entry *backgroundRun, check func(context.Context, Target) (string, error)) {
 	if run.status == "planning" {
-		err := s.plan(run, check)
-		s.publish(run, entry, err)
+		err := s.plan(ctx, run, check)
+		s.publish(ctx, run, entry, err)
 	}
 	for run.status == "ready" {
-		err := run.check(s.ctx, check)
+		err := run.check(ctx, check)
 		if err == nil && run.status == "ready" {
-			err = s.engine.advance(s.ctx, run, check)
+			err = s.engine.advance(ctx, run, check)
 		}
-		s.publish(run, entry, err)
+		s.publish(ctx, run, entry, err)
 	}
 }
 
-func (s *BackgroundRuns) plan(run *graphRun, check func(context.Context, Target) (string, error)) error {
-	if err := run.check(s.ctx, check); err != nil || run.status == "stale" {
+func (s *BackgroundRuns) plan(ctx context.Context, run *graphRun, check func(context.Context, Target) (string, error)) error {
+	if err := run.check(ctx, check); err != nil || run.status == "stale" {
 		return err
 	}
-	plan, err := s.engine.plan(run.group.Context(s.ctx, infermeta.ProcessGraph), run.original)
-	if ctxErr := s.ctx.Err(); ctxErr != nil {
+	plan, err := s.engine.plan(run.group.Context(ctx, infermeta.ProcessGraph), run.original)
+	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	if checkErr := run.check(s.ctx, check); checkErr != nil || run.status == "stale" {
+	if checkErr := run.check(ctx, check); checkErr != nil || run.status == "stale" {
 		return checkErr
 	}
 	if err != nil {
@@ -220,9 +242,9 @@ func (s *BackgroundRuns) plan(run *graphRun, check func(context.Context, Target)
 	return nil
 }
 
-func (s *BackgroundRuns) publish(run *graphRun, entry *backgroundRun, err error) {
+func (s *BackgroundRuns) publish(ctx context.Context, run *graphRun, entry *backgroundRun, err error) {
 	if err == nil {
-		err = s.save(s.ctx, entry, run.result())
+		err = s.save(ctx, entry, run.result())
 	}
 	if err != nil {
 		run.status = "unavailable"

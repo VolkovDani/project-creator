@@ -1,10 +1,12 @@
 'use client';
 import { t } from '../../../../lib/i18n';
+import { useCapabilities } from '../../../components/Access';
 import { useProject } from '../ProjectShell';
 import Requirements from '../Requirements';
 import type { InitialRequirements } from './connection';
 import styles from './requirements.module.css';
 export default function RequirementsView({ initial }: { initial?: InitialRequirements }) {
+  const { canEdit } = useCapabilities();
   const { project, locale } = useProject();
   return (
     <div className={styles.layout}>
@@ -12,7 +14,7 @@ export default function RequirementsView({ initial }: { initial?: InitialRequire
         <details open>
           <summary>{t(locale, 'ui.onThisPage')}</summary>
           <a href="#requirement-search">{t(locale, 'rag.requirementsSearchTitle')}</a>
-          <a href="#requirement-entry">{t(locale, 'requirements.add')}</a>
+          {canEdit && <a href="#requirement-entry">{t(locale, 'requirements.add')}</a>}
           <a href="#requirements-list">{t(locale, 'ui.requirementsGroup')}</a>
           <a href="#requirements-archive">{t(locale, 'requirements.archiveTitle')}</a>
         </details>

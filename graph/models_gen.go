@@ -180,6 +180,8 @@ type ChatModelLimitPayload struct {
 	FieldErrors []*FieldError
 }
 type Project struct {
+	Role        string
+	Archived    bool
 	ID          graphql.ID
 	Name        string
 	Goal        string
@@ -660,6 +662,75 @@ type EffectiveRequirementRevisionPayload struct {
 	Source      *TestCaseSource
 	FieldErrors []*FieldError
 }
+type ProjectArchivePreview struct {
+	ProjectId graphql.ID
+	Archived  bool
+	Pending   int32
+	Active    int32
+}
+type CurrentAccess struct {
+	Login             string
+	Gateway           bool
+	SystemAdmin       bool
+	CanCreateProjects bool
+	Revision          string
+}
+type AccessUser struct {
+	Login             string
+	CanCreateProjects bool
+}
+type ProjectMember struct {
+	Login string
+	Role  string
+}
+type AccessProject struct {
+	ProjectId graphql.ID
+	Name      string
+	Archived  bool
+	Members   []*ProjectMember
+}
+type AccessMatrix struct {
+	Revision     string
+	Users        []*AccessUser
+	SystemAdmins []string
+	Projects     []*AccessProject
+}
+type AccessAuditEntry struct {
+	ProjectName   string
+	ID            graphql.ID
+	Actor         string
+	Login         string
+	ProjectId     *graphql.ID
+	Action        string
+	PreviousValue string
+	NewValue      string
+	CreatedAt     string
+}
+type AccessAuditPage struct {
+	Items    []*AccessAuditEntry
+	PageInfo *PageInfo
+}
+type ProjectRoleChangeInput struct {
+	ProjectId    graphql.ID
+	Login        string
+	PreviousRole string
+	Role         string
+}
+type AccessResult struct {
+	Status string
+}
+type AccessMatrixArgs struct {
+	ProjectId     *graphql.ID
+	WithoutAdmins *bool
+}
+type AccessAuditArgs struct {
+	ProjectId *graphql.ID
+	First     int32
+	After     *string
+}
+type ProjectArchivePreviewArgs struct {
+	ProjectId graphql.ID
+}
 type GitLabReviewsArgs struct {
 	ProjectId graphql.ID
 	First     *int32
@@ -876,8 +947,32 @@ type ProjectsArgs struct {
 	Offset int32
 }
 type ProjectsConnectionArgs struct {
-	First *int32
-	After *string
+	First    *int32
+	After    *string
+	Archived *bool
+}
+type UpdateProjectArgs struct {
+	ProjectId graphql.ID
+	Input     ProjectInput
+}
+type ChangeProjectRolesArgs struct {
+	Changes  []ProjectRoleChangeInput
+	Revision string
+}
+type SetProjectCreationArgs struct {
+	Login    string
+	Allowed  bool
+	Revision string
+}
+type LeaveProjectArgs struct {
+	ProjectId graphql.ID
+	Revision  string
+}
+type ArchiveProjectArgs struct {
+	ProjectId graphql.ID
+}
+type RestoreProjectArgs struct {
+	ProjectId graphql.ID
 }
 type StartGitLabReviewArgs struct {
 	ProjectId graphql.ID

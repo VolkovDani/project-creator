@@ -2,9 +2,10 @@
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type Locale, t } from '../../../lib/i18n';
+import { useCapabilities } from '../../components/Access';
 import GlossaryEditor, { type GlossaryDraft } from './GlossaryEditor';
 
-const EditorContext = createContext<(draft: GlossaryDraft) => void>(() => {});
+const EditorContext = createContext<((draft: GlossaryDraft) => void) | null>(null);
 export const useGlossaryEditor = () => useContext(EditorContext);
 
 export function GlossaryText({
@@ -44,9 +45,11 @@ export function GlossaryActions({
   projectId: string;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const [draft, setDraft] = useState<GlossaryDraft>();
   const [selection, setSelection] = useState<{ target: Element; draft: GlossaryDraft }>();
   useEffect(() => {
+    if (!canEdit) return;
     function update() {
       const current = window.getSelection();
       const root = (node: Node | null | undefined) =>
@@ -80,11 +83,12 @@ export function GlossaryActions({
     }
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
-  }, []);
+  }, [canEdit]);
   return (
-    <EditorContext.Provider value={setDraft}>
+    <EditorContext.Provider value={canEdit ? setDraft : null}>
       {children}
-      {!draft &&
+      {canEdit &&
+        !draft &&
         selection?.target.isConnected &&
         createPortal(
           <button
@@ -96,7 +100,7 @@ export function GlossaryActions({
           </button>,
           selection.target,
         )}
-      {draft && (
+      {canEdit && draft && (
         <GlossaryEditor
           projectId={projectId}
           locale={locale}

@@ -3,6 +3,12 @@
 import type * as Types from './generated';
 import type { Endpoint } from './client';
 export type * from './generated';
+export const CurrentAccessDocument: Endpoint<Types.CurrentAccessQuery, Types.CurrentAccessQueryVariables> = { path: 'access/current-access' };
+export const AccessMatrixDocument: Endpoint<Types.AccessMatrixQuery, Types.AccessMatrixQueryVariables> = { path: 'access/access-matrix' };
+export const AccessAuditDocument: Endpoint<Types.AccessAuditQuery, Types.AccessAuditQueryVariables> = { path: 'access/access-audit' };
+export const ChangeProjectRolesDocument: Endpoint<Types.ChangeProjectRolesMutation, Types.ChangeProjectRolesMutationVariables> = { path: 'access/change-project-roles', mutate: async (input) => (await import('./actions.generated')).ChangeProjectRoles(input) };
+export const SetProjectCreationDocument: Endpoint<Types.SetProjectCreationMutation, Types.SetProjectCreationMutationVariables> = { path: 'access/set-project-creation', mutate: async (input) => (await import('./actions.generated')).SetProjectCreation(input) };
+export const LeaveProjectDocument: Endpoint<Types.LeaveProjectMutation, Types.LeaveProjectMutationVariables> = { path: 'access/leave-project', mutate: async (input) => (await import('./actions.generated')).LeaveProject(input) };
 export const StartProjectAnalysisDocument: Endpoint<Types.StartProjectAnalysisMutation, Types.StartProjectAnalysisMutationVariables> = { path: 'analysis/start-project-analysis', mutate: async (input) => (await import('./actions.generated')).StartProjectAnalysis(input) };
 export const ReplaceProjectAnalysisDocument: Endpoint<Types.ReplaceProjectAnalysisMutation, Types.ReplaceProjectAnalysisMutationVariables> = { path: 'analysis/replace-project-analysis', mutate: async (input) => (await import('./actions.generated')).ReplaceProjectAnalysis(input) };
 export const RetryProjectAnalysisDocument: Endpoint<Types.RetryProjectAnalysisMutation, Types.RetryProjectAnalysisMutationVariables> = { path: 'analysis/retry-project-analysis', mutate: async (input) => (await import('./actions.generated')).RetryProjectAnalysis(input) };
@@ -47,6 +53,10 @@ export const StartBackgroundProcessGraphDocument: Endpoint<Types.StartBackground
 export const LatestProcessGraphRunDocument: Endpoint<Types.LatestProcessGraphRunQuery, Types.LatestProcessGraphRunQueryVariables> = { path: 'process-graph/latest-process-graph-run' };
 export const ProjectDetailDocument: Endpoint<Types.ProjectDetailQuery, Types.ProjectDetailQueryVariables> = { path: 'projects/project-detail' };
 export const CreateProjectDocument: Endpoint<Types.CreateProjectMutation, Types.CreateProjectMutationVariables> = { path: 'projects/create-project', mutate: async (input) => (await import('./actions.generated')).CreateProject(input) };
+export const UpdateProjectDocument: Endpoint<Types.UpdateProjectMutation, Types.UpdateProjectMutationVariables> = { path: 'projects/update-project', mutate: async (input) => (await import('./actions.generated')).UpdateProject(input) };
+export const ProjectArchivePreviewDocument: Endpoint<Types.ProjectArchivePreviewQuery, Types.ProjectArchivePreviewQueryVariables> = { path: 'projects/project-archive-preview' };
+export const ArchiveProjectDocument: Endpoint<Types.ArchiveProjectMutation, Types.ArchiveProjectMutationVariables> = { path: 'projects/archive-project', mutate: async (input) => (await import('./actions.generated')).ArchiveProject(input) };
+export const RestoreProjectDocument: Endpoint<Types.RestoreProjectMutation, Types.RestoreProjectMutationVariables> = { path: 'projects/restore-project', mutate: async (input) => (await import('./actions.generated')).RestoreProject(input) };
 export const AddRequirementDocument: Endpoint<Types.AddRequirementMutation, Types.AddRequirementMutationVariables> = { path: 'projects/add-requirement', mutate: async (input) => (await import('./actions.generated')).AddRequirement(input) };
 export const EditRequirementDocument: Endpoint<Types.EditRequirementMutation, Types.EditRequirementMutationVariables> = { path: 'projects/edit-requirement', mutate: async (input) => (await import('./actions.generated')).EditRequirement(input) };
 export const SetRequirementIdentifierDocument: Endpoint<Types.SetRequirementIdentifierMutation, Types.SetRequirementIdentifierMutationVariables> = { path: 'projects/set-requirement-identifier', mutate: async (input) => (await import('./actions.generated')).SetRequirementIdentifier(input) };

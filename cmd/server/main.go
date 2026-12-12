@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/api"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
 func main() {
@@ -43,7 +44,13 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		if err := healthcheck(ctx, "http://127.0.0.1:8080/graphql", os.Getenv("PROJECT_CREATOR_TOKEN")); err != nil {
+		probe := healthcheck
+		endpoint := "http://127.0.0.1:8080/graphql"
+		if os.Getenv("PROJECT_CREATOR_AUTH_MODE") == "gateway" {
+			probe = gatewayHealthcheck
+			endpoint = "http://127.0.0.1:8080/healthz"
+		}
+		if err := probe(ctx, endpoint, os.Getenv("PROJECT_CREATOR_TOKEN")); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -62,6 +69,10 @@ func main() {
 	}
 	if strings.TrimSpace(token) != token {
 		log.Fatal("token must not contain edge whitespace")
+	}
+	access, err := projectaccess.ParseConfig(os.Getenv("PROJECT_CREATOR_AUTH_MODE"), os.Getenv("PROJECT_CREATOR_ADMIN_USER_IDS"), os.Getenv("PROJECT_CREATOR_USER_ID_HEADER"), os.Getenv("PROJECT_CREATOR_GATEWAY_SECRET_HEADER"), os.Getenv("PROJECT_CREATOR_GATEWAY_SECRET"))
+	if err != nil {
+		log.Fatal(err)
 	}
 	embedder, err := configuredEmbedder(os.Getenv)
 	if err != nil {
@@ -100,6 +111,7 @@ func main() {
 		log.Fatal(err)
 	}
 	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
+		ProjectAccess: access, MCPToken: os.Getenv("PROJECT_CREATOR_MCP_TOKEN"),
 		GitLab:   gitLab,
 		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
 		InstallationOwnerWorkspace: "default", SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,

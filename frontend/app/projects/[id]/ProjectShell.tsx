@@ -10,6 +10,7 @@ import { useLocale } from '../../components/LocaleProvider';
 import ResourceState from '../../components/ResourceState';
 import { GlossaryActions } from './GlossaryActions';
 import { ProjectNavigation } from './ProjectNavigation';
+import styles from './ProjectShell.module.css';
 import { RequirementIdentifiers } from './RequirementIdentifiers';
 
 type Project = NonNullable<ProjectDetailQuery['project']>;
@@ -47,7 +48,7 @@ export default function ProjectShell({
       value={data ? { access: data.currentAccess, project: project ?? undefined } : null}
     >
       <ProjectNavigation name={project?.name} locale={locale} base={base} pathname={pathname}>
-        <header className="project-header">
+        <header className={styles.header}>
           <h1 tabIndex={-1}>{project?.name || t(locale, 'ui.project')}</h1>
           {project?.archived && <p>{t(locale, 'access.archived')}</p>}
         </header>

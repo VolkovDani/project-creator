@@ -8,6 +8,7 @@ import { GlossaryCandidatePagesDocument, GlossaryTermPagesDocument } from '../..
 import { useCapabilities } from '../../../components/Access';
 import { DesignIcon } from '../../../components/DesignIcon';
 import Group from '../../../components/Group';
+import { GroupSummary } from '../../../components/GroupSummary';
 import rowStyles from '../../../components/RecordIcons.module.css';
 import GlossaryEditor, { type GlossaryDraft } from '../GlossaryEditor';
 import { useProject } from '../ProjectShell';
@@ -63,8 +64,8 @@ function Glossary() {
   return (
     <div className={layout.layout}>
       <nav className={layout.contents} aria-label={t(locale, 'ui.onThisPage')}>
-        <details open>
-          <summary>{t(locale, 'ui.onThisPage')}</summary>
+        <details className="data-group" open>
+          <GroupSummary icon="summary">{t(locale, 'ui.onThisPage')}</GroupSummary>
           <a href="#glossary-search">{t(locale, 'glossary.search')}</a>
           <a href="#glossary-concepts">{t(locale, 'glossary.concepts')}</a>
           <a href="#glossary-candidates">{t(locale, 'glossary.candidates')}</a>
@@ -98,6 +99,7 @@ function Glossary() {
         <div className={layout.workspace}>
           <div className={layout.listPane}>
             <Group
+              icon="glossary"
               id={`${projectId}:glossary:concepts`}
               anchorId="glossary-concepts"
               title={t(locale, 'glossary.concepts')}
@@ -145,6 +147,7 @@ function Glossary() {
           )}
         </div>
         <Group
+          icon="glossary"
           id={`${projectId}:glossary:candidates`}
           anchorId="glossary-candidates"
           title={t(locale, 'glossary.candidates')}

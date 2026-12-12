@@ -66,7 +66,7 @@ test('requirement details identify the selected record and preserve the list on 
   await expect(first).toHaveAttribute('aria-pressed', 'true');
   await expect(details.getByText(id, { exact: true })).toBeVisible();
   await expect(details.getByText(project.name, { exact: true })).toBeVisible();
-  await expect(details.getByText('2', { exact: true })).toBeVisible();
+  await expect(details.locator(':scope > dl').getByText('2', { exact: true })).toBeVisible();
   await expect(details.getByText('Активно', { exact: true })).toBeVisible();
   await expect(details.locator(`time[datetime="${createdAt}"]`)).toBeVisible();
   await expect(details.locator(`time[datetime="${updatedAt}"]`)).toBeVisible();
@@ -180,6 +180,14 @@ test('a classification dialog closes without dismissing narrow requirement detai
   await page.goto('/projects/demo/requirements');
   await page.locator('#requirement-row-r0').press('Enter');
   const details = page.getByRole('dialog', { name: 'Сведения о требовании' });
+  const group = details.getByRole('group', { name: 'Классификация', exact: true });
+  const header = group.locator(':scope > summary');
+  await expect(header.locator('.group-badge')).toHaveText('Требует проверки');
+  await expect(group.getByText('Требует проверки', { exact: true })).toHaveCount(1);
+  await header.locator('.group-badge').click();
+  await expect(group).not.toHaveAttribute('open', '');
+  await expect(header.locator('.group-badge')).toHaveText('Требует проверки');
+  await header.press('Enter');
   const review = details.getByRole('button', { name: 'Проверить классификацию' });
   await review.click();
   const classification = page.getByRole('dialog', { name: 'Проверить классификацию' });
@@ -931,7 +939,8 @@ async function fixture(
       };
     else if (query.includes('analysisHistory(')) data = { analysisHistory: [] };
     else if (query.includes('projectAnalysis(')) data = { projectAnalysis: null };
-    else if (query.includes('projectsConnection('))
+    else if (query.includes('projectsConnection(')) {
+      if (delay) await delay;
       data = {
         projectsConnection: {
           edges: [{ cursor: 'project-1', node: projectValue }],
@@ -939,7 +948,7 @@ async function fixture(
           totalCount: 1,
         },
       };
-    else if (query.includes('projects(')) data = { projects: [projectValue] };
+    } else if (query.includes('projects(')) data = { projects: [projectValue] };
     else data = { project: projectValue, analysisDefaultThreshold: 0.65 };
     await route.fulfill({ json: { data } }).catch(() => {});
   });
@@ -1294,6 +1303,35 @@ test('revoked access clears previously rendered data', async ({ page }) => {
   await expect(page.getByText('Закрытый черновик', { exact: true })).toHaveCount(0);
 });
 
+test('Material 3 surfaces follow the theme across the project drawer and requirement editor', async ({
+  page,
+}) => {
+  await fixture(page, 2);
+  await page.goto('/projects/demo');
+  await openProjectMenu(page);
+  const active = page.locator('nav a[aria-current="page"]');
+  const theme = page.getByRole('button', { name: 'Тёмная тема' });
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(23, 19, 11)');
+  await expect(active).toHaveCSS('background-color', 'rgb(85, 68, 42)');
+  await theme.click();
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 248, 243)');
+  await expect(active).toHaveCSS('background-color', 'rgb(248, 223, 187)');
+  await page.getByRole('navigation').getByRole('link', { name: 'Требования', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Поисковый запрос' })).toHaveCSS(
+    'border-top-color',
+    'rgb(128, 117, 103)',
+  );
+  await page.locator('#requirement-entry').click();
+  const editor = page.getByRole('dialog', { name: 'Добавить требование' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Добавить требование' })).toHaveCSS(
+    'background-color',
+    'rgb(124, 88, 13)',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#requirement-entry')).toBeFocused();
+});
+
 test('project pages share navigation, locale and browser history without overflow', async ({
   page,
 }) => {
@@ -1453,6 +1491,111 @@ test('index group summaries reflect loaded rows and update while collapsed', asy
       return ready.locator('summary').textContent();
     })
     .toContain('85');
+});
+
+test('project cards keep their line breaks and position during background refresh', async ({
+  page,
+}) => {
+  const goal = 'Первая строка\nВторая строка';
+  const api = await fixture(page, 0, '', { ...project, goal });
+  await page.goto('/');
+  const card = page.getByRole('article');
+  await expect(card).toBeVisible();
+  const before = await card.boundingBox();
+  const release = api.delay();
+  try {
+    await api.event();
+    await expect(page.getByRole('region', { name: 'Проекты' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await expect(card.locator('p')).toHaveText(new RegExp(goal), { useInnerText: true });
+    expect(await card.boundingBox()).toEqual(before);
+  } finally {
+    release();
+  }
+});
+
+test('Material 3 project filters switch by keyboard without granting creation rights', async ({
+  page,
+}) => {
+  await fixture(page, 0);
+  const currentAccess = {
+    login: 'alex.smith',
+    gateway: true,
+    systemAdmin: false,
+    canCreateProjects: false,
+    revision: '1',
+  };
+  mockBackend(({ payload, fulfill, fallback }) => {
+    if (payload.operationName === 'CurrentAccess')
+      return fulfill({ json: { data: { currentAccess } } });
+    if (payload.operationName !== 'ProjectConnection') return fallback();
+    const edges = payload.variables.archived
+      ? []
+      : [{ cursor: project.id, node: { ...project, role: 'viewer', archived: false } }];
+    const projectsConnection = {
+      edges,
+      totalCount: edges.length,
+      pageInfo: { endCursor: edges[0]?.cursor ?? null, hasNextPage: false },
+    };
+    return fulfill({ json: { data: { currentAccess, projectsConnection } } });
+  });
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Проекты', exact: true });
+  const active = group.getByRole('button', { name: 'Активные проекты' });
+  const archive = group.getByRole('button', { name: 'Архив', exact: true });
+  const link = page.getByRole('link', { name: project.name });
+  const create = page.getByRole('link', { name: 'Создать проект' });
+  await expect(link).toBeVisible();
+  await expect(create).toHaveCount(0);
+  await expect(group.locator('button')).toHaveCount(2);
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(archive).toHaveAttribute('aria-pressed', 'false');
+  await active.press('Tab');
+  await expect(archive).toBeFocused();
+  await expect(archive).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Space');
+  await expect(page.getByText('В архиве нет проектов')).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(create).toHaveCount(0);
+  await expect(active).toHaveAttribute('aria-pressed', 'false');
+  await expect(archive).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift+Tab');
+  await expect(active).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(link).toBeVisible();
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(archive).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Material 3 project fields describe errors separately and clear only the edited field', async ({
+  page,
+}) => {
+  await fixture(page, 0);
+  await page.goto('/projects/new');
+  await page.getByLabel('Язык').selectOption('en');
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.getByRole('button', { name: 'Create project' }).press('Enter');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  const goal = page.getByRole('textbox', { name: 'Goal', exact: true });
+  const required = 'This field is required';
+  await expect(page.locator('form').getByRole('alert')).toHaveText([required, required]);
+  for (const field of [name, goal]) {
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAttribute('aria-describedby', /\S/);
+    await expect(field).toHaveAccessibleDescription(required);
+  }
+  await name.fill('Project Alpha');
+  await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription('');
+  await expect(goal).toHaveAccessibleDescription(required);
+  await expect(page.locator('form').getByRole('alert')).toHaveText([required]);
+  await goal.fill('Collect requirements');
+  await expect(goal).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(goal).toHaveAccessibleDescription('');
+  await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
 });
 
 test('a failed project continuation retries the same cursor and preserves earlier projects', async ({
@@ -1700,14 +1843,22 @@ test('page contents and nested disclosures look interactive and toggle from the 
     .locator('#requirement-r0')
     .getByRole('group', { name: 'История текста требования', exact: true });
   for (const panel of [contents, history, list]) {
-    await expect(panel).toHaveCSS('border-top-style', 'solid');
-    await expect(panel).toHaveCSS('border-top-width', '1px');
-    await expect(panel).not.toHaveCSS('padding-inline-start', '0px');
+    await expect(panel).toHaveCSS('border-inline-start-width', '0px');
     const summary = panel.locator(':scope > summary');
-    await expect(summary).toHaveCSS('display', 'list-item');
+    await expect(summary).toHaveCSS('display', 'grid');
     await expect(summary).toHaveCSS('cursor', 'pointer');
+    await expect(summary.locator('svg[aria-hidden=true]')).toHaveCount(2);
+    const size = await summary.boundingBox();
+    expect(size?.height).toBeGreaterThanOrEqual(44);
+    expect(size?.width).toBeCloseTo((await panel.boundingBox())?.width ?? 0, 0);
   }
   const summary = history.locator(':scope > summary');
+  await expect(summary.locator('.group-badge')).toHaveText('1');
+  await expect(history).toHaveCSS('border-start-start-radius', '0px');
+  await summary.click({ position: { x: 4, y: 18 } });
+  await expect(history).toHaveAttribute('open', '');
+  await summary.click();
+  await expect(history).not.toHaveAttribute('open', '');
   await summary.focus();
   await page.keyboard.press('Enter');
   await expect(history).toHaveAttribute('open', '');

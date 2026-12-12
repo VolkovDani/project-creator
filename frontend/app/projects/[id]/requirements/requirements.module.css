@@ -8,15 +8,29 @@
   color: var(--text-muted);
   font-size: var(--text-small);
 }
+.contents details,
+.listPane > details {
+  margin-block-start: 0;
+  background: var(--md-container-low);
+}
+.contents details[open] > summary {
+  margin-block-end: var(--space-1);
+}
 .contents a {
-  display: block;
-  width: fit-content;
-  padding-block: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding: var(--space-2);
+  border-radius: var(--md-corner-medium);
   color: var(--action);
+}
+.contents a:is(:hover, :focus-visible) {
+  background: var(--md-container-high);
 }
 @media (min-width: 78rem) {
   .layout { grid-template-columns: minmax(0, 1fr) 12rem; }
   .contents { grid-column: 2; grid-row: 1; position: sticky; top: var(--space-6); }
+  .contents a { display: flex; }
   .layout > section { grid-column: 1; grid-row: 1; }
 }
 
@@ -27,7 +41,10 @@
   padding: 0;
   background: transparent;
 }
-.layout > section { margin-block-start: 0; }
+.layout > section {
+  margin-block-start: 0;
+  container-type: inline-size;
+}
 .layout article > section { margin-block: 0 var(--space-4); }
 
 .heading {
@@ -40,6 +57,13 @@
 .heading > * {
   margin: 0;
 }
+.heading > h2 {
+  margin-inline-end: auto;
+}
+.heading > a {
+  font-size: var(--text-small);
+  padding-inline-end: var(--space-2);
+}
 
 .workspace {
   display: grid;
@@ -51,37 +75,80 @@
 .detailPane {
   min-width: 0;
 }
+.listPane > details[open] > summary {
+  margin-block-end: var(--space-2);
+}
+/* A single-line row and its gap match VirtualList's 60 px estimate. */
 .row {
+  position: relative;
   display: block;
   width: 100%;
-  margin: 0 0 var(--space-2);
+  min-height: 3.5rem;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-control) var(--space-4);
+  border-radius: var(--md-corner-medium);
+  border-color: var(--md-outline-variant);
+  background: var(--md-container);
+  color: var(--md-on-surface);
+  font-size: var(--text-small);
+  font-weight: 450;
+  line-height: 1.5;
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.row strong {
+  display: block;
+  font-weight: 650;
+  margin-block-end: var(--space-1);
+}
 .row[aria-pressed="true"] {
-  border-color: var(--action);
-  background: var(--action-tint);
+  border-color: transparent;
+}
+.row[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: var(--space-1);
+  border-inline-start: 3px solid currentColor;
+  border-radius: var(--md-corner-full);
 }
 .detailPane {
   position: sticky;
   top: var(--space-2);
   max-block-size: calc(100dvh - 2 * var(--space-2));
   overflow: auto;
-  padding: var(--space-1);
 }
-.detailPane article > dl,
-.mobileDetails article > dl {
+.detailPane > article,
+.mobileDetails > article {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.detailPane > article:is(:focus-visible, :target) {
+  outline-offset: -3px;
+}
+.detailPane > article > dl,
+.mobileDetails > article > dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--md-container-high);
+  border-radius: var(--md-corner-medium);
 }
-.detailPane article > dl dd,
-.mobileDetails article > dl dd {
+.detailPane > article > dl dt,
+.mobileDetails > article > dl dt {
+  color: var(--md-on-surface-variant);
+  font-size: var(--text-small);
+}
+.detailPane > article > dl dd,
+.mobileDetails > article > dl dd {
   margin-inline-start: 0;
   overflow-wrap: anywhere;
 }
-.mobileDetails {
+dialog.mobileDetails {
   position: fixed;
   inset: 0;
   translate: none;
@@ -89,9 +156,24 @@
   block-size: 100%;
   max-inline-size: none;
   max-block-size: none;
-  padding: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  padding: var(--space-3);
   overflow: auto;
   background: var(--page);
+}
+.mobileDetails > button {
+  margin: 0;
+}
+/* A pinned sidebar can leave less room than the viewport breakpoint suggests. */
+@container (max-width: 38rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detailPane {
+    position: static;
+    max-block-size: none;
+  }
 }
 @media (max-width: 60rem) {
   .workspace {
@@ -99,14 +181,22 @@
   }
 }
 
-@media (width > 60rem) {
-  .searchForm {
+.search {
+  border: 0;
+  padding: var(--space-4);
+  background: var(--md-container-low);
+}
+.search h3 {
+  margin-bottom: var(--space-2);
+}
+.searchForm {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
 }
 .searchForm label {
+  min-width: 0;
   flex: 1 1 16rem;
   margin: 0;
 }
@@ -114,13 +204,28 @@
   margin: 0;
 }
 .searchResults {
-    display: grid;
-    gap: var(--space-4);
-    align-items: start;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  margin-top: var(--space-4);
+}
+.searchResults > section {
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.searchResults h4 {
+  color: var(--md-primary);
+  margin-bottom: var(--space-1);
+}
+.searchResults article {
+  padding: var(--space-4);
+  background: var(--md-container);
 }
 
+.listPane > details > :global(.resource-status):empty,
 .searchResults > section > :global(.resource-status):empty {
   position: absolute;
   min-height: 0;

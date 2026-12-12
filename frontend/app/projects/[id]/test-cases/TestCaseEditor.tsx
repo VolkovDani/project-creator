@@ -21,6 +21,7 @@ import { type SuggestedCase, TestCaseAssistant } from './TestCaseAssistant';
 import { CaseErrors, SourceList } from './TestCaseDetails';
 import { TestCaseSourcePicker } from './TestCaseSourcePicker';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
+import styles from './testCases.module.css';
 
 function blankStep(id: string): TestCaseStepInput {
   return { id, action: '', expectedOutcome: '', evidence: [] };
@@ -142,7 +143,7 @@ export function TestCaseEditor({
       <form className="card" onSubmit={(event) => void save(event)}>
         <h3>{t(locale, model ? 'testCases.edit' : 'testCases.create')}</h3>
         <CaseErrors locale={locale} errors={errors} failed={failed} />
-        <fieldset disabled={saving}>
+        <fieldset className={styles.editor} disabled={saving}>
           {caseTextFields.map((field) => (
             <label key={field} htmlFor={`${formId}-${field}`}>
               {t(locale, `testCases.${field}`)}

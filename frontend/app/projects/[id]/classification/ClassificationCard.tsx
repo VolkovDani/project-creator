@@ -24,6 +24,7 @@ import Group from '../../../components/Group';
 import ResourceState from '../../../components/ResourceState';
 import ClassificationExplanation from './ClassificationExplanation';
 import ClassificationHistory from './ClassificationHistory';
+import styles from './classification.module.css';
 import DecisionEvidence from './DecisionEvidence';
 
 type Props = {
@@ -34,6 +35,7 @@ type Props = {
   version?: number;
   configured?: boolean;
   onEditing?: (editing: boolean) => void;
+  onStatus?: (status: string | undefined) => void;
   selection?: {
     checked: boolean;
     disabled: boolean;
@@ -47,6 +49,7 @@ export default function ClassificationCard({
   original,
   version,
   onEditing,
+  onStatus,
   configured = false,
   selection,
 }: Props) {
@@ -89,6 +92,9 @@ export default function ClassificationCard({
       ? [tag, profileTag, `project:${projectId}:requirements`]
       : [tag, profileTag],
   );
+  useEffect(() => {
+    if (data || error) onStatus?.(data?.entry?.status);
+  }, [data, error, onStatus]);
   return (
     <>
       {(error || (!data && loading)) && (
@@ -110,6 +116,7 @@ export default function ClassificationCard({
           suggestionRevision={data.suggestionRevision}
           locale={locale}
           showText={original === undefined}
+          statusInHeader={!!onStatus}
           onEditing={onEditing}
           configured={configured}
           selection={selection}
@@ -126,6 +133,7 @@ export function DecisionCard({
   version,
   locale,
   showText,
+  statusInHeader = false,
   suggestionRevision,
   configured,
   selection,
@@ -138,6 +146,7 @@ export function DecisionCard({
   suggestionRevision: number;
   locale: Locale;
   showText: boolean;
+  statusInHeader?: boolean;
   configured: boolean;
   onEditing?: Props['onEditing'];
   selection?: Props['selection'];
@@ -207,7 +216,7 @@ export function DecisionCard({
     <section
       aria-label={t(locale, 'nav.classification')}
       data-classification-id={entry.requirementId}
-      className={showText ? 'card' : undefined}
+      className={statusInHeader ? styles.embedded : showText ? 'card' : undefined}
     >
       {showText && (
         <>
@@ -234,7 +243,7 @@ export function DecisionCard({
           {t(locale, 'review.selectSuggestion')}
         </label>
       )}
-      <DecisionEvidence entry={entry} locale={locale} />
+      <DecisionEvidence entry={entry} locale={locale} statusInHeader={statusInHeader} />
       {entry.textVersion !== version && (
         <p>{t(locale, 'review.stale', { previous: entry.textVersion, current: version })}</p>
       )}
@@ -242,6 +251,7 @@ export function DecisionCard({
         <Group
           id={`${detailTag}:explanation`}
           title={t(locale, 'explanation.title')}
+          icon="info"
           defaultOpen={false}
           lazy
         >
@@ -265,6 +275,7 @@ export function DecisionCard({
         <Group
           id={detailTag + ':history'}
           title={t(locale, 'review.history')}
+          icon="history"
           defaultOpen={false}
           lazy
         >
@@ -296,6 +307,12 @@ export function DecisionCard({
       {canEdit && (
         <button
           ref={trigger}
+          className={statusInHeader ? styles.edit : undefined}
+          aria-label={
+            statusInHeader
+              ? `${t(locale, 'requirements.edit')} (${t(locale, 'review.edit')})`
+              : undefined
+          }
           disabled={selection?.disabled}
           type="button"
           onClick={() => {
@@ -304,7 +321,21 @@ export function DecisionCard({
             onEditing?.(true);
           }}
         >
-          {t(locale, 'review.edit')}
+          {statusInHeader && (
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            >
+              <path d="m3 21 5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16ZM14 6l4 4" />
+            </svg>
+          )}
+          {t(locale, statusInHeader ? 'requirements.edit' : 'review.edit')}
         </button>
       )}
       {canEdit && draft && (

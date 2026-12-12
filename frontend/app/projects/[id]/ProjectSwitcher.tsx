@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useId, useState } from 'react';
 import { type Locale, t } from '../../../lib/i18n';
 import { useProjects } from '../../../lib/useProjects';
+import { DesignIcon } from '../../components/DesignIcon';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
 import styles from './ProjectShell.module.css';
@@ -23,8 +24,12 @@ export function ProjectSwitcher({
   return (
     <div className={styles.switcher}>
       <button type="button" aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {name}
-        <small>{t(locale, 'ui.switchProject')}</small>
+        <DesignIcon name="projects" />
+        <span>
+          {name}
+          <small>{t(locale, 'ui.switchProject')}</small>
+        </span>
+        <DesignIcon name="next" />
       </button>
       <div id={id} hidden={!open} className={styles.projectChoices}>
         {open && <ProjectChoices base={base} sectionPath={sectionPath} locale={locale} />}

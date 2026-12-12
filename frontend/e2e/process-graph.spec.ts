@@ -348,7 +348,7 @@ test('a graph continues in the background and restores progress and cited result
       'href',
       '/projects/demo/requirements?requirement=req-1&version=2&start=24&end=61#requirement-req-1',
     );
-    const preview = page.getByText('Просмотр Mermaid', { exact: true });
+    const preview = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
     await expect(page.getByRole('region', { name: 'Диаграмма Mermaid' })).toHaveCount(0);
     await preview.press('Enter');
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
@@ -693,7 +693,7 @@ test('the preview reports an empty or oversized diagram without blocking the pro
   };
   await mockSavedGraph(page, () => savedDraft);
   await page.goto('/projects/demo/process-graphs');
-  const toggle = page.getByText('Просмотр Mermaid', { exact: true });
+  const toggle = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
   const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
   await toggle.press('Enter');
   await expect(
@@ -738,6 +738,10 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
       mode,
     );
     await page.goto('/projects/demo/process-graphs');
+    if (mode === 'REQUIREMENTS') {
+      await page.getByRole('button', { name: 'Тёмная тема' }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    }
     await page.getByText('Просмотр Mermaid', { exact: true }).click();
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
     const svg = viewer.locator('svg');
@@ -778,8 +782,20 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
     await expect(viewer.getByText('Изображение скопировано.')).toBeVisible();
     const pngLabels = await page.locator('html').getAttribute('data-png-labels');
     checkLabels(JSON.parse(pngLabels ?? '[]'));
-    expect(await page.evaluate(async () => (await navigator.clipboard.read())[0]?.types)).toContain(
-      'image/png',
+    const pngBackground = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const bitmap = await createImageBitmap(await item.getType('image/png'));
+      const canvas = new OffscreenCanvas(1, 1);
+      const context = canvas.getContext('2d');
+      if (!context) throw Error('Canvas unavailable');
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    });
+    await expect(viewer.getByLabel('Область диаграммы')).toHaveCSS(
+      'background-color',
+      pngBackground,
     );
   });
 }

@@ -1,6 +1,7 @@
 import { groupAlternatives } from '../../../../lib/classificationReview';
 import type { ClassificationFieldsFragment } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
+import { GroupSummary } from '../../../components/GroupSummary';
 
 const knownReasons = new Set([
   'uncalibrated',
@@ -17,9 +18,11 @@ const knownErrors = new Set([
 export default function DecisionEvidence({
   entry,
   locale,
+  statusInHeader = false,
 }: {
   entry: ClassificationFieldsFragment;
   locale: Locale;
+  statusInHeader?: boolean;
 }) {
   const provenance = [
     ['review.profile', entry.profile],
@@ -27,6 +30,7 @@ export default function DecisionEvidence({
     ['review.question', entry.questionVersion],
     ['review.digest', entry.digest],
   ].filter((pair) => pair[1]);
+  const manual = statusInHeader ? 'review.manualSource' : 'review.manual';
   const alternatives = groupAlternatives(entry.alternatives);
   const visibleCount =
     alternatives.meaning.length + alternatives.form.length + alternatives.joint.length;
@@ -41,17 +45,19 @@ export default function DecisionEvidence({
           <dt>{t(locale, 'review.form')}</dt>
           <dd>{t(locale, `classification.${entry.representationType}`)}</dd>
         </div>
-        <div>
-          <dt>{t(locale, 'review.status')}</dt>
-          <dd>{t(locale, `classification.${entry.status}`)}</dd>
-        </div>
+        {!statusInHeader && (
+          <div>
+            <dt>{t(locale, 'review.status')}</dt>
+            <dd>{t(locale, `classification.${entry.status}`)}</dd>
+          </div>
+        )}
         <div>
           <dt>{t(locale, 'review.source')}</dt>
           <dd>
             {t(
               locale,
               entry.source === 'user'
-                ? 'review.manual'
+                ? manual
                 : entry.source === 'model'
                   ? 'review.automatic'
                   : 'review.none',
@@ -59,6 +65,12 @@ export default function DecisionEvidence({
             {entry.model && <> · {entry.model}</>}
           </dd>
         </div>
+        {statusInHeader && (
+          <div>
+            <dt>{t(locale, 'requirements.metaVersion')}</dt>
+            <dd>{entry.textVersion}</dd>
+          </div>
+        )}
       </dl>
       {entry.errorCode && (
         <p className={entry.errorCode === 'NOT_CONFIGURED' ? 'muted' : 'error'}>
@@ -85,10 +97,10 @@ export default function DecisionEvidence({
         </p>
       )}
       {visibleCount > 0 && (
-        <details>
-          <summary>
-            {t(locale, 'review.alternatives')} ({visibleCount})
-          </summary>
+        <details className="data-group">
+          <GroupSummary icon="classification" badge={visibleCount}>
+            {t(locale, 'review.alternatives')}
+          </GroupSummary>
           {(['meaning', 'form', 'joint'] as const).map(
             (axis) =>
               alternatives[axis].length > 0 && (
@@ -121,8 +133,8 @@ export default function DecisionEvidence({
         </details>
       )}
       {provenance.length > 0 && (
-        <details>
-          <summary>{t(locale, 'review.details')}</summary>
+        <details className="data-group">
+          <GroupSummary icon="info">{t(locale, 'review.details')}</GroupSummary>
           <dl>
             {provenance.map(
               ([key, value]) =>

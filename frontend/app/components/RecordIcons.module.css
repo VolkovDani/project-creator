@@ -1,27 +1,43 @@
-.projectLink {
-  display: flex;
-  align-items: center;
-}
-
 .documentCard {
   position: relative;
 }
 
-svg.searchIcon {
-  display: none;
+.documentCard > :global(.muted) {
+  font-size: var(--text-small);
+  margin-block: var(--space-2);
+}
+
+.documentCard > div:global(.muted) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block-start: var(--space-2);
+  border-block-start: var(--line) solid var(--border);
+  margin-block-end: 0;
+}
+
+.documentCard > div:global(.muted) > * {
+  margin: 0;
 }
 
 @media (width > 48rem) {
   article.documentCard {
-    --card-inset: clamp(1rem, 2vw, 1.75rem);
-    padding-inline-start: calc(var(--card-inset) + 2rem);
+    --card-inset: clamp(1rem, 2vw, 1.5rem);
+    padding: var(--card-inset);
+    padding-inline-start: calc(var(--card-inset) + 3.25rem);
   }
 
-  .documentIcon {
+  .documentCard .documentIcon {
     position: absolute;
     inset-inline-start: var(--card-inset);
-    inset-block-start: calc(var(--card-inset) + 0.2em);
-    color: var(--text-muted);
+    inset-block-start: var(--card-inset);
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    padding: var(--space-control);
+    border-radius: var(--md-corner-medium);
+    color: var(--md-on-secondary-container);
+    background: var(--md-secondary-container);
   }
 }
 
@@ -30,25 +46,31 @@ svg.searchIcon {
   svg.desktopIcon {
     display: none;
   }
+}
 
-  .searchField {
-    position: relative;
-    display: block;
-    margin-block-start: var(--space-1);
-  }
+.searchField {
+  position: relative;
+  display: block;
+  margin-block-start: var(--space-1);
+}
 
-  .searchField input {
-    margin: 0;
-    padding-inline-start: 2.5rem;
-  }
+.searchField input {
+  margin: 0;
+  padding-inline: 3rem var(--space-4);
+  border-radius: var(--md-corner-full);
+  background: var(--md-container-high);
+}
 
-  .searchField .searchIcon {
-    position: absolute;
-    display: inline-block;
-    inset-inline-start: var(--space-3);
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-muted);
-    pointer-events: none;
-  }
+.searchField .searchIcon {
+  position: absolute;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  inset-inline-start: var(--space-4);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--md-on-surface-variant);
+}
+
+.searchField:focus-within .searchIcon {
+  color: var(--md-primary);
 }

@@ -658,7 +658,7 @@ test('preparation stages do not invent a total and candidates expose numeric pro
   );
   live.send('candidates');
   await expect(area.getByText('Обработано 0 из 2', { exact: true })).toBeVisible();
-  await expect(area.getByText('На проверке: 2', { exact: true })).toBeVisible();
+  await expect(area.getByRole('group', { name: 'На проверке: 2', exact: true })).toBeVisible();
   const pendingGroup = area.getByRole('group', { name: /^На проверке/ });
   await expandGroup(pendingGroup);
   await expect(
@@ -699,7 +699,9 @@ test('all verdict groups have counts and collapse without changing source snapsh
     'На проверке: 1',
     'Ошибки обработки: 1',
   ])
-    await expect(area.getByText(text, { exact: true })).toBeVisible();
+    await expect(
+      area.getByRole('group', { name: text, exact: true }).locator(':scope > summary .group-badge'),
+    ).toHaveText('1');
   const failed = area.getByRole('group', { name: /^Ошибки обработки/ });
   await expandGroup(failed);
   await expect(failed.getByText(/Причина неизвестна.*журналы службы модели/)).toBeVisible();
@@ -768,7 +770,9 @@ test('pair completion moves cards in two clients and progress survives reload an
     second.goto('/projects/demo/analysis'),
   ]);
   for (const page of [first, second])
-    await expect(analysisRegion(page).getByText('На проверке: 2', { exact: true })).toBeVisible();
+    await expect(
+      analysisRegion(page).getByRole('group', { name: 'На проверке: 2', exact: true }),
+    ).toBeVisible();
   await expect.poll(() => live.stats().waiting).toBeGreaterThanOrEqual(2);
   live.set(
     complete({
@@ -786,8 +790,10 @@ test('pair completion moves cards in two clients and progress survives reload an
   for (const page of [first, second]) {
     const area = analysisRegion(page);
     await expect(area.getByText('Обработано 1 из 2', { exact: true })).toBeVisible();
-    await expect(area.getByText('Возможные противоречия: 1', { exact: true })).toBeVisible();
-    await expect(area.getByText('На проверке: 1', { exact: true })).toBeVisible();
+    await expect(
+      area.getByRole('group', { name: 'Возможные противоречия: 1', exact: true }),
+    ).toBeVisible();
+    await expect(area.getByRole('group', { name: 'На проверке: 1', exact: true })).toBeVisible();
     const pending = area.getByRole('group', { name: /^На проверке/ });
     await expandGroup(pending);
     await expect(
@@ -818,8 +824,10 @@ test('pair completion moves cards in two clients and progress survives reload an
   for (const page of [first, second]) {
     const area = analysisRegion(page);
     await expect(area.getByText('Обработано 2 из 2', { exact: true })).toBeVisible();
-    await expect(area.getByText('Противоречий не обнаружено: 1', { exact: true })).toBeVisible();
-    await expect(area.getByText('На проверке: 0', { exact: true })).toBeVisible();
+    await expect(
+      area.getByRole('group', { name: 'Противоречий не обнаружено: 1', exact: true }),
+    ).toBeVisible();
+    await expect(area.getByRole('group', { name: 'На проверке: 0', exact: true })).toBeVisible();
     for (const name of [/^Возможные противоречия/, /^Противоречий не обнаружено/]) {
       const group = area.getByRole('group', { name });
       await expandGroup(group);
@@ -847,8 +855,10 @@ test('failed pair retry preserves completed cards and targets the same analysis'
   const area = analysisRegion(page);
   await expandGroup(area.getByRole('group', { name: /^Возможные противоречия/ }));
   await expandGroup(area.getByRole('group', { name: /^Ошибки обработки/ }));
-  await expect(area.getByText('Возможные противоречия: 1', { exact: true })).toBeVisible();
-  await expect(area.getByText('Ошибки обработки: 1', { exact: true })).toBeVisible();
+  await expect(
+    area.getByRole('group', { name: 'Возможные противоречия: 1', exact: true }),
+  ).toBeVisible();
+  await expect(area.getByRole('group', { name: 'Ошибки обработки: 1', exact: true })).toBeVisible();
   live.set(
     complete({
       status: 'running',
@@ -861,8 +871,10 @@ test('failed pair retry preserves completed cards and targets the same analysis'
     }),
   );
   await area.getByRole('button', { name: 'Повторить неудавшиеся пары', exact: true }).click();
-  await expect(area.getByText('Возможные противоречия: 1', { exact: true })).toBeVisible();
-  await expect(area.getByText('На проверке: 1', { exact: true })).toBeVisible();
+  await expect(
+    area.getByRole('group', { name: 'Возможные противоречия: 1', exact: true }),
+  ).toBeVisible();
+  await expect(area.getByRole('group', { name: 'На проверке: 1', exact: true })).toBeVisible();
   await expect(area.getByRole('article', { name: 'Пара 1', exact: true })).toHaveCount(1);
   expect(live.stats().starts).toBe(0);
   expect(live.stats().retries).toBe(1);
@@ -917,8 +929,10 @@ test('large groups use global coverage and append bounded cursor batches', async
   await page.goto('/projects/demo/analysis?listMode=pages&page=2');
   const area = analysisRegion(page);
   await expect(area.getByText('Обработано 45 из 4950', { exact: true })).toBeVisible();
-  await expect(area.getByText('Противоречий не обнаружено: 45', { exact: true })).toBeVisible();
-  await expect(area.getByText('На проверке: 4905', { exact: true })).toBeVisible();
+  await expect(
+    area.getByRole('group', { name: 'Противоречий не обнаружено: 45', exact: true }),
+  ).toBeVisible();
+  await expect(area.getByRole('group', { name: 'На проверке: 4905', exact: true })).toBeVisible();
   await expect(
     area.getByText(
       'Переиспользовано: 30; проверено заново: 15; ожидает: 4905; в работе: 0; ошибок: 0.',
@@ -1321,7 +1335,7 @@ test('historical failures cannot retry work after a newer run exists', async ({ 
   const retry = area.getByRole('button', { name: 'Повторить неудавшиеся пары', exact: true });
   await expect(retry).toHaveCount(0);
   await area.getByRole('combobox', { name: 'История запусков' }).selectOption('old');
-  await expect(area.getByText('Ошибки обработки: 1', { exact: true })).toBeVisible();
+  await expect(area.getByRole('group', { name: 'Ошибки обработки: 1', exact: true })).toBeVisible();
   await expect(retry).toHaveCount(0);
   await area.getByRole('combobox', { name: 'История запусков' }).selectOption('');
   await expect(retry).toHaveCount(0);

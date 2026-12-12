@@ -9,6 +9,7 @@ import {
   type TestCaseAssistanceCitationFieldsFragment,
 } from '../../../../lib/ui';
 import { useCapabilities } from '../../../components/Access';
+import { GroupSummary } from '../../../components/GroupSummary';
 import { RequirementLabel } from '../RequirementIdentifiers';
 
 type Assistance = RequestTestCaseAssistanceMutation['requestTestCaseAssistance'];
@@ -68,8 +69,10 @@ export function TestCaseAssistant({
   }
 
   return (
-    <details>
-      <summary>{t(locale, drafting ? 'testAssistant.draft' : 'testAssistant.review')}</summary>
+    <details className="data-group">
+      <GroupSummary icon="checklist">
+        {t(locale, drafting ? 'testAssistant.draft' : 'testAssistant.review')}
+      </GroupSummary>
       <form onSubmit={submit}>
         {drafting && (
           <label>

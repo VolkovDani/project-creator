@@ -60,6 +60,7 @@ function DiagramPreview({ source, locale, nodeActions }: Omit<ViewerProps, 'diag
   const [feedback, setFeedback] = useState('');
   const [copying, setCopying] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const viewport = useRef<HTMLElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -206,12 +207,11 @@ function DiagramPreview({ source, locale, nodeActions }: Omit<ViewerProps, 'diag
   }
 
   async function copyImage() {
-    if (!diagram || copying || loading) return;
+    if (!diagram || copying || loading || !viewport.current) return;
     closeMenu();
     setCopying(true);
     setFeedback('');
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
-    const image = diagramPng(diagram, bg);
+    const image = diagramPng(diagram, getComputedStyle(viewport.current).backgroundColor);
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
       setFeedback('mermaid.imageCopied');
@@ -280,6 +280,7 @@ function DiagramPreview({ source, locale, nodeActions }: Omit<ViewerProps, 'diag
         </details>
       </div>
       <section
+        ref={viewport}
         aria-label={t(locale, 'mermaid.viewport')}
         aria-busy={!diagram && loading}
         tabIndex={diagram ? 0 : undefined}

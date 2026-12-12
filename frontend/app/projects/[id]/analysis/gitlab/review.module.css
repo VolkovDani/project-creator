@@ -6,14 +6,18 @@
 }
 
 .summary {
-  background: var(--surface-subtle);
-  padding: var(--space-3);
-  border-radius: var(--radius-control);
+  background: var(--md-container);
+  padding: var(--space-4);
+  border-radius: var(--md-corner-medium);
   overflow-wrap: anywhere;
 }
 
 .summary strong {
   display: block;
+  font-size: var(--text-small);
+  font-weight: 550;
+  color: var(--md-on-surface-variant);
+  margin-bottom: var(--space-1);
 }
 
 .dates {
@@ -53,9 +57,9 @@
 
 .quote {
   margin: 0;
-  background: var(--surface-subtle);
-  border-radius: var(--radius-control);
-  padding: var(--space-3);
+  background: var(--md-container-high);
+  border-radius: var(--md-corner-medium);
+  padding: var(--space-4);
 }
 
 .proposal {

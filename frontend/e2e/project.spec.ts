@@ -137,7 +137,9 @@ test('create a project and open it after reload', async ({ page }) => {
   await expect(reason).toHaveAttribute('aria-invalid', 'true');
   await reason.fill('Уточнить сроки');
   await page.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
-  await expect(details.getByRole('definition').filter({ hasText: /^2$/ })).toBeVisible();
+  await expect(
+    details.locator(':scope > dl').getByRole('definition').filter({ hasText: /^2$/ }),
+  ).toBeVisible();
   await other.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
   await expect(
     other.getByRole('dialog').getByText('Требование изменилось или недоступно. Обновите данные.'),
@@ -151,7 +153,9 @@ test('create a project and open it after reload', async ({ page }) => {
     .getByRole('button', { name: 'Сохранить черновик поверх актуальной версии' })
     .click();
   await other.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(otherDetails.getByRole('definition').filter({ hasText: /^3$/ })).toBeVisible();
+  await expect(
+    otherDetails.locator(':scope > dl').getByRole('definition').filter({ hasText: /^3$/ }),
+  ).toBeVisible();
   await page.reload();
   await expect(details.getByText('Мой черновик', { exact: true })).toBeVisible();
   const history = details.getByRole('group', { name: 'История текста требования' });
@@ -337,7 +341,9 @@ test('two tabs receive project and requirement invalidations without reload', as
   await archive.locator('summary').click();
   await archive.getByRole('button', { name: 'Changed in another tab', exact: true }).click();
   await watcherDetails.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(details.getByRole('definition').filter({ hasText: /^2$/ })).toBeVisible({
+  await expect(
+    details.locator(':scope > dl').getByRole('definition').filter({ hasText: /^2$/ }),
+  ).toBeVisible({
     timeout: 15000,
   });
   await watcherList.getByRole('button', { name: 'Changed in another tab', exact: true }).click();

@@ -28,6 +28,7 @@ import { useCapabilities } from '../../components/Access';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
+import { Button } from '../../components/ui';
 import { VirtualList } from '../../components/VirtualList';
 import ProjectSearch from './RagTools';
 import RequirementConfirmation from './RequirementConfirmation';
@@ -530,8 +531,7 @@ export default function Requirements({
           {t(locale, 'gitlab.title')}
         </Link>
         {canEdit && (
-          <button
-            type="button"
+          <Button
             id="requirement-entry"
             aria-haspopup="dialog"
             ref={addTrigger}
@@ -544,7 +544,7 @@ export default function Requirements({
             }}
           >
             {t(locale, 'requirements.add')}
-          </button>
+          </Button>
         )}
       </header>
       <ProjectSearch
@@ -729,10 +729,11 @@ export default function Requirements({
       <div className={styles.workspace}>
         <div className={styles.listPane}>
           <Group
+            icon="requirements"
             anchorId="requirements-list"
             id={`${projectId}:requirements`}
             title={t(locale, 'ui.requirementsGroup')}
-            summary={t(locale, 'list.total', { total: infinite.totalCount })}
+            badge={loaded ? t(locale, 'list.total', { total: infinite.totalCount }) : undefined}
             defaultOpen
           >
             {loaded && rows.length === 0 && <p>{t(locale, 'requirements.empty')}</p>}
@@ -749,6 +750,7 @@ export default function Requirements({
             <LoadMore locale={locale} {...infinite} loadMore={more} />
           </Group>
           <Group
+            icon="history"
             id={`${projectId}:archive`}
             anchorId="requirements-archive"
             title={t(locale, 'requirements.archiveTitle')}

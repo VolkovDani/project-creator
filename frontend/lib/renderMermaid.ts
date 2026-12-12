@@ -100,7 +100,7 @@ export function renderMermaid(source: string, dark: boolean, signal: AbortSignal
         FORBID_ATTR: ['href', 'xlink:href', 'src', 'data-diagram-node'],
         RETURN_DOM_FRAGMENT: true,
       });
-      const element = fragment.firstElementChild;
+      const element = fragment?.firstElementChild;
       if (!(element instanceof SVGSVGElement)) throw new Error('Missing Mermaid SVG');
       const { width, height } = element.viewBox.baseVal;
       if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {

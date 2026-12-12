@@ -9,8 +9,8 @@ with Linux containers, is required. Go and Node.js are not needed on the host to
 run the application. Run commands from the repository root. The default services are PostgreSQL, backend and frontend. A device override adds the bundled Ollama runtime.
 
 The configuration pins Go 1.27.4, Bun 1.4.5 on Alpine 3.23 for the frontend,
-Node.js 26.13.1 for the model-info tool, PostgreSQL 16 with pgvector 0.8.7, and
-Ollama 0.40.18. Models are downloaded separately:
+Node.js 26.14.0 for the model-info tool, PostgreSQL 16 with pgvector 0.8.7, and
+Ollama 0.40.21. Models are downloaded separately:
 
 | Purpose | Model | Weight download size |
 | --- | --- | --- |
@@ -178,22 +178,22 @@ is confirmed by a separate real `setup`/`up` run.
 
 | CLI mode | Device and runtime | Setup / status |
 | --- | --- | --- |
-| `cpu` | Ollama 0.40.18 on CPU | Baseline option; no GPU required. |
-| `arc` | Intel Arc dGPU/iGPU, including Core Ultra 7 268V; Ollama 0.40.18/Vulkan | Intel Linux graphics, access to `/dev/dri`; [Arc guide](intel-arc.en.md). Intel ICD is isolated from AMD/NVIDIA. New selection logic checked with tests without a GPU. |
-| `nvidia` | Supported NVIDIA GPU; Ollama 0.40.18/CUDA | NVIDIA driver and Container Toolkit, `nvidia-smi`; hardware check of the new CLI integration not yet completed. |
-| `amd` (ROCm) | Only AMD dGPU/iGPU in the Ollama 0.40.18 matrix; `ollama/ollama:0.40.18-rocm` | ROCm 7, `rocminfo`, `/dev/kfd` and `/dev/dri`. Strict GFX target check; hardware acceptance not performed. |
-| `amd-vulkan` (RADV) | AMD dGPU/iGPU with working Vulkan; Ollama 0.40.18 + Mesa RADV | `amdgpu`, available `/dev/dri/renderD*`, and Vulkan support in the driver. ROCm and `/dev/kfd` are not required. The profile enables integrated GPUs and defaults to Vulkan device 0. See the Radeon 780M checks below. |
+| `cpu` | Ollama 0.40.21 on CPU | Baseline option; no GPU required. |
+| `arc` | Intel Arc dGPU/iGPU, including Core Ultra 7 268V; Ollama 0.40.21/Vulkan | Intel Linux graphics, access to `/dev/dri`; [Arc guide](intel-arc.en.md). Intel ICD is isolated from AMD/NVIDIA. New selection logic checked with tests without a GPU. |
+| `nvidia` | Supported NVIDIA GPU; Ollama 0.40.21/CUDA | NVIDIA driver and Container Toolkit, `nvidia-smi`; hardware check of the new CLI integration not yet completed. |
+| `amd` (ROCm) | Only AMD dGPU/iGPU in the Ollama 0.40.21 matrix; `ollama/ollama:0.40.21-rocm` | ROCm 7, `rocminfo`, `/dev/kfd` and `/dev/dri`. Strict GFX target check; hardware acceptance not performed. |
+| `amd-vulkan` (RADV) | AMD dGPU/iGPU with working Vulkan; Ollama 0.40.21 + Mesa RADV | `amdgpu`, available `/dev/dri/renderD*`, and Vulkan support in the driver. ROCm and `/dev/kfd` are not required. The profile enables integrated GPUs and defaults to Vulkan device 0. See the Radeon 780M checks below. |
 | `npu` | Intel NPU; OpenVINO GenAI, embeddings on CPU | Fixed hardware examples pass on Core Ultra 7 268V; results and limitations are in the [NPU guide](intel-npu.en.md). |
 
 **Operation on every AMD GPU or Ryzen APU cannot be guaranteed.** For ROCm,
 check the model, OS, and driver in the [AMD matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html)
-and [Ollama 0.40.18 matrix](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
+and [Ollama 0.40.21 matrix](https://github.com/ollama/ollama/blob/v0.40.21/docs/gpu.mdx).
 Even if a newer ROCm version supports an iGPU, that does not automatically extend
 the capabilities of the pinned Ollama container. ROCm example:
 `./project-creator setup --device amd --gpu-id GPU-...`, where the UUID comes from
 `rocminfo`. The CLI accepts targets `gfx908`, `gfx90a`, `gfx942`, `gfx950`,
 `gfx1030`, `gfx1100`, `gfx1101`, `gfx1102`, `gfx1150`, `gfx1151`, `gfx1200`,
-`gfx1201` from the [Ollama v0.40.18 matrix](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
+`gfx1201` from the [Ollama v0.40.21 matrix](https://github.com/ollama/ollama/blob/v0.40.21/docs/gpu.mdx).
 This is the upstream matrix, not a list of video cards tested by this project.
 Unknown targets are rejected; `HSA_OVERRIDE_GFX_VERSION` is not used.
 

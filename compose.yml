@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
   ollama:
     profiles: [tools]
-    image: ollama/ollama:0.40.18
+    image: ollama/ollama:0.40.21
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
       OLLAMA_NO_CLOUD: '1'
@@ -54,7 +54,7 @@ services:
       PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE: ${PROJECT_CREATOR_RECORD_CLASSIFIER_PROFILE:-}
       PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL: ${PROJECT_CREATOR_RECORD_CLASSIFIER_MODEL:-}
       PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST: ${PROJECT_CREATOR_RECORD_CLASSIFIER_DIGEST:-}
-      PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION: "0.40.18"
+      PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION: "0.40.21"
       PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION: ${PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION:-}
       PROJECT_CREATOR_RECORD_CLASSIFIER_URL: ${PROJECT_CREATOR_RECORD_CLASSIFIER_URL:-}
       PROJECT_CREATOR_EMBEDDING_RUNTIME: ${PROJECT_CREATOR_EMBEDDING_RUNTIME:-}
@@ -115,7 +115,7 @@ services:
       start_period: 15s
     restart: unless-stopped
   model-info:
-    image: node:26.13.1-bookworm-slim
+    image: node:26.14.0-bookworm-slim
     profiles: [tools]
     depends_on:
       ollama:

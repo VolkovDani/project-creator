@@ -157,7 +157,7 @@ class BenchmarkTest(unittest.TestCase):
             try:
                 path = Path(temp, 'frozen.json')
                 path.write_text(json.dumps(self.corpus), encoding='utf-8')
-                for version in ('0.40.16', '0.40.18', '0.40.19'):
+                for version in ('0.40.16', '0.40.18', '0.40.21', '0.40.19'):
                     calls.clear()
                     server.runtime_version = version
                     result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/classification-evaluator.py'),

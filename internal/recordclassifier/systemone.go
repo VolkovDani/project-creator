@@ -105,7 +105,7 @@ func NewSystemOne(base, model, digest, version string) (*Adapter, error) {
 	if version == "" {
 		version = "0.40.16"
 	}
-	if version != "0.40.16" && version != "0.40.18" {
+	if !slices.Contains([]string{"0.40.16", "0.40.18", "0.40.21"}, version) {
 		return nil, errors.New("unsupported Ollama version for record classification")
 	}
 	a, err := newAdapter(base, model, digest, "", version)

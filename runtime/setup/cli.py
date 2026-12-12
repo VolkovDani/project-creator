@@ -1031,9 +1031,13 @@ class Installer:
             digest = runtime.profile_id(current)
             if manifest == current and saved == digest:
                 return
-            # Also recognizes a retry after the manifest write but before the digest write.
-            legacy = dict(manifest, runtime=runtime.LEGACY_VERSIONS)
-            if runtime.profile_id(legacy) != saved:
+            # An interrupted upgrade can leave the manifest ahead of its saved digest.
+            index = runtime.SUPPORTED_VERSIONS.index(manifest['runtime'])
+            for versions in runtime.SUPPORTED_VERSIONS[:index+1]:
+                legacy = dict(manifest, runtime=versions)
+                if runtime.profile_id(legacy) == saved:
+                    break
+            else:
                 raise ValueError('manifest differs from the saved profile')
             runtime.verify_model(model, current)
         except (OSError, ValueError) as error:

@@ -480,12 +480,25 @@ class NPUProfileUpgradeTests(InstallerTestCase):
             (self.model/name).write_bytes(b'original')
         self.original = runtime.create_manifest(self.model, 'example', 'b'*40, 'license',
                                                 'historic export', 1024, 256)
-        self.original['runtime'] = dict(self.original['runtime'], numpy='2.5.4')
         self.manifest = self.app.npu/'profile.json'
         self.profile = self.app.npu/'profile.sha256'
-        self.manifest.write_bytes(runtime.canonical(self.original))
-        self.old_id = runtime.profile_id(self.original)
+        self.save_original('2.5.4')
+
+    def save_original(self, numpy):
+        self.original['runtime'] = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
+                                    'openvino-tokenizers': '2026.4.1.0', 'numpy': numpy,
+                                    'openvino-telemetry': '2025.2.0'}
+        self.manifest.write_bytes(self.runtime.canonical(self.original))
+        self.old_id = self.runtime.profile_id(self.original)
         self.profile.write_text(self.old_id)
+
+    def assert_upgraded(self):
+        updated = self.runtime.strict_json(self.manifest.read_bytes())
+        self.assertEqual(updated, dict(self.original, runtime=self.runtime.VERSIONS))
+        self.assertEqual(self.profile.read_text().strip(), self.runtime.profile_id(updated))
+        self.assertNotEqual(self.old_id, self.runtime.profile_id(updated))
+        archived = self.app.npu/'profiles'/(self.old_id+'.json')
+        self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
 
     def test_existing_export_is_upgraded_in_setup(self):
         with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'check_models'), \
@@ -494,13 +507,12 @@ class NPUProfileUpgradeTests(InstallerTestCase):
                 patch.object(self.app, 'download_npu', side_effect=AssertionError), patch.object(self.app, 'up'):
             self.app.setup('npu', switch=True)
             environments.assert_called_once_with(prepare_export=False)
-        updated = self.runtime.strict_json(self.manifest.read_bytes())
-        self.assertEqual(updated, dict(self.original, runtime=self.runtime.VERSIONS))
-        self.assertEqual(self.profile.read_text().strip(), self.runtime.profile_id(updated))
-        self.assertNotEqual(self.old_id, self.runtime.profile_id(updated))
-        archived = self.app.npu/'profiles'/(self.old_id+'.json')
-        self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
+        self.assert_upgraded()
 
+    def test_upgrade_from_previous_openvino_with_current_numpy(self):
+        self.save_original('2.5.5')
+        self.app.export_npu()
+        self.assert_upgraded()
 
     def test_upgrade_with_python_310_hashlib(self):
         # The host installer can run on Python 3.10, before hashlib.file_digest.
@@ -523,10 +535,25 @@ class NPUProfileUpgradeTests(InstallerTestCase):
         self.assertEqual(self.profile.read_text(), self.old_id)
 
     def test_interrupted_upgrade_recovers_the_profile_digest(self):
-        self.manifest.write_bytes(self.runtime.canonical(dict(self.original, runtime=self.runtime.VERSIONS)))
+        for numpy in ('2.5.4', '2.5.5'):
+            with self.subTest(numpy=numpy):
+                self.save_original(numpy)
+                self.manifest.write_bytes(self.runtime.canonical(dict(self.original, runtime=self.runtime.VERSIONS)))
+                self.app.export_npu()
+                self.assert_upgraded()
+
+    def test_interrupted_numpy_upgrade_can_continue_to_current_openvino(self):
+        intermediate = dict(self.original, runtime=dict(self.original['runtime'], numpy='2.5.5'))
+        self.manifest.write_bytes(self.runtime.canonical(intermediate))
         self.app.export_npu()
-        self.assertEqual(self.profile.read_text().strip(),
-                         self.runtime.profile_id(self.runtime.strict_json(self.manifest.read_bytes())))
+        self.assert_upgraded()
+
+    def test_later_profile_digest_does_not_authorize_an_older_manifest(self):
+        later = dict(self.original, runtime=dict(self.original['runtime'], numpy='2.5.5'))
+        self.profile.write_text(self.runtime.profile_id(later))
+        with self.assertRaises(cli.Failure):
+            self.app.export_npu()
+        self.assertEqual(self.runtime.strict_json(self.manifest.read_bytes()), self.original)
 
     def test_new_export_command_uses_the_copied_freeze_for_package_versions(self):
         self.app.config.state['source'] = {'revision': 'b'*40}

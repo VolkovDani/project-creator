@@ -3,6 +3,61 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type GitLabReviewPage struct {
+	Warning    string
+	Configured bool
+	Sources    []string
+	Schedule   string
+	Status     string
+	LastRun    string
+	Checked    int32
+	Failed     int32
+	Created    int32
+	Items      []*GitLabReview
+	PageInfo   *PageInfo
+}
+type GitLabReview struct {
+	ID        graphql.ID
+	Issue     string
+	Title     string
+	Url       string
+	CheckedAt string
+	UpdatedAt string
+	Verdict   string
+	Question  string
+	Conflicts []*GitLabConflict
+	Proposals []*GitLabProposal
+}
+type GitLabConflict struct {
+	RequirementId    graphql.ID
+	Identifier       string
+	Version          int32
+	RequirementQuote string
+	Explanation      string
+	Quote            string
+	Url              string
+}
+type GitLabProposal struct {
+	ID            graphql.ID
+	Status        string
+	Text          string
+	Quote         string
+	Url           string
+	Question      string
+	RequirementId *graphql.ID
+}
+type GitLabDecisionInput struct {
+	ProjectId     graphql.ID
+	ReviewId      graphql.ID
+	ProposalId    graphql.ID
+	Decision      string
+	Text          *string
+	RequirementId *graphql.ID
+}
+type GitLabAction struct {
+	Status      string
+	FieldErrors []*FieldError
+}
 type TestCaseImpactCase struct {
 	ID    graphql.ID
 	Title string
@@ -605,6 +660,11 @@ type EffectiveRequirementRevisionPayload struct {
 	Source      *TestCaseSource
 	FieldErrors []*FieldError
 }
+type GitLabReviewsArgs struct {
+	ProjectId graphql.ID
+	First     *int32
+	After     *string
+}
 type RequirementIdentifiersArgs struct {
 	ProjectId graphql.ID
 	Ids       []graphql.ID
@@ -818,6 +878,13 @@ type ProjectsArgs struct {
 type ProjectsConnectionArgs struct {
 	First *int32
 	After *string
+}
+type StartGitLabReviewArgs struct {
+	ProjectId graphql.ID
+	Issue     *string
+}
+type DecideGitLabProposalArgs struct {
+	Input GitLabDecisionInput
 }
 type SetRequirementIdentifierArgs struct {
 	Input SetRequirementIdentifierInput

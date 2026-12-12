@@ -27,6 +27,7 @@
     "RetryClassification"
   ],
   "external-proposals": ["ExternalProposals"],
+  "gitlab": ["GitLabReviews", "StartGitLabReview", "DecideGitLabProposal"],
   "glossary": [
     "GlossaryList",
     "GlossaryTermsByIds",

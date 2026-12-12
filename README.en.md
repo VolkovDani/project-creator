@@ -47,6 +47,7 @@ Start it again with `./project-creator up`.
 
 ## Documentation
 
+- [Nightly GitLab issue reviews and token permissions](docs/gitlab-reviews.md)
 - [Installation and troubleshooting](docs/setup-cli.en.md) · [Install with an AI assistant](docs/ai-installation.md)
 - [Manual Docker Compose setup, updates, and backups](docs/compose.md)
 - [Requirement search, indexing, and analysis](docs/requirement-analysis.md)

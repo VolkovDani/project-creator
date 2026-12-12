@@ -1,3 +1,10 @@
+type GitLabReviewPage { warning: String! configured: Boolean! sources: [String!]! schedule: String! status: String! lastRun: String! checked: Int! failed: Int! created: Int! items: [GitLabReview!]! pageInfo: PageInfo! }
+type GitLabReview { id: ID! issue: String! title: String! url: String! checkedAt: String! updatedAt: String! verdict: String! question: String! conflicts: [GitLabConflict!]! proposals: [GitLabProposal!]! }
+type GitLabConflict { requirementId: ID! identifier: String! version: Int! requirementQuote: String! explanation: String! quote: String! url: String! }
+type GitLabProposal { id: ID! status: String! text: String! quote: String! url: String! question: String! requirementId: ID }
+input GitLabDecisionInput { projectId: ID! reviewId: ID! proposalId: ID! decision: String! text: String requirementId: ID }
+type GitLabAction { status: String! fieldErrors: [FieldError!]! }
+
 enum TestCaseImpactDecision { APPROVE REJECT }
 type TestCaseImpactCase { id: ID! title: String! }
 type TestCaseImpactCitation { requirementId: ID! version: Int! start: Int! end: Int! quote: String! }
@@ -104,6 +111,8 @@ input SetEffectiveRequirementRevisionInput { projectId: ID! requirementId: ID! v
 type EffectiveRequirementRevisionPayload { source: TestCaseSource fieldErrors: [FieldError!]! }
 
 type Query {
+  gitLabReviews(projectId: ID! first: Int after: String): GitLabReviewPage!
+
   requirementIdentifiers(projectId: ID! ids: [ID!]!): [RequirementIdentifier!]!
   testCaseImpact(projectId: ID! id: ID!): TestCaseImpactReport
   chatModelLimits(projectId: ID!): ChatModelLimits!
@@ -123,6 +132,8 @@ classificationGroups(projectId: ID!): [ClassificationGroup!]!
 analysisDeletionRetentionDays: Int!
 analysisDefaultThreshold: Float! glossaryTermsByIds(projectId: ID! ids: [ID!]!): [GlossaryTerm!]! glossaryMentions(projectId: ID! termId: ID! first: Int after: String): GlossaryMentionPage! glossaryTermsConnection(projectId: ID! search: String! first: Int after: String): GlossaryTermsPage! glossaryCandidatesConnection(projectId: ID! first: Int after: String): GlossaryMatchesPage! requirementClassification(projectId: ID! requirementId: ID!): RequirementClassification requirementClassificationHistory(projectId: ID! requirementId: ID! limit: Int! offset: Int!): [RequirementClassification!]! classifiedRequirements(projectId: ID! semanticType: String representationType: String limit: Int! offset: Int!): [RequirementClassification!]!  glossaryCandidates(projectId: ID! limit: Int! offset: Int!): GlossaryCandidatePage!  glossaryTerms(projectId: ID! search: String! limit: Int! offset: Int!): [GlossaryTerm!]! requirementGlossary(projectId: ID! analysisId: ID requirementId: ID! version: Int!): RequirementGlossary  failedRequirementSummaryCount(projectId: ID!): Int! requirementSummariesByIds(projectId: ID! requirementIds: [ID!]!): [RequirementSummary!]!  requirementIndexProgress(projectId: ID!): RequirementIndexProgress! projectAnalysis(projectId: ID! analysisId: ID): ProjectAnalysis projectAnalysisSummary(projectId: ID! analysisId: ID): ProjectAnalysisSummary analysisRunMetadata(projectId: ID! analysisId: ID!): AnalysisRunMetadata analysisPair(projectId: ID! analysisId: ID! pairId: ID!): AnalysisPair analysisPairs(projectId: ID! analysisId: ID! limit: Int! offset: Int! status: String! verdict: String!): [AnalysisPair!]! analysisPairsConnection(projectId: ID! analysisId: ID! first: Int after: String status: String verdict: String): AnalysisPairConnection! analysisHistory(projectId: ID! limit: Int! offset: Int!): [ProjectAnalysis!]! requirementIndex(projectId: ID! limit: Int! offset: Int!): [RequirementIndex!]! requirementIndexByIds(projectId: ID! requirementIds: [ID!]!): [RequirementIndex!]! searchRequirements(projectId: ID! text: String! limit: Int!): [RequirementSearchHit!]!  requirements(projectId: ID! limit: Int! offset: Int!): [Requirement!]! requirementsConnection(projectId: ID! archived: Boolean first: Int after: String match: String): RequirementConnection! project(id: ID!): Project projects(limit: Int! offset: Int!): [Project!]! projectsConnection(first: Int after: String): ProjectConnection! }
 type Mutation {
+  startGitLabReview(projectId: ID! issue: String): GitLabAction!
+  decideGitLabProposal(input: GitLabDecisionInput!): GitLabAction!
   setRequirementIdentifier(input: SetRequirementIdentifierInput!): RequirementPayload!
   startTestCaseImpact(projectId: ID! requirementId: ID! locale: String!): TestCaseImpactPayload!
   decideTestCaseImpactEdit(projectId: ID! reportId: ID! editId: ID! decision: TestCaseImpactDecision!): TestCaseImpactDecisionPayload!

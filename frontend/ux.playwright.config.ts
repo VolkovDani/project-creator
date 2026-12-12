@@ -10,6 +10,7 @@ export default defineConfig({
     'analysis.spec.ts',
     'analysis-live.spec.ts',
     'external-proposals.spec.ts',
+    'gitlab.spec.ts',
     'classification.spec.ts',
     'rag.spec.ts',
     'summaries.spec.ts',
@@ -34,6 +35,7 @@ export default defineConfig({
       testMatch: [
         'ux.spec.ts',
         'external-proposals.spec.ts',
+        'gitlab.spec.ts',
         'chat-model-limits.spec.ts',
         'test-cases.spec.ts',
         'test-case-impact.spec.ts',

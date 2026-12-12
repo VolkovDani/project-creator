@@ -140,6 +140,10 @@ func TestClearAICacheKeepsPreviewAndDeletionScoped(t *testing.T) {
 	check("1", "--section", "glossary-definitions", "--project-id", "p", "--yes")
 	check("1", "--group", "glossary", "--yes")
 	check("0", "--all")
+	exec(`INSERT INTO gitlab_review_cache(workspace,project_id,cache_key,result) VALUES ('a','p','test','{}')`)
+	check("1", "--all")
+	check("1", "--group", "gitlab")
+	check("1", "--section", "gitlab-issues", "--yes")
 	var invalidations int
 	if err := db.QueryRow(`SELECT count(*) FROM cache_events
 		WHERE keys && ARRAY['project:p:process-graph','project:q:process-graph']`).Scan(&invalidations); err != nil || invalidations != 2 {

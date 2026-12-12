@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import contract from '../../../../contracts/requirement.json';
@@ -523,6 +524,9 @@ export default function Requirements({
     <section className="ui-panel" aria-labelledby="requirements-heading">
       <header className={styles.heading}>
         <h2 id="requirements-heading">{t(locale, 'nav.requirements')}</h2>
+        <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/gitlab`}>
+          {t(locale, 'gitlab.title')}
+        </Link>
         <button
           type="button"
           id="requirement-entry"

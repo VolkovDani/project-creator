@@ -1,0 +1,29 @@
+query GitLabReviews($projectId: ID!, $after: String) {
+  gitLabReviews(projectId: $projectId, first: 20, after: $after) {
+    configured sources schedule status warning lastRun checked failed created
+    items {
+      id issue title url checkedAt updatedAt verdict question
+      conflicts {
+        requirementId identifier version requirementQuote explanation quote url
+      }
+      proposals {
+        id status text quote url question requirementId
+      }
+    }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+
+mutation StartGitLabReview($projectId: ID!, $issue: String) {
+  startGitLabReview(projectId: $projectId, issue: $issue) {
+    status
+    fieldErrors { path code messageKey params { key value } }
+  }
+}
+
+mutation DecideGitLabProposal($input: GitLabDecisionInput!) {
+  decideGitLabProposal(input: $input) {
+    status
+    fieldErrors { path code messageKey params { key value } }
+  }
+}

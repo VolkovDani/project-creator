@@ -2,9 +2,7 @@ package graph
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -129,12 +127,8 @@ func (r *Resolver) CreateRequirement(ctx context.Context, args CreateRequirement
 	if !exists {
 		return payload, nil
 	}
-	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return nil, err
-	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	p := &Requirement{ID: graphql.ID(hex.EncodeToString(id)), ProjectId: args.Input.ProjectId, Text: value, Version: 1, CreatedAt: now, UpdatedAt: now, Identifier: identifier}
+	p := &Requirement{ID: graphql.ID(requirement.NewID()), ProjectId: args.Input.ProjectId, Text: value, Version: 1, CreatedAt: now, UpdatedAt: now, Identifier: identifier}
 	if _, err := r.DB.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at,identifier) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now, identifier); err != nil {
 		return requirementWriteError(err)
 	}

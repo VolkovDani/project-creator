@@ -47,6 +47,7 @@ docker login dhi.io
 
 ## Документация
 
+- [Ночная проверка задач GitLab и права токена](docs/gitlab-reviews.ru.md)
 - [Установка и диагностика](docs/setup-cli.md) · [Установка с AI-ассистентом](docs/ai-installation.ru.md)
 - [Запуск вручную через Docker Compose, обновление и резервные копии](docs/compose.ru.md)
 - [Поиск, индексация и анализ требований](docs/requirement-analysis.ru.md)

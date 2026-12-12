@@ -12,6 +12,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
+	"github.com/VolkovDani/project-creator/internal/gitlabreview"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/processgraphcache"
@@ -32,6 +33,7 @@ import (
 )
 
 type Server struct {
+	gitLab             *gitlabreview.Service
 	stopHistoryCleanup func()
 	backgroundRuns     *processgraph.BackgroundRuns
 	classifications    *classification.Service
@@ -61,6 +63,7 @@ func NewWithSummaryProviders(path string, tokens map[string]string, embedder rag
 }
 
 type Config struct {
+	GitLab                       *gitlabreview.Config
 	InstallationOwnerWorkspace   string
 	Classifier                   classification.Classifier
 	Embedder                     rag.Embedder
@@ -160,6 +163,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	impactScanner := testcaseimpact.NewScanner(testcaseimpact.NewSQLScanReader(db), impactReports,
 		testcaseimpact.NewEmbeddingSearch(db, retriever, cfg.AICacheTTL), impactModel, cfg.AICacheTTL)
 	resolver := &graph.Resolver{
+		GitLab:        gitlabreview.New(db, cfg.InstallationOwnerWorkspace, cfg.GitLab, cfg.AICacheTTL),
 		ImpactReports: impactReports, ImpactScanner: impactScanner,
 		TestCaseAssistant: testcaseassistant.New(testcaseassistant.NewSQLBasisReader(db), assistantModel, testcaseassistant.NewSQLCache(db, cfg.AICacheTTL)),
 		DB:                db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
@@ -201,8 +205,9 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		return nil, errors.New("startup cache invalidation unavailable")
 	}
 	resolver.Explanations.Start(workspaces)
+	resolver.GitLab.Start()
 	h := &relay.Handler{Schema: schema}
-	return &Server{explanations: resolver.Explanations, stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return &Server{gitLab: resolver.GitLab, explanations: resolver.Explanations, stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql" && r.URL.Path != "/events" {
 			markRequestFailure(r, "route_not_found")
 			http.NotFound(w, r)
@@ -278,6 +283,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.h.ServeHTTP(w, r) }
 func (s *Server) Close() error {
 	s.stopHistoryCleanup()
+	s.gitLab.Close()
 	s.backgroundRuns.Close()
 	s.explanations.Close()
 	s.classifications.Close()

@@ -95,7 +95,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	gitLab, err := configuredGitLab(os.Getenv, generator)
+	if err != nil {
+		log.Fatal(err)
+	}
 	s, err := api.NewConfigured(path, map[string]string{token: "default"}, api.Config{
+		GitLab:   gitLab,
 		Embedder: embedder, Generator: generator, Summarizer: summarizer, Classifier: classifier,
 		InstallationOwnerWorkspace: "default", SummaryMinSourceChars: minSourceChars, DefaultAnalysisThreshold: threshold, AnalysisHistoryRetentionDays: retentionDays, AICacheTTL: cacheTTL,
 	})

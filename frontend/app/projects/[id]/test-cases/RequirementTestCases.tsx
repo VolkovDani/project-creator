@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { type RefObject, useEffect, useState } from 'react';
 import type { TestCaseCoverageInput } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
+import { useCapabilities } from '../../../components/Access';
 import ResourceState from '../../../components/ResourceState';
 import { impactHref } from './impact/impactHref';
 import { TestCaseList } from './TestCaseList';
@@ -23,16 +24,18 @@ export function RequirementPassageActions({
   version: number;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const [range, setRange] = useState<{ start: number; end: number }>();
   useEffect(() => {
+    if (!canEdit) return;
     function update() {
       const element = original.current?.querySelector<HTMLElement>('[data-glossary-text]');
       setRange(element ? sourceSelection(element, text) : undefined);
     }
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
-  }, [original, text]);
-  return range ? (
+  }, [canEdit, original, text]);
+  return canEdit && range ? (
     <SelectedPassage
       projectId={projectId}
       locale={locale}
@@ -70,6 +73,7 @@ export function RequirementTestCases({
   requirementId: string;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const { data, error, loading, reload } = useCaseSource(projectId, requirementId);
   const source = error ? undefined : data?.testCaseSource;
   return (
@@ -101,14 +105,15 @@ export function RequirementTestCases({
               {t(locale, 'testCases.current')}
             </Link>
           </p>
-          {!source.archived && source.effective && source.activationRevision > 1 && (
+          {canEdit && !source.archived && source.effective && source.activationRevision > 1 && (
             <p>
               <Link href={impactHref(projectId, requirementId)}>
                 {t(locale, 'caseImpact.title')}
               </Link>
             </p>
           )}
-          {!source.archived &&
+          {canEdit &&
+            !source.archived &&
             (source.effective ?? source.revision)?.semanticType === 'business_requirement' && (
               <CaseActions locale={locale} projectId={projectId} coverage={{ requirementId }} />
             )}

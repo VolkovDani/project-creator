@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
 import { type Locale, t } from '../../../../lib/i18n';
 import { DeleteTermDocument, type GlossaryFieldsFragment as Term } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import ConfirmationDialog from '../../../components/ConfirmationDialog';
 import GlossaryEditor from '../GlossaryEditor';
 import layout from '../requirements/requirements.module.css';
@@ -24,13 +25,14 @@ export function GlossaryDetails({
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  const { canEdit } = useCapabilities();
   const [editing, setEditing] = useState(false);
   const [mentions, setMentions] = useState(false);
   const [remove, setRemove] = useState<{ name: string; version: number }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
-  const hasActionDialog = editing || mentions || !!remove;
+  const hasActionDialog = mentions || (canEdit && (editing || !!remove));
 
   useEffect(() => {
     if (!narrow) return;
@@ -70,9 +72,11 @@ export function GlossaryDetails({
     <article className="card">
       <div className={layout.heading}>
         <h3>{term.name}</h3>
-        <button type="button" onClick={() => setEditing(true)}>
-          {t(locale, 'glossary.edit')}
-        </button>
+        {canEdit && (
+          <button type="button" onClick={() => setEditing(true)}>
+            {t(locale, 'glossary.edit')}
+          </button>
+        )}
       </div>
       {term.definition && (
         <>
@@ -107,16 +111,18 @@ export function GlossaryDetails({
       <button type="button" onClick={() => setMentions(true)}>
         {t(locale, 'glossary.mentions')}
       </button>
-      <button
-        className="destructive-action"
-        type="button"
-        onClick={() => {
-          setRemove({ name: term.name, version: term.version });
-          setError(false);
-        }}
-      >
-        {t(locale, 'requirements.delete')}
-      </button>
+      {canEdit && (
+        <button
+          className="destructive-action"
+          type="button"
+          onClick={() => {
+            setRemove({ name: term.name, version: term.version });
+            setError(false);
+          }}
+        >
+          {t(locale, 'requirements.delete')}
+        </button>
+      )}
     </article>
   );
 
@@ -140,7 +146,7 @@ export function GlossaryDetails({
       ) : (
         <div className={layout.detailPane}>{article}</div>
       )}
-      {editing && (
+      {canEdit && editing && (
         <GlossaryEditor
           draft={{ name: term.name, term }}
           projectId={projectId}
@@ -156,7 +162,7 @@ export function GlossaryDetails({
           onClose={() => setMentions(false)}
         />
       )}
-      {remove && (
+      {canEdit && remove && (
         <ConfirmationDialog
           title={t(locale, 'glossary.deleteQuestion', { name: remove.name })}
           confirmLabel={t(locale, 'glossary.confirmDelete')}

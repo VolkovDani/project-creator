@@ -24,6 +24,7 @@ import {
   SetRequirementIdentifierDocument,
 } from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
+import { useCapabilities } from '../../components/Access';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
@@ -58,6 +59,7 @@ export default function Requirements({
   locale: Locale;
   initial?: InitialRequirements;
 }) {
+  const { canEdit } = useCapabilities();
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
@@ -469,7 +471,7 @@ export default function Requirements({
           {t(locale, archiveError)}
         </p>
       )}
-      {archivedSelection ? (
+      {!canEdit ? null : archivedSelection ? (
         <>
           <button
             type="button"
@@ -527,21 +529,23 @@ export default function Requirements({
         <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/gitlab`}>
           {t(locale, 'gitlab.title')}
         </Link>
-        <button
-          type="button"
-          id="requirement-entry"
-          aria-haspopup="dialog"
-          ref={addTrigger}
-          disabled={busy}
-          onClick={() => {
-            setFailure(false);
-            setValidation(null);
-            setIdentifier('');
-            setAdding(true);
-          }}
-        >
-          {t(locale, 'requirements.add')}
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            id="requirement-entry"
+            aria-haspopup="dialog"
+            ref={addTrigger}
+            disabled={busy}
+            onClick={() => {
+              setFailure(false);
+              setValidation(null);
+              setIdentifier('');
+              setAdding(true);
+            }}
+          >
+            {t(locale, 'requirements.add')}
+          </button>
+        )}
       </header>
       <ProjectSearch
         projectId={projectId}
@@ -553,51 +557,53 @@ export default function Requirements({
           }
         }}
       />
-      <dialog
-        ref={createDialog}
-        aria-labelledby="requirement-create-title"
-        onCancel={(event) => {
-          event.preventDefault();
-          if (!busy) closeCreate();
-        }}
-      >
-        <h3 id="requirement-create-title">{t(locale, 'requirements.add')}</h3>
-        <form id="requirement-create-form" onSubmit={save} noValidate>
-          <label>
-            {t(locale, 'requirements.text')}
-            <textarea
-              disabled={busy}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              aria-invalid={adding && validation?.field === 'text'}
-              aria-describedby={
-                adding && validation?.field === 'text' ? 'requirement-create-error' : undefined
-              }
-            />
-          </label>
-          {identifierField(
-            'requirement-create-error',
-            adding && validation?.field === 'identifier',
-          )}
-          {adding && validation && (
-            <p id="requirement-create-error" role="alert" className="error">
-              {t(locale, validation.key, validation.params)}
-            </p>
-          )}
-          {adding && mutationFailure && (
-            <p role="alert" className="error">
-              {t(locale, 'requirements.error')}
-            </p>
-          )}
-          <button type="submit" disabled={busy}>
-            {t(locale, 'requirements.add')}
-          </button>
-          <button type="button" disabled={busy} onClick={closeCreate}>
-            {t(locale, 'requirements.cancel')}
-          </button>
-        </form>
-      </dialog>
-      {confirmation && (
+      {canEdit && (
+        <dialog
+          ref={createDialog}
+          aria-labelledby="requirement-create-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!busy) closeCreate();
+          }}
+        >
+          <h3 id="requirement-create-title">{t(locale, 'requirements.add')}</h3>
+          <form id="requirement-create-form" onSubmit={save} noValidate>
+            <label>
+              {t(locale, 'requirements.text')}
+              <textarea
+                disabled={busy}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                aria-invalid={adding && validation?.field === 'text'}
+                aria-describedby={
+                  adding && validation?.field === 'text' ? 'requirement-create-error' : undefined
+                }
+              />
+            </label>
+            {identifierField(
+              'requirement-create-error',
+              adding && validation?.field === 'identifier',
+            )}
+            {adding && validation && (
+              <p id="requirement-create-error" role="alert" className="error">
+                {t(locale, validation.key, validation.params)}
+              </p>
+            )}
+            {adding && mutationFailure && (
+              <p role="alert" className="error">
+                {t(locale, 'requirements.error')}
+              </p>
+            )}
+            <button type="submit" disabled={busy}>
+              {t(locale, 'requirements.add')}
+            </button>
+            <button type="button" disabled={busy} onClick={closeCreate}>
+              {t(locale, 'requirements.cancel')}
+            </button>
+          </form>
+        </dialog>
+      )}
+      {canEdit && confirmation && (
         <RequirementConfirmation
           action={confirmation.action}
           text={confirmation.text}
@@ -606,7 +612,7 @@ export default function Requirements({
           onConfirm={() => void changeArchive(confirmation, confirmation.action)}
         />
       )}
-      {editing && (
+      {canEdit && editing && (
         <dialog
           ref={dialogRef}
           aria-labelledby="requirement-edit-title"
@@ -719,7 +725,7 @@ export default function Requirements({
             {t(locale, 'ui.sourceNotFound')}
           </p>
         )}
-      <RetryFailedSummaries projectId={projectId} locale={locale} />
+      {canEdit && <RetryFailedSummaries projectId={projectId} locale={locale} />}
       <div className={styles.workspace}>
         <div className={styles.listPane}>
           <Group

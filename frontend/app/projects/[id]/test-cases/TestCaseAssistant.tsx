@@ -1,5 +1,4 @@
 'use client';
-
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { query } from '../../../../lib/client';
@@ -9,6 +8,7 @@ import {
   type RequestTestCaseAssistanceMutation,
   type TestCaseAssistanceCitationFieldsFragment,
 } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { RequirementLabel } from '../RequirementIdentifiers';
 
 type Assistance = RequestTestCaseAssistanceMutation['requestTestCaseAssistance'];
@@ -35,6 +35,7 @@ export function TestCaseAssistant({
   const [result, setResult] = useState<Assistance>();
   const [busy, setBusy] = useState(false);
   const [requestFailed, setRequestFailed] = useState(false);
+  if (!useCapabilities().canEdit) return null;
   const draft = result?.draft;
   const drafting = caseId === undefined;
 

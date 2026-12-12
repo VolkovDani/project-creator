@@ -7,6 +7,7 @@ export default defineConfig({
   testMatch: [
     'ssr.spec.ts',
     'ux.spec.ts',
+    'access.spec.ts',
     'analysis.spec.ts',
     'analysis-live.spec.ts',
     'external-proposals.spec.ts',
@@ -34,6 +35,7 @@ export default defineConfig({
       name: 'narrow',
       testMatch: [
         'ux.spec.ts',
+        'access.spec.ts',
         'external-proposals.spec.ts',
         'gitlab.spec.ts',
         'chat-model-limits.spec.ts',

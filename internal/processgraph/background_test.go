@@ -380,3 +380,42 @@ func awaitBackgroundGraph(t *testing.T, s *BackgroundRuns, check func(context.Co
 		}
 	}
 }
+
+func TestArchiveCancelsProjectGraphRuns(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	g := backgroundGenerator(func(ctx context.Context, req Request) (Suggestion, error) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return sampleRelation(req), nil // late success cannot publish
+	})
+	background := NewBackgroundRuns(g)
+	defer background.Close()
+	client := NewRunStore(g)
+	run, err := client.Start(t.Context(), sampleTarget, sampleRequest("source"), "original", false)
+	if err != nil || run.Status != "ready" {
+		t.Fatalf("client %+v %v", run, err)
+	}
+	if _, err = background.Start(t.Context(), sampleTarget, sampleRequest("source"), "original", false, stableGraphSnapshot); err != nil {
+		t.Fatal(err)
+	}
+	awaitGraphPhase(t, started, "start")
+	w, p := sampleTarget.Workspace, sampleTarget.Project
+	if background.Active(w, p) != 1 || client.Pending(w, p) != 1 {
+		t.Fatal("missing graph work")
+	}
+	background.CancelProject("other", p)
+	if background.Active(w, p) != 1 {
+		t.Fatal("cross-workspace cancellation")
+	}
+	background.CancelProject(w, p)
+	client.CancelProject(w, p)
+	awaitGraphPhase(t, stopped, "cancel")
+	if background.Active(w, p) != 0 || client.Pending(w, p) != 0 {
+		t.Fatal("cancelled graph work retained")
+	}
+	result, err := client.Advance(t.Context(), w, p, run.Run.ID, run.Run.Revision, stableGraphSnapshot)
+	if err != nil || result.Status != "not_found" {
+		t.Fatalf("resumed %+v %v", result, err)
+	}
+}

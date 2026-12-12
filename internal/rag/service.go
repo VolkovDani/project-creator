@@ -333,10 +333,9 @@ func (s *Service) indexLocked(ctx context.Context, workspace, project, requireme
 	var embeddings [][]float32
 	code := ""
 	item := queueItem{workspace: workspace, project: project, requirement: requirement, version: state.Version, source: source, profile: state.Profile, attempt: attempt}
-	current, checkErr := s.currentAttempt(embedCtx, item)
-	if checkErr != nil {
-		code = "EMBEDDING_FAILED"
-	} else if !current {
+	embedCtx, stop := s.watchAttempt(embedCtx, item)
+	defer stop()
+	if embedCtx.Err() != nil {
 		code = "SOURCE_CHANGED"
 	} else {
 		inferenceErr := s.withInference(embedCtx, false, func() error {

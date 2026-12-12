@@ -11,8 +11,10 @@ import {
 } from 'react';
 import { type Locale, t } from '../../../lib/i18n';
 import brandIcon from '../../../public/favicon-48x48.png';
+import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
 import { InterfacePreferences } from '../../components/LocaleProvider';
+import { UserMenu } from '../../components/UserMenu';
 import styles from './ProjectShell.module.css';
 import { ProjectSwitcher } from './ProjectSwitcher';
 
@@ -51,6 +53,7 @@ export function ProjectNavigation({
   base: string;
   pathname: string;
 }) {
+  const { gateway, canManage, canSetLimits } = useCapabilities();
   const mobile = useSyncExternalStore(listenViewport, mobileViewport, serverViewport);
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [help, setHelp] = useState<string | null>(null);
@@ -62,7 +65,8 @@ export function ProjectNavigation({
   const indexing = pathname === `${base}/indexing`;
   const history = pathname === `${base}/technical/analysis-history`;
   const tokenLimits = pathname === `${base}/technical/token-limits`;
-  const technicalChild = indexing || history || tokenLimits;
+  const administration = pathname.startsWith(`${base}/technical/administration`);
+  const technicalChild = indexing || history || tokenLimits || administration;
   const technical = pathname === `${base}/technical`;
 
   useEffect(() => {
@@ -190,7 +194,7 @@ export function ProjectNavigation({
             </>
           )}
         </div>
-        {!name && <InterfacePreferences />}
+        {(gateway || !name) && <UserMenu key={pathname} />}
       </div>
       {name && (
         <aside id="project-sidebar" ref={sidebar} hidden={!expanded} className={styles.sidebar}>
@@ -256,21 +260,34 @@ export function ProjectNavigation({
                         history ? 'page' : undefined,
                       )}
                     </li>
-                    <li>
-                      {sectionEntry(
-                        `${base}/technical/token-limits`,
-                        t(locale, 'chatLimits.title'),
-                        t(locale, 'chatLimits.sectionHelp'),
-                        'technical',
-                        tokenLimits ? 'page' : undefined,
-                      )}
-                    </li>
+                    {gateway && canManage && (
+                      <li>
+                        {sectionEntry(
+                          `${base}/technical/administration`,
+                          t(locale, 'access.administration'),
+                          t(locale, 'access.adminHelp'),
+                          'technical',
+                          administration ? 'page' : undefined,
+                        )}
+                      </li>
+                    )}
+                    {canSetLimits && (
+                      <li>
+                        {sectionEntry(
+                          `${base}/technical/token-limits`,
+                          t(locale, 'chatLimits.title'),
+                          t(locale, 'chatLimits.sectionHelp'),
+                          'technical',
+                          tokenLimits ? 'page' : undefined,
+                        )}
+                      </li>
+                    )}
                   </ul>
                 )}
               </li>
             </ul>
           </nav>
-          <InterfacePreferences />
+          {!gateway && <InterfacePreferences />}
         </aside>
       )}
       <main className={styles.document}>{children}</main>

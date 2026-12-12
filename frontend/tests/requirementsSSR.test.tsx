@@ -71,3 +71,37 @@ test('a direct requirement link selects and highlights the requested row in the 
   assert.ok(html.includes('<mark data-candidate="">Read</mark>'));
   assert.ok(!html.includes('id="requirement-one"'));
 });
+
+import { AccessContext } from '../app/components/Access.tsx';
+import Analysis from '../app/projects/[id]/Analysis.tsx';
+
+test('only editors of active projects can add requirements and run analysis', () => {
+  for (const [role, archived, canEdit] of [
+    ['viewer', false, false],
+    ['editor', false, true],
+    ['admin', true, false],
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <SearchParamsContext.Provider value={new URLSearchParams()}>
+        <AccessContext.Provider
+          value={{
+            access: {
+              gateway: true,
+              login: 'alice',
+              canCreateProjects: false,
+              systemAdmin: false,
+              revision: '1',
+            },
+            project: { id: 'demo', name: 'Demo', role, archived },
+          }}
+        >
+          <Requirements projectId="demo" projectName="Demo" locale="en" initial={null} />
+          <Analysis projectId="demo" defaultThreshold={0.8} locale="en" />
+        </AccessContext.Provider>
+      </SearchParamsContext.Provider>,
+    );
+    assert.equal(html.includes('id="requirement-entry"'), canEdit);
+    assert.equal(html.includes('id="requirement-create-form"'), canEdit);
+    assert.equal(html.includes(t('en', 'analysis.mode')), canEdit);
+  }
+});

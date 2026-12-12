@@ -37,6 +37,7 @@ import {
 } from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import { useResource } from '../../../lib/useResource';
+import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
@@ -595,6 +596,7 @@ export default function Analysis({
   onSource?: SourceHandler;
   historyView?: boolean;
 }) {
+  const { canEdit } = useCapabilities();
   const [run, setRun] = useState<LiveRun | null>();
   const runRef = useRef(run);
   runRef.current = run;
@@ -864,7 +866,7 @@ export default function Analysis({
         </>
       )}
       {(!historyView || run) && <p>{t(locale, 'analysis.disclaimer')}</p>}
-      {!historyView && (
+      {canEdit && !historyView && (
         <>
           <label>
             {t(locale, 'analysis.mode')}{' '}
@@ -981,7 +983,7 @@ export default function Analysis({
           <LoadMore locale={locale} {...historyList} loadMore={moreHistory} />
         </div>
       )}
-      {!historyView && run?.status === 'running' && (
+      {canEdit && !historyView && run?.status === 'running' && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('cancel')}>
           {t(locale, 'analysis.cancel')}
         </button>
@@ -995,7 +997,8 @@ export default function Analysis({
           {t(locale, 'analysis.refresh')}
         </button>
       )}
-      {historyView &&
+      {canEdit &&
+        historyView &&
         run &&
         (!selected || run.id === selected) &&
         (run.status === 'completed' || run.status === 'failed') && (
@@ -1006,7 +1009,7 @@ export default function Analysis({
             locale={locale}
           />
         )}
-      {retryable && (
+      {canEdit && retryable && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('retry')}>
           {t(locale, 'analysis.retryFailed')}
         </button>

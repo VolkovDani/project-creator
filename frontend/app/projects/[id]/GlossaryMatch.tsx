@@ -158,7 +158,8 @@ export default function GlossaryMatch({
                 {t(locale, 'glossary.definitionsRetry')}
               </button>
             )}
-            {mode === 'pinned' &&
+            {edit &&
+              mode === 'pinned' &&
               !loading &&
               !error &&
               terms.map((term) => (

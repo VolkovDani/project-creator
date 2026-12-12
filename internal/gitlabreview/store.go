@@ -14,7 +14,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/requirement"
 )
 
-func (s *Service) save(ctx context.Context, p string, report Report) (int32, error) {
+func (s *Service) save(ctx context.Context, p string, report Report, started time.Time) (int32, error) {
 	scope := s.scope(p)
 	snapshot := hash(report)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -22,6 +22,16 @@ func (s *Service) save(ctx context.Context, p string, report Report) (int32, err
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(724183092)`); err != nil {
+		return 0, err
+	}
+	var active bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gitlab_runs WHERE workspace=$1 AND project_id=$2 AND scope=$3 AND started_at=$4 AND status='running')`, s.owner, p, scope, started).Scan(&active); err != nil {
+		return 0, err
+	}
+	if !active {
+		return 0, context.Canceled
+	}
 	var prev Report
 	var raw []byte
 	var old string
@@ -245,6 +255,9 @@ func (s *Service) Decide(ctx context.Context, ws, p string, d Decision) (string,
 		return "", nil, err
 	}
 	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(724183092)`); err != nil {
+		return "", nil, err
+	}
 	var current bool
 	if err = tx.QueryRowContext(ctx, `SELECT current FROM gitlab_reviews WHERE id=$1 FOR UPDATE`, d.ReviewID).Scan(&current); err != nil {
 		return "", nil, err

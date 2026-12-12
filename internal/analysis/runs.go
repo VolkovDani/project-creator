@@ -132,34 +132,8 @@ func (s *Service) Cancel(ctx context.Context, workspace, project, id string) (Ru
 	if _, err = tx.ExecContext(ctx, `DELETE FROM analysis_replacements WHERE run_id=$1 AND successor_id IS NULL`, id); err != nil {
 		return Run{}, errStorage
 	}
-	if r.Status == "running" {
-		pipelineProcessed := 0
-		if r.ClassifierProfile != "" {
-			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM analysis_pairs WHERE run_id=$1 AND (status IN ('completed','failed','running') OR laya_status='running')`, id).Scan(&pipelineProcessed); err != nil {
-				return Run{}, errStorage
-			}
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE analysis_pairs SET laya_status=CASE WHEN laya_status IN ('pending','running') THEN 'failed' ELSE laya_status END,status='failed',error_code='CANCELLED' WHERE run_id=$1 AND status IN ('pending','running')`, id); err != nil {
-			return Run{}, errStorage
-		}
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM analysis_pairs WHERE run_id=$1 AND status='completed'`, id).Scan(&r.ProcessedPairs); err != nil {
-			return Run{}, errStorage
-		}
-		if r.ActivePairID != "" {
-			r.ProcessedPairs++
-		}
-		if r.ClassifierProfile != "" {
-			r.ProcessedPairs = pipelineProcessed
-		}
-		r.Status = "failed"
-		r.ErrorCode = "CANCELLED"
-		r.Stage = "finished"
-		r.Outcome = ""
-		r.ActivePairID = ""
-		r.workerID = ""
-		if _, err = tx.ExecContext(ctx, `UPDATE analysis_runs SET status='failed',error_code='CANCELLED',outcome='',stage='finished',active_pair_id='',worker_id='',processed_pairs=$4,completed_at=clock_timestamp() WHERE workspace=$1 AND project_id=$2 AND id=$3`, workspace, project, id, r.ProcessedPairs); err != nil {
-			return Run{}, errStorage
-		}
+	if err = cancelRun(ctx, tx, workspace, project, r); err != nil {
+		return Run{}, err
 	}
 	r, err = scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM analysis_runs WHERE workspace=$1 AND project_id=$2 AND id=$3`, workspace, project, id))
 	if err != nil {
@@ -184,6 +158,57 @@ func (s *Service) Cancel(ctx context.Context, workspace, project, id string) (Ru
 		return Run{}, err
 	}
 	return *r, nil
+}
+
+// CancelProject cancels the sole running analysis and any unconsumed
+// replacement in the same transaction that archives the project.
+func CancelProject(ctx context.Context, tx *sql.Tx, workspace, project string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM analysis_replacements q USING analysis_runs r WHERE q.run_id=r.id AND r.workspace=$1 AND r.project_id=$2 AND q.successor_id IS NULL`, workspace, project); err != nil {
+		return err
+	}
+	r := &Run{Status: "running"}
+	err := tx.QueryRowContext(ctx, `SELECT id,active_pair_id,classifier_profile FROM analysis_runs WHERE workspace=$1 AND project_id=$2 AND status='running' FOR UPDATE`, workspace, project).Scan(&r.ID, &r.ActivePairID, &r.ClassifierProfile)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return cancelRun(ctx, tx, workspace, project, r)
+}
+
+func cancelRun(ctx context.Context, tx *sql.Tx, workspace, project string, r *Run) error {
+	id := r.ID
+	if r.Status == "running" {
+		pipelineProcessed := 0
+		if r.ClassifierProfile != "" {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM analysis_pairs WHERE run_id=$1 AND (status IN ('completed','failed','running') OR laya_status='running')`, id).Scan(&pipelineProcessed); err != nil {
+				return errStorage
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE analysis_pairs SET laya_status=CASE WHEN laya_status IN ('pending','running') THEN 'failed' ELSE laya_status END,status='failed',error_code='CANCELLED' WHERE run_id=$1 AND status IN ('pending','running')`, id); err != nil {
+			return errStorage
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM analysis_pairs WHERE run_id=$1 AND status='completed'`, id).Scan(&r.ProcessedPairs); err != nil {
+			return errStorage
+		}
+		if r.ActivePairID != "" {
+			r.ProcessedPairs++
+		}
+		if r.ClassifierProfile != "" {
+			r.ProcessedPairs = pipelineProcessed
+		}
+		r.Status = "failed"
+		r.ErrorCode = "CANCELLED"
+		r.Stage = "finished"
+		r.Outcome = ""
+		r.ActivePairID = ""
+		r.workerID = ""
+		if _, err := tx.ExecContext(ctx, `UPDATE analysis_runs SET status='failed',error_code='CANCELLED',outcome='',stage='finished',active_pair_id='',worker_id='',processed_pairs=$4,completed_at=clock_timestamp() WHERE workspace=$1 AND project_id=$2 AND id=$3`, workspace, project, id, r.ProcessedPairs); err != nil {
+			return errStorage
+		}
+	}
+	return nil
 }
 
 func (s *Service) History(ctx context.Context, workspace, project string, limit, offset int) ([]Run, error) {

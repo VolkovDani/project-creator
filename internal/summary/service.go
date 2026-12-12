@@ -101,7 +101,7 @@ func (s *Service) Start(workspaces []string) error {
 		} else {
 			_, e = tx.ExecContext(s.ctx, `INSERT INTO summary_profiles VALUES($1,$2,$3) ON CONFLICT(workspace) DO UPDATE SET profile=excluded.profile,provenance=excluded.provenance`, w, s.Profile(), s.generator.Provenance())
 			if e == nil {
-				_, e = tx.ExecContext(s.ctx, `INSERT INTO requirement_summaries(workspace,project_id,requirement_id,version,profile,provenance,status) SELECT workspace,project_id,id,version,$2,$3,'queued' FROM active_requirements WHERE workspace=$1 ON CONFLICT(workspace,project_id,requirement_id,version,profile) DO UPDATE SET status='queued',text='',attempt='',error_code='',provenance=excluded.provenance WHERE requirement_summaries.status='stale'`, w, s.Profile(), s.generator.Provenance())
+				_, e = tx.ExecContext(s.ctx, `INSERT INTO requirement_summaries(workspace,project_id,requirement_id,version,profile,provenance,status) SELECT workspace,project_id,id,version,$2,$3,'queued' FROM work_requirements WHERE workspace=$1 ON CONFLICT(workspace,project_id,requirement_id,version,profile) DO UPDATE SET status='queued',text='',attempt='',error_code='',provenance=excluded.provenance WHERE requirement_summaries.status='stale'`, w, s.Profile(), s.generator.Provenance())
 			}
 		}
 		if e != nil {
@@ -266,7 +266,7 @@ func (s *Service) claim() (*job, error) {
 			return nil, e
 		}
 		j.attempt = hex.EncodeToString(b[:])
-		e = tx.QueryRowContext(s.ctx, `SELECT s.project_id,r.id,r.version,r.text FROM requirement_summaries s JOIN active_requirements r ON r.workspace=s.workspace AND r.project_id=s.project_id AND r.id=s.requirement_id AND r.version=s.version JOIN summary_profiles p ON p.workspace=s.workspace AND p.profile=s.profile WHERE s.workspace=$1 AND s.profile=$2 AND s.status='queued' ORDER BY s.created_at,s.requirement_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, w, s.Profile()).Scan(&j.project, &j.source.ID, &j.source.Version, &j.source.Text)
+		e = tx.QueryRowContext(s.ctx, `SELECT s.project_id,r.id,r.version,r.text FROM requirement_summaries s JOIN work_requirements r ON r.workspace=s.workspace AND r.project_id=s.project_id AND r.id=s.requirement_id AND r.version=s.version JOIN summary_profiles p ON p.workspace=s.workspace AND p.profile=s.profile WHERE s.workspace=$1 AND s.profile=$2 AND s.status='queued' ORDER BY s.created_at,s.requirement_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, w, s.Profile()).Scan(&j.project, &j.source.ID, &j.source.Version, &j.source.Text)
 		if e == sql.ErrNoRows {
 			continue
 		}
@@ -291,7 +291,7 @@ func (s *Service) claim() (*job, error) {
 }
 func (s *Service) owned(ctx context.Context, j *job) bool {
 	var ok bool
-	e := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM requirement_summaries s JOIN active_requirements r ON r.workspace=s.workspace AND r.project_id=s.project_id AND r.id=s.requirement_id AND r.version=s.version JOIN summary_profiles p ON p.workspace=s.workspace AND p.profile=s.profile WHERE s.workspace=$1 AND s.project_id=$2 AND s.requirement_id=$3 AND s.version=$4 AND s.profile=$5 AND s.attempt=$6 AND s.status='running' AND s.lease_until>clock_timestamp())`, j.workspace, j.project, j.source.ID, j.source.Version, j.profile, j.attempt).Scan(&ok)
+	e := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM requirement_summaries s JOIN work_requirements r ON r.workspace=s.workspace AND r.project_id=s.project_id AND r.id=s.requirement_id AND r.version=s.version JOIN summary_profiles p ON p.workspace=s.workspace AND p.profile=s.profile WHERE s.workspace=$1 AND s.project_id=$2 AND s.requirement_id=$3 AND s.version=$4 AND s.profile=$5 AND s.attempt=$6 AND s.status='running' AND s.lease_until>clock_timestamp())`, j.workspace, j.project, j.source.ID, j.source.Version, j.profile, j.attempt).Scan(&ok)
 	return e == nil && ok
 }
 func summaryErrorCode(err error) string {
@@ -343,6 +343,9 @@ func (s *Service) sourceProvenance(reason string) string {
 }
 
 func (s *Service) process(j *job) {
+	if !s.owned(s.ctx, j) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, 120*time.Second)
 	defer cancel()
 	watchDone := make(chan struct{})

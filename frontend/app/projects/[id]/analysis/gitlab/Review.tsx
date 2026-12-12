@@ -13,6 +13,7 @@ import {
   StartGitLabReviewDocument,
   type StartGitLabReviewMutation,
 } from '../../../../../lib/ui';
+import { useCapabilities } from '../../../../components/Access';
 import { RequirementLabel } from '../../RequirementIdentifiers';
 import { sourceHref } from '../../test-cases/testCaseResources';
 import styles from './review.module.css';
@@ -57,6 +58,7 @@ export function RunControls({
   locale,
   data,
 }: Project & { data: Omit<Page, 'items' | 'pageInfo'> }) {
+  const { canEdit } = useCapabilities();
   const { busy, error, submit } = useAction(locale);
   const [issue, setIssue] = useState('');
   const { checked, failed, created } = data;
@@ -92,30 +94,31 @@ export function RunControls({
       </div>
       {data.lastRun && <p>{t(locale, 'gitlab.counts', { checked, failed, created })}</p>}
       {data.warning && <p role="alert">{t(locale, `gitlab.warning.${data.warning}`)}</p>}
-      {data.configured ? (
-        <form
-          className={styles.run}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!running) void submit(start);
-          }}
-        >
-          <label>
-            {t(locale, 'gitlab.issue')}
-            <input
-              value={issue}
-              onChange={(event) => setIssue(event.target.value)}
-              disabled={running}
-              placeholder={t(locale, 'gitlab.all')}
-            />
-          </label>
-          <button type="submit" disabled={running}>
-            {t(locale, 'gitlab.run')}
-          </button>
-        </form>
-      ) : (
-        <p>{t(locale, 'gitlab.disabled')}</p>
-      )}
+      {canEdit &&
+        (data.configured ? (
+          <form
+            className={styles.run}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!running) void submit(start);
+            }}
+          >
+            <label>
+              {t(locale, 'gitlab.issue')}
+              <input
+                value={issue}
+                onChange={(event) => setIssue(event.target.value)}
+                disabled={running}
+                placeholder={t(locale, 'gitlab.all')}
+              />
+            </label>
+            <button type="submit" disabled={running}>
+              {t(locale, 'gitlab.run')}
+            </button>
+          </form>
+        ) : (
+          <p>{t(locale, 'gitlab.disabled')}</p>
+        ))}
       {error && <p role="alert">{error}</p>}
     </>
   );
@@ -167,6 +170,7 @@ function Proposal({
 }: Project & { reviewId: string; proposal: Review['proposals'][number] }) {
   const [text, setText] = useState(proposal.text);
   const [requirementId, setRequirementId] = useState(proposal.requirementId ?? '');
+  const { canEdit } = useCapabilities();
   const { busy, error, submit } = useAction(locale);
   const [textError] = validateRequirement(requirement, text).errors;
   function decide(decision: Decision) {
@@ -186,7 +190,7 @@ function Proposal({
       <h4>{t(locale, `gitlab.proposal.${proposal.status}`)}</h4>
       <Evidence locale={locale} source={proposal} />
       {proposal.question && <p className="user-content">{proposal.question}</p>}
-      {proposal.status === 'pending_review' ? (
+      {canEdit && proposal.status === 'pending_review' ? (
         <>
           <label>
             {t(locale, 'gitlab.text')}

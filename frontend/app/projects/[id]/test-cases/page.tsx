@@ -6,6 +6,7 @@ import { query } from '../../../../lib/client';
 import { type Locale, t } from '../../../../lib/i18n';
 import { ProjectTestCaseDocument, type TestCaseCoverageInput } from '../../../../lib/ui';
 import { useResource } from '../../../../lib/useResource';
+import { useCapabilities } from '../../../components/Access';
 import ResourceState from '../../../components/ResourceState';
 import { useProject } from '../ProjectShell';
 import { TestCaseDetails } from './TestCaseDetails';
@@ -17,7 +18,8 @@ export default function TestCasesPage() {
   const { project, locale } = useProject();
   const params = useSearchParams();
   const id = params.get('case');
-  const mode = params.get('mode');
+  const { canEdit } = useCapabilities();
+  const mode = canEdit ? params.get('mode') : null;
   const coverage = coverageFromParams(params);
   const editing = mode === 'edit' || mode === 'create';
   const attach = mode === 'attach' ? coverage : undefined;
@@ -32,11 +34,13 @@ export default function TestCasesPage() {
           ) : (
             <>
               <p>{t(locale, 'ui.test-casesHelp')}</p>
-              <p>
-                <Link href={caseHref(project.id, { mode: 'create' })}>
-                  {t(locale, 'testCases.create')}
-                </Link>
-              </p>
+              {canEdit && (
+                <p>
+                  <Link href={caseHref(project.id, { mode: 'create' })}>
+                    {t(locale, 'testCases.create')}
+                  </Link>
+                </p>
+              )}
             </>
           )}
           <TestCaseList projectId={project.id} locale={locale} attach={attach} />

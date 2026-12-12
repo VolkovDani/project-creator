@@ -1,9 +1,13 @@
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { getVariableValues, print } from 'graphql';
+import { gatewayHeaders } from './gateway';
 import { inputSchema } from './registry.generated';
 
 export class RequestFailure extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly projectDenied = false,
+  ) {
     super('Request failed');
   }
 }
@@ -11,7 +15,7 @@ export class RequestFailure extends Error {
 export async function execute<T, V>(
   document: TypedDocumentNode<T, V>,
   input: unknown,
-  options: { signal?: AbortSignal; snapshot?: boolean } = {},
+  options: { signal?: AbortSignal; snapshot?: boolean; source?: Pick<Headers, 'get'> } = {},
 ) {
   const operation = document.definitions.find((d) => d.kind === 'OperationDefinition');
   if (!operation || !input || typeof input !== 'object' || Array.isArray(input))
@@ -28,6 +32,8 @@ export async function execute<T, V>(
   if (!variableValues) throw new RequestFailure(400);
   const token = process.env.PROJECT_CREATOR_TOKEN;
   if (!token) throw new RequestFailure(503);
+  const gateway = gatewayHeaders(options.source);
+  if (!gateway) throw new RequestFailure(401);
   const body = JSON.stringify({
     query: print(document),
     operationName: operation.name?.value,
@@ -39,6 +45,7 @@ export async function execute<T, V>(
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
+      ...gateway,
       'content-type': 'application/json',
       authorization: `Bearer ${token}`,
       ...(options.snapshot ? { 'X-Project-Creator-Snapshot': '1' } : {}),
@@ -52,6 +59,8 @@ export async function execute<T, V>(
     await response.body?.cancel();
     throw new RequestFailure(
       response.status === 401 || response.status === 403 ? response.status : 502,
+      response.status === 403 &&
+        response.headers.get('x-project-creator-access-denied') === 'project',
     );
   }
   const payload = await response.json();

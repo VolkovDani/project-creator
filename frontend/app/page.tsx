@@ -8,5 +8,11 @@ export default async function Page() {
   const result = await snapshot(ProjectConnectionDocument, { first: 40, after: null }).catch(
     () => null,
   );
-  return <Home initial={result?.data.projectsConnection ?? null} cursor={result?.cursor} />;
+  return (
+    <Home
+      access={result?.data.currentAccess}
+      initial={result?.data.projectsConnection ?? null}
+      cursor={result?.cursor}
+    />
+  );
 }

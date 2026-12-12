@@ -5,6 +5,7 @@ import { query } from '../../../../lib/client';
 import { t } from '../../../../lib/i18n';
 import { requirementURL } from '../../../../lib/rag';
 import { GlossaryCandidatePagesDocument, GlossaryTermPagesDocument } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { DesignIcon } from '../../../components/DesignIcon';
 import Group from '../../../components/Group';
 import rowStyles from '../../../components/RecordIcons.module.css';
@@ -24,6 +25,7 @@ export default function GlossaryPage() {
 
 function Glossary() {
   const { project, locale } = useProject();
+  const { canEdit } = useCapabilities();
   const projectId = project.id;
   const tag = `project:${projectId}:glossary`;
   const reqTag = `project:${projectId}:requirements`;
@@ -71,9 +73,11 @@ function Glossary() {
       <section aria-labelledby="glossary-heading">
         <div className={layout.heading}>
           <h2 id="glossary-heading">{t(locale, 'nav.glossary')}</h2>
-          <button type="button" className="primary-action" onClick={() => setDraft({ name: '' })}>
-            {t(locale, 'glossary.new')}
-          </button>
+          {canEdit && (
+            <button type="button" className="primary-action" onClick={() => setDraft({ name: '' })}>
+              {t(locale, 'glossary.new')}
+            </button>
+          )}
         </div>
         <label className={styles.search}>
           {t(locale, 'glossary.search')}
@@ -151,25 +155,34 @@ function Glossary() {
             tags={[reqTag, tag]}
             load={scan}
             empty={t(locale, 'glossary.noCandidates')}
-            render={(c) => (
-              <article className="card" key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ name: c.name, variant: c.abbreviation, candidate: c })}
-                >
-                  {c.name ? `${c.name} (${c.abbreviation})` : c.abbreviation}
-                </button>
-                <p className="user-content">
-                  <CandidateExcerpt candidate={c} />
-                </p>
-                <Link href={requirementURL(projectId, c.sourceId, c)}>
-                  {t(locale, 'glossary.openMention')}
-                </Link>
-              </article>
-            )}
+            render={(c) => {
+              const label = c.name ? `${c.name} (${c.abbreviation})` : c.abbreviation;
+              return (
+                <article className="card" key={c.id}>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({ name: c.name, variant: c.abbreviation, candidate: c })
+                      }
+                    >
+                      {label}
+                    </button>
+                  ) : (
+                    <strong>{label}</strong>
+                  )}
+                  <p className="user-content">
+                    <CandidateExcerpt candidate={c} />
+                  </p>
+                  <Link href={requirementURL(projectId, c.sourceId, c)}>
+                    {t(locale, 'glossary.openMention')}
+                  </Link>
+                </article>
+              );
+            }}
           />
         </Group>
-        {draft && (
+        {canEdit && draft && (
           <GlossaryEditor
             draft={draft}
             projectId={projectId}

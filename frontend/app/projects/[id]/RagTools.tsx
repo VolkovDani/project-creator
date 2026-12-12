@@ -13,6 +13,7 @@ import {
   type SearchRequirementsQuery,
 } from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
+import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
 import { LoadMore } from '../../components/ListControls';
 import rowStyles from '../../components/RecordIcons.module.css';
@@ -50,6 +51,7 @@ export function RequirementIndexAction({
   busy?: string;
   index: (id: string) => Promise<void>;
 }) {
+  const { canIndex } = useCapabilities();
   const status = busy === requirementId ? 'running' : indexStatus(entry, version);
   return (
     <div className="muted">
@@ -62,16 +64,22 @@ export function RequirementIndexAction({
           )}
         </p>
       )}
-      <button
-        type="button"
-        disabled={!!busy || status === 'running'}
-        onClick={() => void index(requirementId)}
-      >
-        {t(
-          locale,
-          busy === requirementId ? 'rag.indexing' : status === 'failed' ? 'rag.retry' : 'rag.index',
-        )}
-      </button>
+      {canIndex && (
+        <button
+          type="button"
+          disabled={!!busy || status === 'running'}
+          onClick={() => void index(requirementId)}
+        >
+          {t(
+            locale,
+            busy === requirementId
+              ? 'rag.indexing'
+              : status === 'failed'
+                ? 'rag.retry'
+                : 'rag.index',
+          )}
+        </button>
+      )}
     </div>
   );
 }

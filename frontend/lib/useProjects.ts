@@ -1,12 +1,28 @@
+import { useCallback } from 'react';
 import { query } from './client';
-import { ProjectConnectionDocument, type ProjectConnectionQuery } from './ui';
+import {
+  ProjectConnectionDocument,
+  type ProjectConnectionQuery,
+  ProjectDetailDocument,
+} from './ui';
 import { useInfinite } from './useInfinite';
 
-async function loadProjects(after: string | null) {
-  return (await query(ProjectConnectionDocument, { first: 40, after })).projectsConnection;
-}
-
 export type ProjectPage = ProjectConnectionQuery['projectsConnection'];
-export function useProjects(initial?: ProjectPage | null) {
-  return useInfinite({ identity: 'projects', initial, tags: ['projects'], load: loadProjects });
+const listTags = ['projects', 'access'];
+export function loadProjectDetail(id: string) {
+  return query(ProjectDetailDocument, { id }, { tags: [`project:${id}`, 'access'] });
+}
+export async function loadProjectList(after: string | null, archived: boolean) {
+  return (
+    await query(ProjectConnectionDocument, { first: 40, after, archived }, { tags: listTags })
+  ).projectsConnection;
+}
+export function useProjects(initial?: ProjectPage | null, archived = false) {
+  const load = useCallback((after: string | null) => loadProjectList(after, archived), [archived]);
+  return useInfinite({
+    identity: archived ? 'projects:archive' : 'projects',
+    initial,
+    tags: listTags,
+    load,
+  });
 }

@@ -10,6 +10,7 @@ import {
   type RequirementSummariesByIdsQuery,
   RetryRequirementSummaryDocument,
 } from '../../../lib/ui';
+import { useCapabilities } from '../../components/Access';
 import { RequirementMarkdown } from './RequirementMarkdown';
 
 type Summary = RequirementSummariesByIdsQuery['requirementSummariesByIds'][number];
@@ -109,6 +110,7 @@ export default function RequirementSummary({
   loading: boolean;
   refresh: () => Promise<void>;
 }) {
+  const { canEdit } = useCapabilities();
   const [busy, setBusy] = useState(false);
   const [actionFailure, setActionFailure] = useState(false);
   const latest = useRef(new Latest());
@@ -182,12 +184,12 @@ export default function RequirementSummary({
           {t(locale, 'summary.refresh')}
         </button>
       )}
-      {retryable && !loadFailure && !loading && (
+      {canEdit && retryable && !loadFailure && !loading && (
         <button type="button" disabled={busy} onClick={() => void act('retry')}>
           {t(locale, status === 'missing' ? 'summary.generate' : 'summary.retry')}
         </button>
       )}
-      {(status === 'queued' || status === 'running') && (
+      {canEdit && (status === 'queued' || status === 'running') && (
         <button type="button" disabled={busy} onClick={() => void act('cancel')}>
           {t(locale, 'summary.cancel')}
         </button>

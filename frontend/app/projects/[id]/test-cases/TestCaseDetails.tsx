@@ -10,6 +10,7 @@ import {
   type TestCaseCoverageInput,
   type TestCaseFieldsFragment,
 } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';
@@ -24,6 +25,7 @@ export function TestCaseDetails({
   model: TestCaseFieldsFragment;
   attach?: TestCaseCoverageInput;
 }) {
+  const { canEdit } = useCapabilities();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -65,10 +67,14 @@ export function TestCaseDetails({
   return (
     <article className="card">
       <h3>{title}</h3>
-      <p>
-        <Link href={caseHref(projectId, { id, mode: 'edit' })}>{t(locale, 'testCases.edit')}</Link>
-      </p>
-      {attach && (
+      {canEdit && (
+        <p>
+          <Link href={caseHref(projectId, { id, mode: 'edit' })}>
+            {t(locale, 'testCases.edit')}
+          </Link>
+        </p>
+      )}
+      {canEdit && attach && (
         <>
           <p>
             <SourceLink projectId={projectId} locale={locale} source={attach} />

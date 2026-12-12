@@ -19,6 +19,7 @@ import {
   RetryClassificationDocument,
 } from '../../../../lib/ui';
 import { useResource } from '../../../../lib/useResource';
+import { useCapabilities } from '../../../components/Access';
 import Group from '../../../components/Group';
 import ResourceState from '../../../components/ResourceState';
 import ClassificationExplanation from './ClassificationExplanation';
@@ -118,7 +119,7 @@ export default function ClassificationCard({
   );
 }
 
-function DecisionCard({
+export function DecisionCard({
   projectId,
   entry,
   original,
@@ -141,6 +142,7 @@ function DecisionCard({
   onEditing?: Props['onEditing'];
   selection?: Props['selection'];
 }) {
+  const { canEdit } = useCapabilities();
   const [draft, setDraft] = useState<ReturnType<typeof classificationDraft>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -217,7 +219,7 @@ function DecisionCard({
           </Link>
         </>
       )}
-      {selection && (selection.checked || eligibleSuggestion(entry, version)) && (
+      {canEdit && selection && (selection.checked || eligibleSuggestion(entry, version)) && (
         <label className="classification-selection">
           <input
             type="checkbox"
@@ -236,7 +238,7 @@ function DecisionCard({
       {entry.textVersion !== version && (
         <p>{t(locale, 'review.stale', { previous: entry.textVersion, current: version })}</p>
       )}
-      {suggestionRevision > 0 && entry.textVersion === version && (
+      {canEdit && suggestionRevision > 0 && entry.textVersion === version && (
         <Group
           id={`${detailTag}:explanation`}
           title={t(locale, 'explanation.title')}
@@ -273,7 +275,7 @@ function DecisionCard({
           />
         </Group>
       )}
-      {configured && !['queued', 'classifying'].includes(entry.status) && (
+      {canEdit && configured && !['queued', 'classifying'].includes(entry.status) && (
         <button
           type="button"
           disabled={busy || selection?.disabled}
@@ -291,19 +293,21 @@ function DecisionCard({
       )}
       {!draft && error && <p role="alert">{error}</p>}
       {runMessage && <p role="status">{runMessage}</p>}
-      <button
-        ref={trigger}
-        disabled={selection?.disabled}
-        type="button"
-        onClick={() => {
-          setDraft(classificationDraft(entry, version));
-          setError('');
-          onEditing?.(true);
-        }}
-      >
-        {t(locale, 'review.edit')}
-      </button>
-      {draft && (
+      {canEdit && (
+        <button
+          ref={trigger}
+          disabled={selection?.disabled}
+          type="button"
+          onClick={() => {
+            setDraft(classificationDraft(entry, version));
+            setError('');
+            onEditing?.(true);
+          }}
+        >
+          {t(locale, 'review.edit')}
+        </button>
+      )}
+      {canEdit && draft && (
         <dialog
           ref={dialog}
           aria-label={t(locale, 'review.edit')}

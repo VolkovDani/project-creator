@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/VolkovDani/project-creator/internal/glossary"
+	"github.com/VolkovDani/project-creator/internal/joblease"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	graphql "github.com/graph-gophers/graphql-go"
 )
@@ -53,6 +54,9 @@ func (r *Resolver) BuildProcessGraph(ctx context.Context, args BuildProcessGraph
 		return out, nil
 	case err != nil:
 		return nil, errProcessGraphSources
+	case snapshot.archived:
+		out.Status = "unavailable"
+		return out, nil
 	case len(snapshot.request.Sources) == 0:
 		out.Status = "no_sources"
 		return out, nil
@@ -60,6 +64,7 @@ func (r *Resolver) BuildProcessGraph(ctx context.Context, args BuildProcessGraph
 		out.Status = "unavailable"
 		return out, nil
 	}
+	target.ArchiveRevision = snapshot.archiveRevision
 	key, err := snapshot.key(target)
 	if err != nil {
 		return nil, errProcessGraphSources
@@ -71,7 +76,7 @@ func (r *Resolver) BuildProcessGraph(ctx context.Context, args BuildProcessGraph
 		return out, nil
 	}
 
-	currentKey, err := r.currentProcessGraphKey(ctx, target, processgraph.MaxSources)
+	currentKey, err := r.currentProcessGraphKey(ctx, target, processgraph.MaxSources, false)
 	switch {
 	case err != nil:
 		return nil, errProcessGraphSources
@@ -96,7 +101,10 @@ func (r *Resolver) StartBackgroundProcessGraph(ctx context.Context, args StartBa
 		if r.BackgroundGraphs == nil {
 			return processgraph.RunResult{Status: "unavailable"}, nil
 		}
-		return r.BackgroundGraphs.Start(ctx, target, request, key, partial, r.currentProcessGraphRunKey)
+		return r.BackgroundGraphs.StartGuarded(ctx, target, request, key, partial, r.currentProcessGraphRunKey,
+			func(parent context.Context) (context.Context, context.CancelFunc, bool) {
+				return joblease.Project(parent, r.DB, target.Workspace, target.Project, true)
+			})
 	})
 }
 
@@ -120,10 +128,14 @@ func (r *Resolver) startProcessGraphRun(ctx context.Context, input BuildProcessG
 		return out, nil
 	case err != nil:
 		return nil, errProcessGraphSources
+	case snapshot.archived:
+		out.Status = "unavailable"
+		return out, nil
 	case len(snapshot.request.Sources) == 0:
 		out.Status = "no_sources"
 		return out, nil
 	}
+	target.ArchiveRevision = snapshot.archiveRevision
 	key, err := snapshot.key(target)
 	if err != nil {
 		return nil, errProcessGraphSources
@@ -160,7 +172,10 @@ func (r *Resolver) LatestProcessGraphRun(ctx context.Context, args LatestProcess
 	addCacheDependency(ctx, "project:"+projectID+":requirements")
 	addCacheDependency(ctx, "project:"+projectID+":glossary")
 	addCacheDependency(ctx, "project:"+projectID+":process-graph")
-	result, err := r.BackgroundGraphs.Latest(ctx, ws, projectID, r.currentProcessGraphRunKey)
+	result, err := r.BackgroundGraphs.Latest(ctx, ws, projectID, func(ctx context.Context, target processgraph.Target) (string, error) {
+		// Completed graphs stay readable while the project is archived.
+		return r.currentProcessGraphKey(ctx, target, processgraph.MaxRunSources, true)
+	})
 	if err != nil {
 		return nil, errProcessGraphRun
 	}
@@ -187,16 +202,19 @@ func (r *Resolver) ProcessGraphBatch(ctx context.Context, args ProcessGraphBatch
 }
 
 func (r *Resolver) currentProcessGraphRunKey(ctx context.Context, target processgraph.Target) (string, error) {
-	return r.currentProcessGraphKey(ctx, target, processgraph.MaxRunSources)
+	return r.currentProcessGraphKey(ctx, target, processgraph.MaxRunSources, false)
 }
 
-func (r *Resolver) currentProcessGraphKey(ctx context.Context, target processgraph.Target, maxSources int) (string, error) {
+func (r *Resolver) currentProcessGraphKey(ctx context.Context, target processgraph.Target, maxSources int, allowArchived bool) (string, error) {
 	snapshot, err := r.processGraphSnapshot(ctx, target, maxSources)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
 		return "", errProcessGraphSources
+	}
+	if !allowArchived && (snapshot.archived || target.ArchiveRevision != snapshot.archiveRevision) {
+		return "", nil
 	}
 	return snapshot.key(target)
 }
@@ -233,9 +251,11 @@ type processGraphAnchorMatch struct {
 }
 
 type processGraphSnapshot struct {
-	request processgraph.Request
-	matches []processGraphAnchorMatch
-	partial bool
+	archiveRevision int64
+	archived        bool
+	request         processgraph.Request
+	matches         []processGraphAnchorMatch
+	partial         bool
 }
 
 func (s processGraphSnapshot) key(target processgraph.Target) (string, error) {
@@ -263,8 +283,9 @@ func (r *Resolver) processGraphSnapshot(ctx context.Context, target processgraph
 	}
 	defer tx.Rollback()
 
-	var projectExists int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE workspace=$1 AND id=$2`, target.Workspace, target.Project).Scan(&projectExists)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM project_archives WHERE workspace=$1 AND project_id=$2),
+ (SELECT coalesce(max(id),0) FROM access_audit WHERE workspace=$1 AND project_id=$2 AND action='archive')
+ FROM projects WHERE workspace=$1 AND id=$2`, target.Workspace, target.Project).Scan(&snapshot.archived, &snapshot.archiveRevision)
 	if err != nil {
 		return snapshot, err
 	}

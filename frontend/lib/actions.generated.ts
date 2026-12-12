@@ -3,6 +3,9 @@
 
 import * as documents from './generated';
 import { runMutation } from './server';
+export async function ChangeProjectRoles(input: documents.ChangeProjectRolesMutationVariables) { return runMutation(documents.ChangeProjectRolesDocument, input); }
+export async function SetProjectCreation(input: documents.SetProjectCreationMutationVariables) { return runMutation(documents.SetProjectCreationDocument, input); }
+export async function LeaveProject(input: documents.LeaveProjectMutationVariables) { return runMutation(documents.LeaveProjectDocument, input); }
 export async function StartProjectAnalysis(input: documents.StartProjectAnalysisMutationVariables) { return runMutation(documents.StartProjectAnalysisDocument, input); }
 export async function ReplaceProjectAnalysis(input: documents.ReplaceProjectAnalysisMutationVariables) { return runMutation(documents.ReplaceProjectAnalysisDocument, input); }
 export async function RetryProjectAnalysis(input: documents.RetryProjectAnalysisMutationVariables) { return runMutation(documents.RetryProjectAnalysisDocument, input); }
@@ -22,6 +25,9 @@ export async function DeleteTerm(input: documents.DeleteTermMutationVariables) {
 export async function SuggestGlossaryDefinition(input: documents.SuggestGlossaryDefinitionMutationVariables) { return runMutation(documents.SuggestGlossaryDefinitionDocument, input); }
 export async function StartBackgroundProcessGraph(input: documents.StartBackgroundProcessGraphMutationVariables) { return runMutation(documents.StartBackgroundProcessGraphDocument, input); }
 export async function CreateProject(input: documents.CreateProjectMutationVariables) { return runMutation(documents.CreateProjectDocument, input); }
+export async function UpdateProject(input: documents.UpdateProjectMutationVariables) { return runMutation(documents.UpdateProjectDocument, input); }
+export async function ArchiveProject(input: documents.ArchiveProjectMutationVariables) { return runMutation(documents.ArchiveProjectDocument, input); }
+export async function RestoreProject(input: documents.RestoreProjectMutationVariables) { return runMutation(documents.RestoreProjectDocument, input); }
 export async function AddRequirement(input: documents.AddRequirementMutationVariables) { return runMutation(documents.AddRequirementDocument, input); }
 export async function EditRequirement(input: documents.EditRequirementMutationVariables) { return runMutation(documents.EditRequirementDocument, input); }
 export async function SetRequirementIdentifier(input: documents.SetRequirementIdentifierMutationVariables) { return runMutation(documents.SetRequirementIdentifierDocument, input); }

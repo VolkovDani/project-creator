@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { gatewayHeaders } from '../../../lib/gateway';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const origin = request.headers.get('origin');
@@ -21,7 +22,10 @@ export async function GET(request: Request) {
   endpoint.search = '';
   const abort = new AbortController();
   request.signal.addEventListener('abort', () => abort.abort(), { once: true });
+  const gateway = gatewayHeaders(request.headers);
+  if (!gateway) return new NextResponse(null, { status: 401 });
   const headers: Record<string, string> = {
+    ...gateway,
     authorization: `Bearer ${token}`,
     accept: 'text/event-stream',
   };

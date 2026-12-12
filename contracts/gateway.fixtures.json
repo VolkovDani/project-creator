@@ -1,0 +1,10 @@
+[
+  { "login": "A.Jones-2", "valid": true },
+  { "login": "NAME_user@example.test", "valid": true },
+  { "login": "123", "valid": true },
+  { "login": "a,b", "valid": false },
+  { "login": "first last", "valid": false },
+  { "login": "@mcp", "valid": false },
+  { "login": "", "valid": false },
+  { "login": "a/../b", "valid": false }
+]

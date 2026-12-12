@@ -161,7 +161,7 @@ type Report struct {
 	Proposals                                           []Proposal
 }
 
-func (s *Service) analyze(ctx context.Context, p, key string, issue gitlabreader.Issue, b baseline) (int32, error) {
+func (s *Service) analyze(ctx context.Context, p, key string, issue gitlabreader.Issue, b baseline, started time.Time) (int32, error) {
 	in := input(issue)
 	report := Report{Issue: key, Title: issue.Title, URL: issue.URL, UpdatedAt: issue.UpdatedAt,
 		SourceHash: hash(in), Profile: s.cfg.Model.GitLabProfile(), BaselineHash: hash(b), Verdict: "compatible"}
@@ -207,5 +207,5 @@ func (s *Service) analyze(ctx context.Context, p, key string, issue gitlabreader
 		seen[id] = true
 		report.Proposals = append(report.Proposals, Proposal{GitLabProposal: draft, ID: id, Status: "pending_review", URL: urls[draft.NoteID]})
 	}
-	return s.save(ctx, p, report)
+	return s.save(ctx, p, report, started)
 }

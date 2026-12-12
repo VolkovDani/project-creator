@@ -7,6 +7,7 @@ import {
   SuggestGlossaryDefinitionDocument,
   type SuggestGlossaryDefinitionMutation,
 } from '../../../lib/ui';
+import { useCapabilities } from '../../components/Access';
 
 export type Candidate =
   GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];
@@ -62,6 +63,7 @@ export default function CandidateDefinition({
 }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Suggestion>();
+  if (!useCapabilities().canEdit) return null;
   const hypothesis = result?.status === 'hypothesis';
   const preview = (hypothesis || result?.status === 'suggested') && result.definition;
   async function generate() {

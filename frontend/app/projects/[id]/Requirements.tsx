@@ -6,6 +6,7 @@ import contract from '../../../../contracts/requirement.json';
 import { query } from '../../../lib/client';
 import { type Locale, t } from '../../../lib/i18n';
 import { useInvalidation } from '../../../lib/live';
+import { mentionFromParams, mentionRange } from '../../../lib/rag';
 import {
   validateChangeReason,
   validateRequirement,
@@ -35,6 +36,7 @@ import RequirementDetails from './RequirementDetails';
 import { useRequirementSummaries } from './RequirementSummary';
 import RetryFailedSummaries from './RetryFailedSummaries';
 import { type InitialRequirements, requirementPage } from './requirements/connection';
+import HistoricalSource from './requirements/HistoricalSource';
 import styles from './requirements/requirements.module.css';
 import { useNarrowWorkspace } from './useNarrowWorkspace';
 
@@ -165,19 +167,7 @@ export default function Requirements({
       void infinite.loadMore().catch(() => {});
   }, [infinite.loading, infinite.error, infinite.hasNextPage, infinite.loadMore]);
   const previousSource = useRef(source);
-  const mentionVersion = Number(params.get('version'));
-  const start = Number(params.get('start'));
-  const end = Number(params.get('end'));
-  const mention =
-    params.has('start') &&
-    Number.isSafeInteger(mentionVersion) &&
-    mentionVersion > 0 &&
-    Number.isSafeInteger(start) &&
-    Number.isSafeInteger(end) &&
-    start >= 0 &&
-    end > start
-      ? { start, end }
-      : undefined;
+  const mention = mentionFromParams(params);
   useEffect(() => {
     void projectId;
     active.current = true;
@@ -443,7 +433,7 @@ export default function Requirements({
       if (current(epoch)) setBusy(false);
     }
   }
-  const details = selected && (!seeking || selectedId === sourceTarget) && (
+  const currentDetails = selected && (!seeking || selectedId === sourceTarget) && (
     <RequirementDetails
       key={selected.id}
       row={selected}
@@ -451,10 +441,8 @@ export default function Requirements({
       projectName={projectName}
       locale={locale}
       articleRef={detailArticle}
-      highlight={
-        source === selected.id && mentionVersion === selected.version ? mention : undefined
-      }
-      mentionChanged={source === selected.id && !!mention && mentionVersion !== selected.version}
+      highlight={source === selected.id && mention ? mentionRange(selected, mention) : undefined}
+      mentionChanged={source === selected.id && !!mention && mention.version !== selected.version}
       summaryProps={
         activeSelection && !activeSelection.hideSummary
           ? {
@@ -522,6 +510,20 @@ export default function Requirements({
       )}
     </RequirementDetails>
   );
+  const details =
+    selected && source === selected.id && mention && mention.version < selected.version ? (
+      <HistoricalSource
+        key={JSON.stringify([projectId, selected.id, mention.version])}
+        projectId={projectId}
+        requirementId={selected.id}
+        currentVersion={selected.version}
+        mention={mention}
+        articleRef={detailArticle}
+        locale={locale}
+      />
+    ) : (
+      currentDetails
+    );
   return (
     <section className="ui-panel" aria-labelledby="requirements-heading">
       <header className={styles.heading}>

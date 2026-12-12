@@ -1,10 +1,8 @@
 'use client';
-import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
 import { t } from '../../../../lib/i18n';
-import { requirementURL } from '../../../../lib/rag';
-import { GlossaryCandidatePagesDocument, GlossaryTermPagesDocument } from '../../../../lib/ui';
+import { GlossaryTermPagesDocument } from '../../../../lib/ui';
 import { useCapabilities } from '../../../components/Access';
 import { DesignIcon } from '../../../components/DesignIcon';
 import Group from '../../../components/Group';
@@ -13,9 +11,9 @@ import GlossaryEditor, { type GlossaryDraft } from '../GlossaryEditor';
 import { useProject } from '../ProjectShell';
 import layout from '../requirements/requirements.module.css';
 import { useNarrowWorkspace } from '../useNarrowWorkspace';
-import CandidateExcerpt from './CandidateExcerpt';
 import { GlossaryDetails } from './GlossaryDetails';
-import { GlossaryListRows, GlossaryListView, useGlossaryList } from './GlossaryListView';
+import GlossaryFindings from './GlossaryFindings';
+import { GlossaryListRows, useGlossaryList } from './GlossaryListView';
 import styles from './glossary.module.css';
 
 export default function GlossaryPage() {
@@ -37,27 +35,17 @@ function Glossary() {
   const searchInput = useRef<HTMLInputElement>(null);
   const load = useCallback(
     async (after: string | null) =>
-      (await query(GlossaryTermPagesDocument, { projectId, search, after }, { tags: [tag] }))
-        .glossaryTermsConnection,
-    [projectId, search, tag],
-  );
-  const scan = useCallback(
-    async (after: string | null) => {
-      const page = (
-        await query(GlossaryCandidatePagesDocument, { projectId, after }, { tags: [tag, reqTag] })
-      ).glossaryCandidatesConnection;
-      return {
-        ...page,
-        items: page.items.map((item) => ({
-          ...item,
-          id: JSON.stringify([item.sourceId, item.name, item.abbreviation]),
-        })),
-      };
-    },
-    [projectId, tag, reqTag],
+      (
+        await query(
+          GlossaryTermPagesDocument,
+          { projectId, search, after },
+          { tags: [tag, reqTag] },
+        )
+      ).glossaryTermsConnection,
+    [projectId, search, tag, reqTag],
   );
   const identity = JSON.stringify(['glossary', projectId, search]);
-  const terms = useGlossaryList({ identity, tags: [tag], load });
+  const terms = useGlossaryList({ identity, tags: [tag, reqTag], load });
   const selected = terms.rows.find((term) => term.id === selectedId);
 
   return (
@@ -149,38 +137,7 @@ function Glossary() {
           anchorId="glossary-candidates"
           title={t(locale, 'glossary.candidates')}
         >
-          <GlossaryListView
-            locale={locale}
-            identity={JSON.stringify(['glossaryCandidates', projectId])}
-            tags={[reqTag, tag]}
-            load={scan}
-            empty={t(locale, 'glossary.noCandidates')}
-            render={(c) => {
-              const label = c.name ? `${c.name} (${c.abbreviation})` : c.abbreviation;
-              return (
-                <article className="card" key={c.id}>
-                  {canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft({ name: c.name, variant: c.abbreviation, candidate: c })
-                      }
-                    >
-                      {label}
-                    </button>
-                  ) : (
-                    <strong>{label}</strong>
-                  )}
-                  <p className="user-content">
-                    <CandidateExcerpt candidate={c} />
-                  </p>
-                  <Link href={requirementURL(projectId, c.sourceId, c)}>
-                    {t(locale, 'glossary.openMention')}
-                  </Link>
-                </article>
-              );
-            }}
-          />
+          <GlossaryFindings projectId={projectId} locale={locale} onDraft={setDraft} />
         </Group>
         {canEdit && draft && (
           <GlossaryEditor

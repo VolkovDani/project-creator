@@ -46,3 +46,40 @@
 .editableVariants button {
   font-size: 1.125rem;
 }
+
+.forms :global(.resource-status):empty,
+.occurrence ~ :global(.resource-status):empty {
+  min-height: 0;
+}
+
+.form,
+.occurrence + .occurrence {
+  border-block-start: var(--line) solid var(--border);
+  padding-block: var(--space-3);
+}
+
+.findingHeader,
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.findingHeader {
+  justify-content: space-between;
+  margin-block-end: var(--space-2);
+}
+
+.findingHeader button,
+.source button {
+  margin: 0;
+}
+
+.occurrence {
+  margin-block: var(--space-2);
+}
+
+.occurrence p {
+  margin-block: var(--space-2);
+}

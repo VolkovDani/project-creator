@@ -48,6 +48,8 @@ export const SaveTermDocument: Endpoint<Types.SaveTermMutation, Types.SaveTermMu
 export const DeleteTermDocument: Endpoint<Types.DeleteTermMutation, Types.DeleteTermMutationVariables> = { path: 'glossary/delete-term', mutate: async (input) => (await import('./actions.generated')).DeleteTerm(input) };
 export const GlossaryTermPagesDocument: Endpoint<Types.GlossaryTermPagesQuery, Types.GlossaryTermPagesQueryVariables> = { path: 'glossary/glossary-term-pages' };
 export const GlossaryCandidatePagesDocument: Endpoint<Types.GlossaryCandidatePagesQuery, Types.GlossaryCandidatePagesQueryVariables> = { path: 'glossary/glossary-candidate-pages' };
+export const GlossaryOccurrencePagesDocument: Endpoint<Types.GlossaryOccurrencePagesQuery, Types.GlossaryOccurrencePagesQueryVariables> = { path: 'glossary/glossary-occurrence-pages' };
+export const ReviewGlossaryFormDocument: Endpoint<Types.ReviewGlossaryFormMutation, Types.ReviewGlossaryFormMutationVariables> = { path: 'glossary/review-glossary-form', mutate: async (input) => (await import('./actions.generated')).ReviewGlossaryForm(input) };
 export const GlossaryMentionsDocument: Endpoint<Types.GlossaryMentionsQuery, Types.GlossaryMentionsQueryVariables> = { path: 'glossary/glossary-mentions' };
 export const SuggestGlossaryDefinitionDocument: Endpoint<Types.SuggestGlossaryDefinitionMutation, Types.SuggestGlossaryDefinitionMutationVariables> = { path: 'glossary/suggest-glossary-definition', mutate: async (input) => (await import('./actions.generated')).SuggestGlossaryDefinition(input) };
 export const RequirementIndexByIdsDocument: Endpoint<Types.RequirementIndexByIdsQuery, Types.RequirementIndexByIdsQueryVariables> = { path: 'indexing/requirement-index-by-ids' };

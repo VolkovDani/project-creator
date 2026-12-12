@@ -293,15 +293,20 @@ func TestCandidateContextAcrossSources(t *testing.T) {
 	}
 	list := func() []any {
 		t.Helper()
-		res := summaryRequest(t, s, "token-a", `{glossaryCandidatesConnection(projectId:"p"){items{name abbreviation sourceId sourceVersion start end before after beforeTruncated afterTruncated}}}`)
+		res := summaryRequest(t, s, "token-a", `{glossaryCandidatesConnection(projectId:"p"){items{name abbreviation occurrenceCount occurrences{text sourceId sourceVersion start end before after beforeTruncated afterTruncated}}}}`)
 		if res["errors"] != nil {
 			t.Fatal(res)
 		}
 		return res["data"].(map[string]any)["glossaryCandidatesConnection"].(map[string]any)["items"].([]any)
 	}
 	items := list()
-	if len(items) != 2 {
+	if len(items) != 1 {
 		t.Fatal(items)
+	}
+	group := items[0].(map[string]any)
+	occurrences := group["occurrences"].([]any)
+	if group["name"] != "" || group["abbreviation"] != "ЭЦП" || group["occurrenceCount"] != float64(2) || len(occurrences) != 2 {
+		t.Fatal(group)
 	}
 	for i, want := range []struct {
 		id, before, after               string
@@ -311,11 +316,11 @@ func TestCandidateContextAcrossSources(t *testing.T) {
 		{"r", strings.Repeat("😀", 59) + " ", " нужна", 61, 2, true, false},
 		{"s", "Проверить ", " " + strings.Repeat("я", 59), 10, 1, false, true},
 	} {
-		row := items[i].(map[string]any)
+		row := occurrences[i].(map[string]any)
 		if row["beforeTruncated"] != want.beforeTruncated || row["afterTruncated"] != want.afterTruncated {
 			t.Fatal(row)
 		}
-		if row["sourceId"] != want.id || row["before"] != want.before || row["after"] != want.after || row["start"] != float64(want.start) || row["end"] != float64(want.start+3) || row["sourceVersion"] != float64(want.version) || row["name"] != "" || row["abbreviation"] != "ЭЦП" {
+		if row["sourceId"] != want.id || row["before"] != want.before || row["after"] != want.after || row["start"] != float64(want.start) || row["end"] != float64(want.start+3) || row["sourceVersion"] != float64(want.version) || row["text"] != "ЭЦП" {
 			t.Fatal(row)
 		}
 	}

@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"github.com/VolkovDani/project-creator/internal/glossary"
-	graphql "github.com/graph-gophers/graphql-go"
 	"slices"
 	"strings"
+
+	"github.com/VolkovDani/project-creator/internal/glossary"
+	graphql "github.com/graph-gophers/graphql-go"
 )
 
 func glossaryTerm(t glossary.Term) *GlossaryTerm {
@@ -50,35 +50,34 @@ func (r *Resolver) GlossaryTerms(ctx context.Context, a GlossaryTermsArgs) ([]*G
 	if a.Limit < 1 || a.Limit > 100 || a.Offset < 0 {
 		return nil, errors.New("invalid pagination")
 	}
-	terms, e := glossary.List(ctx, r.DB, workspace(ctx), string(a.ProjectId))
-	if e != nil {
-		return nil, errors.New("glossary unavailable")
+	terms, err := r.termPage(ctx, string(a.ProjectId), a.Search, connectionCursor{}, int(a.Limit), int(a.Offset))
+	if err != nil {
+		return nil, err
 	}
-	var out []*GlossaryTerm
-	search := strings.ToLower(strings.TrimSpace(a.Search))
-	skip := a.Offset
-	for _, t := range terms {
-		found := strings.Contains(strings.ToLower(t.Name), search)
-		for _, v := range t.Variants {
-			if strings.Contains(strings.ToLower(v.Text), search) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			continue
-		}
-		if skip > 0 {
-			skip--
-			continue
-		}
-		out = append(out, glossaryTerm(t))
-		if len(out) == int(a.Limit) {
-			break
-		}
+	out := make([]*GlossaryTerm, 0, len(terms))
+	for _, term := range terms {
+		out = append(out, glossaryTerm(term))
 	}
 	return out, nil
 }
+
+func (r *Resolver) termPage(ctx context.Context, project, search string, after connectionCursor, limit, offset int) ([]glossary.Term, error) {
+	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, errors.New("glossary unavailable")
+	}
+	defer tx.Rollback()
+	terms, err := glossary.TermPage(ctx, tx, workspace(ctx), project, search, after.Key, after.ID, limit, offset)
+	if err != nil {
+		return nil, errors.New("glossary unavailable")
+	}
+	addCacheDependency(ctx, "project:"+project+":glossary")
+	if search != "" {
+		addCacheDependency(ctx, "project:"+project+":requirements")
+	}
+	return terms, nil
+}
+
 func (r *Resolver) SaveGlossaryTerm(ctx context.Context, a SaveGlossaryTermArgs) (*GlossaryPayload, error) {
 	if err := consume(ctx); err != nil {
 		return nil, err
@@ -149,7 +148,10 @@ WHERE r.workspace=$1 AND r.project_id=$2 AND r.id=$3 AND s.requirement_id=$4 AND
 	}
 	out := &RequirementGlossary{Version: a.Version}
 	out.Matches = glossaryMatches(glossary.Matches(source, terms))
-	out.Candidates = unconfirmedCandidates(source, a.RequirementId, a.Version, terms)
+	for _, finding := range glossary.SourceFindings(source, string(a.RequirementId), int(a.Version), terms) {
+		// A historical source must never continue through a live project cursor.
+		out.Candidates = append(out.Candidates, candidateResult(finding, ""))
+	}
 	return out, nil
 }
 func glossaryMatches(matches []glossary.Match) []*GlossaryMatch {
@@ -162,74 +164,6 @@ func glossaryMatches(matches []glossary.Match) []*GlossaryMatch {
 		out = append(out, v)
 	}
 	return out
-}
-
-func knownGlossaryCandidate(c glossary.Candidate, terms []glossary.Term) bool {
-	for _, t := range terms {
-		if c.Name == "" && strings.EqualFold(t.Name, c.Abbreviation) {
-			return true
-		}
-		if c.Name == "" || strings.EqualFold(t.Name, c.Name) {
-			for _, v := range t.Variants {
-				if strings.EqualFold(v.Text, c.Abbreviation) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func candidateResult(c glossary.Candidate, id graphql.ID, version int32) *GlossaryCandidate {
-	return &GlossaryCandidate{
-		Name: c.Name, Abbreviation: c.Abbreviation, SourceId: id, SourceVersion: version,
-		Before: c.Before, After: c.After, Start: int32(c.Start), End: int32(c.End),
-		BeforeTruncated: c.BeforeTruncated, AfterTruncated: c.AfterTruncated,
-	}
-}
-
-func unconfirmedCandidates(source string, id graphql.ID, version int32, terms []glossary.Term) []*GlossaryCandidate {
-	var result []*GlossaryCandidate
-	for _, c := range glossary.Candidates(source) {
-		if !knownGlossaryCandidate(c, terms) {
-			result = append(result, candidateResult(c, id, version))
-		}
-	}
-	return result
-}
-
-func (r *Resolver) GlossaryCandidates(ctx context.Context, a GlossaryCandidatesArgs) (*GlossaryCandidatePage, error) {
-	if err := consume(ctx); err != nil {
-		return nil, err
-	}
-	if a.Offset < 0 || a.Limit < 1 || a.Limit > 100 {
-		return nil, errors.New("invalid pagination")
-	}
-	w, p := workspace(ctx), string(a.ProjectId)
-	terms, e := glossary.List(ctx, r.DB, w, p)
-	if e != nil {
-		return nil, errors.New("glossary unavailable")
-	}
-	rows, e := r.DB.QueryContext(ctx, `SELECT id,version,text FROM active_requirements WHERE workspace=$1 AND project_id=$2 ORDER BY created_at,id LIMIT $3 OFFSET $4`, w, p, a.Limit+1, a.Offset)
-	if e != nil {
-		return nil, errors.New("glossary unavailable")
-	}
-	defer rows.Close()
-	out := &GlossaryCandidatePage{}
-	for n := int32(0); rows.Next(); n++ {
-		if n == a.Limit {
-			out.HasMore = true
-			break
-		}
-		var id graphql.ID
-		var version int32
-		var text string
-		if e = rows.Scan(&id, &version, &text); e != nil {
-			return nil, e
-		}
-		out.Items = append(out.Items, unconfirmedCandidates(text, id, version, terms)...)
-	}
-	return out, rows.Err()
 }
 
 func glossaryPageArgs(kind, scope string, first *int32, after *string) (int, connectionCursor, error) {
@@ -251,9 +185,9 @@ func (r *Resolver) GlossaryTermsConnection(ctx context.Context, a GlossaryTermsC
 	if err != nil {
 		return nil, err
 	}
-	terms, err := glossary.TermPage(ctx, r.DB, w, p, a.Search, c.Key, c.ID, size+1)
+	terms, err := r.termPage(ctx, p, a.Search, c, size+1, 0)
 	if err != nil {
-		return nil, errors.New("glossary unavailable")
+		return nil, err
 	}
 	out := &GlossaryTermsPage{PageInfo: &PageInfo{HasNextPage: len(terms) > size}}
 	for _, term := range terms[:min(len(terms), size)] {
@@ -262,58 +196,6 @@ func (r *Resolver) GlossaryTermsConnection(ctx context.Context, a GlossaryTermsC
 		out.PageInfo.EndCursor = &cursor
 	}
 	return out, nil
-}
-
-func (r *Resolver) GlossaryCandidatesConnection(ctx context.Context, a GlossaryCandidatesConnectionArgs) (*GlossaryMatchesPage, error) {
-	if err := consume(ctx); err != nil {
-		return nil, err
-	}
-	w, p := workspace(ctx), string(a.ProjectId)
-	scope := w + "\x00" + p
-	size, c, err := glossaryPageArgs("candidates", scope, a.First, a.After)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return nil, errors.New("glossary unavailable")
-	}
-	defer tx.Rollback()
-	terms, err := glossary.List(ctx, tx, w, p)
-	if err != nil {
-		return nil, errors.New("glossary unavailable")
-	}
-	out := &GlossaryMatchesPage{PageInfo: &PageInfo{}}
-	// Stream scoped source rows; retain only the requested candidates and one lookahead.
-	rows, err := tx.QueryContext(ctx, `SELECT id,version,text FROM active_requirements WHERE workspace=$1 AND project_id=$2 AND id >= $3 ORDER BY id`, w, p, c.ID)
-	if err != nil {
-		return nil, errors.New("glossary unavailable")
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id graphql.ID
-		var version int32
-		var text string
-		if err := rows.Scan(&id, &version, &text); err != nil {
-			return nil, err
-		}
-		// Use the position in the unfiltered extraction so confirming an earlier match
-		// does not change the cursor for subsequent matches in this source.
-		for index, match := range glossary.Candidates(text) {
-			position := fmt.Sprintf("%010d", index)
-			if string(id) == c.ID && position <= c.Key || knownGlossaryCandidate(match, terms) {
-				continue
-			}
-			if len(out.Items) == size {
-				out.PageInfo.HasNextPage = true
-				return out, nil
-			}
-			cursor := encodeConnectionCursor("candidates", scope, position, string(id))
-			out.Items = append(out.Items, candidateResult(match, id, version))
-			out.PageInfo.EndCursor = &cursor
-		}
-	}
-	return out, rows.Err()
 }
 
 func (r *Resolver) GlossaryMentions(ctx context.Context, a GlossaryMentionsArgs) (*GlossaryMentionPage, error) {
@@ -340,6 +222,10 @@ func (r *Resolver) GlossaryMentions(ctx context.Context, a GlossaryMentionsArgs)
 		return out, nil
 	}
 	matches := glossary.MentionsTerm(terms, id)
+	linked, err := glossary.LinkedSources(ctx, tx, w, p, id)
+	if err != nil {
+		return nil, errors.New("glossary unavailable")
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,project_id,text,version,created_at,updated_at,identifier FROM active_requirements WHERE workspace=$1 AND project_id=$2 AND id>$3 ORDER BY id`, w, p, c.ID)
 	if err != nil {
 		return nil, errors.New("glossary unavailable")
@@ -350,7 +236,7 @@ func (r *Resolver) GlossaryMentions(ctx context.Context, a GlossaryMentionsArgs)
 		if err := rows.Scan(&row.ID, &row.ProjectId, &row.Text, &row.Version, &row.CreatedAt, &row.UpdatedAt, &row.Identifier); err != nil {
 			return nil, err
 		}
-		if !matches(row.Text) {
+		if !linked[string(row.ID)] && !matches(row.Text) {
 			continue
 		}
 		if len(out.Items) == size {

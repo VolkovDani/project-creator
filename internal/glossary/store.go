@@ -28,8 +28,16 @@ func TermsByIDs(ctx context.Context, db Reader, workspace, projectID string, ids
 	return readTerms(ctx, db, " AND id = ANY($3::text[]) ORDER BY name,id", workspace, projectID, ids)
 }
 
-func TermPage(ctx context.Context, db Reader, w, p, search, name, id string, limit int) ([]Term, error) {
-	return readTerms(ctx, db, ` AND (name,id)>($3,$4) AND (strpos(lower(name),lower($5))>0 OR EXISTS (SELECT FROM jsonb_array_elements(variants) v WHERE strpos(lower(v->>'text'),lower($5))>0)) ORDER BY name,id LIMIT $6`, w, p, name, id, strings.TrimSpace(search), limit)
+func TermPage(ctx context.Context, db Reader, w, p, search, name, id string, limit, offset int) ([]Term, error) {
+	ids, err := linkedTermIDs(ctx, db, w, p, search)
+	if err != nil {
+		return nil, err
+	}
+	return readTerms(ctx, db, `
+		AND (name,id)>($3,$4)
+		AND (strpos(lower(name),lower($5))>0 OR id=ANY($6::text[]) OR EXISTS (
+			SELECT FROM jsonb_array_elements(variants) v WHERE strpos(lower(v->>'text'),lower($5))>0))
+		ORDER BY name,id LIMIT $7 OFFSET $8`, w, p, name, id, strings.TrimSpace(search), ids, limit, offset)
 }
 
 func readTerms(ctx context.Context, db Reader, suffix string, args ...any) ([]Term, error) {
@@ -224,15 +232,20 @@ func Change(ctx context.Context, db *sql.DB, w, p string, t Term, remove bool) (
 	if stalenessChanged {
 		keys = append(keys, "project:"+p+":analysis", "project:"+p+":analysis-history")
 	}
-	_, e = tx.ExecContext(ctx, `INSERT INTO cache_events(id,workspace,keys) VALUES(md5(random()::text||clock_timestamp()::text),$1,$2)`, w, keys)
-	if e != nil {
-		return Term{}, nil, e
-	}
-	if _, e = tx.ExecContext(ctx, `DELETE FROM cache_events WHERE seq < (SELECT seq FROM cache_events ORDER BY seq DESC OFFSET 999 LIMIT 1)`); e != nil {
+	if e = emitGlossaryChange(ctx, tx, w, keys); e != nil {
 		return Term{}, nil, e
 	}
 	return t, nil, tx.Commit()
 }
+
+func emitGlossaryChange(ctx context.Context, tx *sql.Tx, w string, keys []string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO cache_events(id,workspace,keys) VALUES(md5(random()::text||clock_timestamp()::text),$1,$2)`, w, keys); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM cache_events WHERE seq < (SELECT seq FROM cache_events ORDER BY seq DESC OFFSET 999 LIMIT 1)`)
+	return err
+}
+
 func requeue(ctx context.Context, tx *sql.Tx, w, p string, changed []Term) error {
 	// Invalidate archived summaries too. The worker can claim them after restore.
 	rows, e := tx.QueryContext(ctx, `SELECT r.id,r.text FROM requirements r WHERE r.workspace=$1 AND r.project_id=$2 AND EXISTS (SELECT FROM requirement_summaries s WHERE s.workspace=r.workspace AND s.project_id=r.project_id AND s.requirement_id=r.id AND s.version=r.version)`, w, p)

@@ -70,3 +70,22 @@
   --backdrop: rgb(26 27 23 / 44%);
   --shadow: 0 4px 16px rgb(34 35 28 / 10%);
 }
+
+/* Material 3 tonal spot scheme from the existing amber accent (#efbd69). */
+:root {
+  --md-primary: light-dark(#7c580d, #f0bf6d);
+  --md-on-primary: light-dark(#fff, #432c00);
+  --md-secondary-container: light-dark(#f8dfbb, #55442a);
+  --md-on-secondary-container: light-dark(#55442a, #f8dfbb);
+  --md-surface: light-dark(#fff8f3, #17130b);
+  --md-container-low: light-dark(#fef2e5, #201b13);
+  --md-container: light-dark(#f8ecdf, #241f17);
+  --md-container-high: light-dark(#f2e6d9, #2f2921);
+  --md-on-surface: light-dark(#201b13, #ece1d4);
+  --md-on-surface-variant: light-dark(#4e4539, #d2c5b4);
+  --md-outline: light-dark(#807567, #9b8f80);
+  --md-outline-variant: light-dark(#d2c5b4, #4e4539);
+  --md-error: light-dark(#ba1a1a, #ffb4ab);
+  --md-corner-large: 1.25rem;
+  --md-corner-full: 100px;
+}

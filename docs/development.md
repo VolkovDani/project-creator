@@ -604,6 +604,10 @@ Run `./project-creator clear-process-graph-cache` to preview how many cached dra
 
 ### Controls, links and text
 
+The project list and the shared project creation and editing form use Material Design 3. Reuse `Button`, `ButtonLink`, `Card`, `SegmentedButtons` and `TextField` from `frontend/app/components/ui`. These React components use native HTML and CSS Modules to preserve keyboard behavior without adding a JavaScript library.
+
+Use the theme’s color roles for actions and focus. Both the default dark theme and the light theme use an amber palette based on `#efbd69`. Preserve access checks, list virtualization and localized validation messages as you migrate each screen.
+
 - Use a native button for actions such as **Copy code** or **Save**. Give it a visible boundary or fill so the action is recognizable before hover.
 - Give enabled destructive buttons such as **Delete** a solid 1 px border in the theme’s danger color, visible at rest and on hover. Keep the keyboard focus outline separate from the border.
 - Before permanently deleting saved user data, identify the item and ask for explicit confirmation. Put initial keyboard focus on **Cancel**. Cancel and Escape must leave the item intact.

@@ -931,7 +931,8 @@ async function fixture(
       };
     else if (query.includes('analysisHistory(')) data = { analysisHistory: [] };
     else if (query.includes('projectAnalysis(')) data = { projectAnalysis: null };
-    else if (query.includes('projectsConnection('))
+    else if (query.includes('projectsConnection(')) {
+      if (delay) await delay;
       data = {
         projectsConnection: {
           edges: [{ cursor: 'project-1', node: projectValue }],
@@ -939,7 +940,7 @@ async function fixture(
           totalCount: 1,
         },
       };
-    else if (query.includes('projects(')) data = { projects: [projectValue] };
+    } else if (query.includes('projects(')) data = { projects: [projectValue] };
     else data = { project: projectValue, analysisDefaultThreshold: 0.65 };
     await route.fulfill({ json: { data } }).catch(() => {});
   });
@@ -1453,6 +1454,111 @@ test('index group summaries reflect loaded rows and update while collapsed', asy
       return ready.locator('summary').textContent();
     })
     .toContain('85');
+});
+
+test('project cards keep their line breaks and position during background refresh', async ({
+  page,
+}) => {
+  const goal = 'Первая строка\nВторая строка';
+  const api = await fixture(page, 0, '', { ...project, goal });
+  await page.goto('/');
+  const card = page.getByRole('article');
+  await expect(card).toBeVisible();
+  const before = await card.boundingBox();
+  const release = api.delay();
+  try {
+    await api.event();
+    await expect(page.getByRole('region', { name: 'Проекты' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await expect(card.locator('p')).toHaveText(new RegExp(goal), { useInnerText: true });
+    expect(await card.boundingBox()).toEqual(before);
+  } finally {
+    release();
+  }
+});
+
+test('Material 3 project filters switch by keyboard without granting creation rights', async ({
+  page,
+}) => {
+  await fixture(page, 0);
+  const currentAccess = {
+    login: 'alex.smith',
+    gateway: true,
+    systemAdmin: false,
+    canCreateProjects: false,
+    revision: '1',
+  };
+  mockBackend(({ payload, fulfill, fallback }) => {
+    if (payload.operationName === 'CurrentAccess')
+      return fulfill({ json: { data: { currentAccess } } });
+    if (payload.operationName !== 'ProjectConnection') return fallback();
+    const edges = payload.variables.archived
+      ? []
+      : [{ cursor: project.id, node: { ...project, role: 'viewer', archived: false } }];
+    const projectsConnection = {
+      edges,
+      totalCount: edges.length,
+      pageInfo: { endCursor: edges[0]?.cursor ?? null, hasNextPage: false },
+    };
+    return fulfill({ json: { data: { currentAccess, projectsConnection } } });
+  });
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Проекты', exact: true });
+  const active = group.getByRole('button', { name: 'Активные проекты' });
+  const archive = group.getByRole('button', { name: 'Архив', exact: true });
+  const link = page.getByRole('link', { name: project.name });
+  const create = page.getByRole('link', { name: 'Создать проект' });
+  await expect(link).toBeVisible();
+  await expect(create).toHaveCount(0);
+  await expect(group.locator('button')).toHaveCount(2);
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(archive).toHaveAttribute('aria-pressed', 'false');
+  await active.press('Tab');
+  await expect(archive).toBeFocused();
+  await expect(archive).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Space');
+  await expect(page.getByText('В архиве нет проектов')).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(create).toHaveCount(0);
+  await expect(active).toHaveAttribute('aria-pressed', 'false');
+  await expect(archive).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift+Tab');
+  await expect(active).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(link).toBeVisible();
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(archive).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Material 3 project fields describe errors separately and clear only the edited field', async ({
+  page,
+}) => {
+  await fixture(page, 0);
+  await page.goto('/projects/new');
+  await page.getByLabel('Язык').selectOption('en');
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.getByRole('button', { name: 'Create project' }).press('Enter');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  const goal = page.getByRole('textbox', { name: 'Goal', exact: true });
+  const required = 'This field is required';
+  await expect(page.locator('form').getByRole('alert')).toHaveText([required, required]);
+  for (const field of [name, goal]) {
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAttribute('aria-describedby', /\S/);
+    await expect(field).toHaveAccessibleDescription(required);
+  }
+  await name.fill('Project Alpha');
+  await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription('');
+  await expect(goal).toHaveAccessibleDescription(required);
+  await expect(page.locator('form').getByRole('alert')).toHaveText([required]);
+  await goal.fill('Collect requirements');
+  await expect(goal).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(goal).toHaveAccessibleDescription('');
+  await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
 });
 
 test('a failed project continuation retries the same cursor and preserves earlier projects', async ({

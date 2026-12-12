@@ -1,0 +1,135 @@
+.action,
+.segments button {
+  min-height: var(--control-height);
+  padding: var(--space-2) clamp(.875rem, 2vw, 1.5rem);
+  margin: 0;
+  border-radius: var(--md-corner-full);
+  font-size: var(--text-control);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-control);
+  text-decoration: none;
+  border: var(--line) solid var(--md-outline);
+}
+
+.action.filled {
+  color: var(--md-on-primary);
+  background: var(--md-primary);
+  border-color: transparent;
+}
+
+.action.outlined,
+.segments button {
+  color: var(--md-on-surface);
+  background: transparent;
+  border-color: var(--md-outline);
+}
+
+.segments {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.segments button {
+  min-width: 0;
+  border-radius: 0;
+  font-size: var(--text-small);
+}
+
+.segments button + button { margin-inline-start: -1px; }
+.segments button:first-child { border-radius: var(--md-corner-full) 0 0 var(--md-corner-full); }
+.segments button:last-child { border-radius: 0 var(--md-corner-full) var(--md-corner-full) 0; }
+.segments button:focus-visible { z-index: 1; }
+
+.segments button[aria-pressed="true"] {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.segments button[aria-pressed="true"]::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 3px;
+  margin-inline-end: var(--space-control);
+  height: 7px;
+  width: 12px;
+  border-inline-start: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.action.filled:is(:enabled, a):hover {
+  background: color-mix(in srgb, var(--md-primary), var(--md-on-primary) 8%);
+  color: var(--md-on-primary);
+  border-color: transparent;
+}
+
+.action.outlined:is(:enabled, a):hover,
+.segments button:enabled:hover {
+  background: var(--md-container-high);
+  color: var(--md-on-surface);
+  border-color: var(--md-primary);
+}
+
+.action:disabled {
+  color: var(--text-muted);
+  background: var(--skeleton);
+  border-color: transparent;
+}
+
+.card {
+  padding: var(--space-5);
+  margin: 0;
+  border: none;
+  border-radius: var(--md-corner-large);
+  color: var(--md-on-surface);
+  background: var(--md-container);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-4);
+  color: var(--md-on-surface-variant);
+}
+
+.field label {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+
+.field :is(input, textarea) {
+  min-width: 0;
+  margin: 0;
+  border-radius: var(--space-1);
+  font-size: var(--text-body);
+  padding: var(--space-3) var(--space-4);
+  border-color: var(--md-outline);
+  color: var(--md-on-surface);
+  background: var(--md-container-low);
+}
+
+.field input { min-height: 3.5rem; }
+.field textarea { min-height: 7rem; }
+.field:focus-within label { color: var(--md-primary); }
+.field :is(input, textarea):focus { border-color: var(--md-primary); }
+.field :is(input, textarea)[aria-invalid="true"] { border-color: var(--md-error); }
+.field:has([aria-invalid="true"]) label { color: var(--md-error); }
+
+.field [role="alert"] {
+  color: var(--md-error);
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: var(--text-small);
+}

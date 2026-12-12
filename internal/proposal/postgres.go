@@ -33,7 +33,14 @@ func (s *Service) save(ctx context.Context, workspace, projectID string, in Inpu
 		return nil, err
 	}
 	defer tx.Rollback()
-	if err = projectAccess(ctx, tx, workspace, projectID, true); err != nil || !valid {
+	// Match requirement writes: take the outbox lock before project and source
+	// rows. Waiting for the insert trigger to take it would invert that order.
+	if valid {
+		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(724183092)`); err != nil {
+			return nil, err
+		}
+	}
+	if err = projectAccess(ctx, tx, workspace, projectID, valid); err != nil || !valid {
 		return nil, err
 	}
 
@@ -51,8 +58,6 @@ func (s *Service) save(ctx context.Context, workspace, projectID string, in Inpu
 		return nil, err
 	}
 
-	// Take the source locks before inserting a proposal. The insert trigger
-	// takes the outbox lock, which also follows requirement changes.
 	var sourceCount int
 	if err = tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM (

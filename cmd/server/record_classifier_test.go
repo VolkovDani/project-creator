@@ -63,10 +63,15 @@ func TestDirectRecordClassifierUsesPinnedRuntimeProfile(t *testing.T) {
 	if err != nil || alias.Profile() != legacy.Profile() {
 		t.Fatalf("standalone ollama hostname lost legacy profile: %v", err)
 	}
-	env["PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION"] = "0.40.18"
+	env["PROJECT_CREATOR_BUNDLED_OLLAMA_VERSION"] = "0.40.21"
 	bundled, err := configuredRecordClassifier(get)
 	if err != nil || bundled.Profile() == legacy.Profile() {
 		t.Fatalf("bundled Ollama reused legacy profile: %v", err)
+	}
+	env["PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"] = "0.40.18"
+	previous, err := configuredRecordClassifier(get)
+	if err != nil || previous.Profile() == bundled.Profile() || previous.Profile() == legacy.Profile() {
+		t.Fatalf("previous Ollama pin lost its distinct profile: %v", err)
 	}
 	env["PROJECT_CREATOR_RECORD_CLASSIFIER_OLLAMA_VERSION"] = "0.40.16"
 	explicit, err := configuredRecordClassifier(get)

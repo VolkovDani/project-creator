@@ -134,12 +134,14 @@ func (s *Service) claim(conn *sql.Conn) (string, *Run, error) {
 func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
+	// Finalization replaces the entire run. Keep the heartbeat on the original claim.
+	projectID, runID, workerID := r.ProjectID, r.ID, r.workerID
 	s.workersMu.Lock()
-	s.workers[r.ID] = cancel
+	s.workers[runID] = cancel
 	s.workersMu.Unlock()
 	defer func() {
 		s.workersMu.Lock()
-		delete(s.workers, r.ID)
+		delete(s.workers, runID)
 		s.workersMu.Unlock()
 	}()
 	heartbeatDone := make(chan struct{})
@@ -158,7 +160,7 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 					cancel()
 					return
 				}
-				result, err := s.db.ExecContext(beatCtx, `UPDATE analysis_runs SET lease_until=clock_timestamp()+interval '30 seconds' WHERE workspace=$1 AND project_id=$2 AND id=$3 AND status='running' AND worker_id=$4 AND lease_until>clock_timestamp()`, workspace, r.ProjectID, r.ID, r.workerID)
+				result, err := s.db.ExecContext(beatCtx, `UPDATE analysis_runs SET lease_until=clock_timestamp()+interval '30 seconds' WHERE workspace=$1 AND project_id=$2 AND id=$3 AND status='running' AND worker_id=$4 AND lease_until>clock_timestamp()`, workspace, projectID, runID, workerID)
 				beatCancel()
 				if err != nil {
 					cancel()

@@ -66,7 +66,7 @@ test('requirement details identify the selected record and preserve the list on 
   await expect(first).toHaveAttribute('aria-pressed', 'true');
   await expect(details.getByText(id, { exact: true })).toBeVisible();
   await expect(details.getByText(project.name, { exact: true })).toBeVisible();
-  await expect(details.getByText('2', { exact: true })).toBeVisible();
+  await expect(details.locator(':scope > dl').getByText('2', { exact: true })).toBeVisible();
   await expect(details.getByText('Активно', { exact: true })).toBeVisible();
   await expect(details.locator(`time[datetime="${createdAt}"]`)).toBeVisible();
   await expect(details.locator(`time[datetime="${updatedAt}"]`)).toBeVisible();
@@ -180,6 +180,14 @@ test('a classification dialog closes without dismissing narrow requirement detai
   await page.goto('/projects/demo/requirements');
   await page.locator('#requirement-row-r0').press('Enter');
   const details = page.getByRole('dialog', { name: 'Сведения о требовании' });
+  const group = details.getByRole('group', { name: 'Классификация', exact: true });
+  const header = group.locator(':scope > summary');
+  await expect(header.locator('.group-badge')).toHaveText('Требует проверки');
+  await expect(group.getByText('Требует проверки', { exact: true })).toHaveCount(1);
+  await header.locator('.group-badge').click();
+  await expect(group).not.toHaveAttribute('open', '');
+  await expect(header.locator('.group-badge')).toHaveText('Требует проверки');
+  await header.press('Enter');
   const review = details.getByRole('button', { name: 'Проверить классификацию' });
   await review.click();
   const classification = page.getByRole('dialog', { name: 'Проверить классификацию' });
@@ -1835,14 +1843,22 @@ test('page contents and nested disclosures look interactive and toggle from the 
     .locator('#requirement-r0')
     .getByRole('group', { name: 'История текста требования', exact: true });
   for (const panel of [contents, history, list]) {
-    await expect(panel).toHaveCSS('border-top-style', 'solid');
-    await expect(panel).toHaveCSS('border-top-width', '1px');
-    await expect(panel).not.toHaveCSS('padding-inline-start', '0px');
+    await expect(panel).toHaveCSS('border-inline-start-width', '0px');
     const summary = panel.locator(':scope > summary');
-    await expect(summary).toHaveCSS('display', 'list-item');
+    await expect(summary).toHaveCSS('display', 'grid');
     await expect(summary).toHaveCSS('cursor', 'pointer');
+    await expect(summary.locator('svg[aria-hidden=true]')).toHaveCount(2);
+    const size = await summary.boundingBox();
+    expect(size?.height).toBeGreaterThanOrEqual(44);
+    expect(size?.width).toBeCloseTo((await panel.boundingBox())?.width ?? 0, 0);
   }
   const summary = history.locator(':scope > summary');
+  await expect(summary.locator('.group-badge')).toHaveText('1');
+  await expect(history).toHaveCSS('border-start-start-radius', '0px');
+  await summary.click({ position: { x: 4, y: 18 } });
+  await expect(history).toHaveAttribute('open', '');
+  await summary.click();
+  await expect(history).not.toHaveAttribute('open', '');
   await summary.focus();
   await page.keyboard.press('Enter');
   await expect(history).toHaveAttribute('open', '');

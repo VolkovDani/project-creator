@@ -11,14 +11,3 @@
   border-radius: var(--md-corner-full);
   overflow: hidden;
 }
-
-.indexing details > details > summary span {
-  display: inline-block;
-  margin: 0;
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  background: var(--md-secondary-container);
-  color: var(--md-on-secondary-container);
-}

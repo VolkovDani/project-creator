@@ -11,6 +11,7 @@ import {
   RetryRequirementSummaryDocument,
 } from '../../../lib/ui';
 import { useCapabilities } from '../../components/Access';
+import { GroupSummary } from '../../components/GroupSummary';
 import { RequirementMarkdown } from './RequirementMarkdown';
 
 type Summary = RequirementSummariesByIdsQuery['requirementSummariesByIds'][number];
@@ -118,6 +119,7 @@ export default function RequirementSummary({
   const versionMatches = summary?.version === requirementVersion;
   const displayedSummary = versionMatches ? summary : undefined;
   const status = summary && !versionMatches ? 'stale' : (summary?.status ?? 'missing');
+  const badgeStatus = loadFailure ? 'failed' : status;
   const retryable = ['missing', 'failed', 'stale', 'cancelled'].includes(status);
   async function act(action: 'retry' | 'cancel') {
     const generation = latest.current.begin();
@@ -136,9 +138,22 @@ export default function RequirementSummary({
   }
   return (
     <details className="data-group">
-      <summary>
-        <h3>{t(locale, 'summary.section')}</h3>
-      </summary>
+      <GroupSummary
+        heading
+        icon="summary"
+        badge={loading ? t(locale, 'app.loading') : t(locale, `summary.badge.${badgeStatus}`)}
+        tone={
+          loading
+            ? 'neutral'
+            : badgeStatus === 'ready'
+              ? 'success'
+              : badgeStatus === 'failed'
+                ? 'error'
+                : 'neutral'
+        }
+      >
+        {t(locale, 'summary.section')}
+      </GroupSummary>
       {loading ? (
         <p role="status" className="muted">
           {t(locale, 'app.loading')}

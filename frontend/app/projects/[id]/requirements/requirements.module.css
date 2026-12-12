@@ -41,7 +41,10 @@
   padding: 0;
   background: transparent;
 }
-.layout > section { margin-block-start: 0; }
+.layout > section {
+  margin-block-start: 0;
+  container-type: inline-size;
+}
 .layout article > section { margin-block: 0 var(--space-4); }
 
 .heading {
@@ -101,7 +104,6 @@
 }
 .row[aria-pressed="true"] {
   border-color: transparent;
-  font-weight: 550;
 }
 .row[aria-pressed="true"]::before {
   content: "";
@@ -117,9 +119,12 @@
   max-block-size: calc(100dvh - 2 * var(--space-2));
   overflow: auto;
 }
-.detailPane > article {
+.detailPane > article,
+.mobileDetails > article {
   margin: 0;
-  background: var(--md-container-low);
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 .detailPane > article:is(:focus-visible, :target) {
   outline-offset: -3px;
@@ -159,6 +164,16 @@ dialog.mobileDetails {
 }
 .mobileDetails > button {
   margin: 0;
+}
+/* A pinned sidebar can leave less room than the viewport breakpoint suggests. */
+@container (max-width: 38rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detailPane {
+    position: static;
+    max-block-size: none;
+  }
 }
 @media (max-width: 60rem) {
   .workspace {

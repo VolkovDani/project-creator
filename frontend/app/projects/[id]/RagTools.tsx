@@ -15,6 +15,7 @@ import {
 import { useInfinite } from '../../../lib/useInfinite';
 import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
+import { GroupSummary } from '../../components/GroupSummary';
 import { LoadMore } from '../../components/ListControls';
 import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
@@ -322,11 +323,8 @@ export default function ProjectSearch({
                   >
                     {t(locale, 'rag.source')}
                   </Link>
-                  <details>
-                    <summary>
-                      <DesignIcon name="requirements" className={rowStyles.desktopIcon} />
-                      {t(locale, 'rag.sourceText')}
-                    </summary>
+                  <details className="data-group">
+                    <GroupSummary icon="requirements">{t(locale, 'rag.sourceText')}</GroupSummary>
                     <GlossaryText sourceId={hit.requirementId} version={hit.version}>
                       {hit.sourceText}
                     </GlossaryText>

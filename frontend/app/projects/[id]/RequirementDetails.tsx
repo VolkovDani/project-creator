@@ -5,9 +5,11 @@ import {
   type Ref,
   useId,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import { type Locale, t } from '../../../lib/i18n';
+import { useInvalidation } from '../../../lib/live';
 import Group from '../../components/Group';
 import ClassificationCard from './classification/ClassificationCard';
 import ClassificationHistory from './classification/ClassificationHistory';
@@ -16,6 +18,7 @@ import RequirementRevisionHistory from './RequirementRevisionHistory';
 import RequirementSummary from './RequirementSummary';
 import RequirementSummaryProvenance from './RequirementSummaryProvenance';
 import { RequirementPassageActions, RequirementTestCases } from './test-cases/RequirementTestCases';
+import { sourceTags } from './test-cases/testCaseResources';
 
 type Props = {
   row: {
@@ -73,6 +76,19 @@ export default function RequirementDetails({
   const { id, text, version, createdAt, updatedAt, archivedAt } = row;
   const source = { projectId, requirementId: id, original: text, locale };
   const summary = summaryProps?.summary;
+  // Retain results when lazy panels unmount. An invalidation also reaches closed panels.
+  const [classification, setClassification] = useState<string>();
+  const [caseCount, setCaseCount] = useState<string>();
+  useInvalidation(
+    [`project:${projectId}:classification:${id}`, `project:${projectId}:classification-profile`],
+    () => setClassification(undefined),
+    () => {},
+  );
+  useInvalidation(
+    sourceTags(projectId),
+    () => setCaseCount(undefined),
+    () => {},
+  );
   return (
     <article
       key={id}
@@ -109,17 +125,30 @@ export default function RequirementDetails({
       <Group
         id={`${projectId}:requirement:${id}:classification`}
         title={t(locale, 'nav.classification')}
+        icon="classification"
+        badge={
+          !archivedAt && classification ? t(locale, `classification.${classification}`) : undefined
+        }
+        tone={
+          classification === 'confirmed'
+            ? 'success'
+            : classification === 'failed'
+              ? 'error'
+              : 'neutral'
+        }
         lazy
       >
         {archivedAt ? (
           <ClassificationHistory projectId={projectId} requirementId={id} locale={locale} />
         ) : (
-          <ClassificationCard {...source} version={version} />
+          <ClassificationCard {...source} version={version} onStatus={setClassification} />
         )}
       </Group>
       <Group
         id={`${projectId}:requirement:${id}:revisions`}
         title={t(locale, 'requirements.history')}
+        icon="history"
+        badge={version}
         defaultOpen={false}
         lazy
       >
@@ -137,10 +166,17 @@ export default function RequirementDetails({
       <Group
         id={`${projectId}:requirement:${id}:test-cases`}
         title={t(locale, 'nav.test-cases')}
+        icon="checklist"
+        badge={caseCount}
         defaultOpen={false}
         lazy
       >
-        <RequirementTestCases projectId={projectId} requirementId={id} locale={locale} />
+        <RequirementTestCases
+          onCount={setCaseCount}
+          projectId={projectId}
+          requirementId={id}
+          locale={locale}
+        />
       </Group>
       <dl>
         <div>

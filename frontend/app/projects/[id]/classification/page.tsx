@@ -223,6 +223,7 @@ export default function ClassificationPage() {
         {actionError && <p role="alert">{actionError}</p>}
       </section>
       <Group
+        icon="classification"
         id={projectId + ':classification:groups'}
         title={t(locale, 'review.groups')}
         defaultOpen={false}
@@ -283,7 +284,11 @@ export default function ClassificationPage() {
           </button>
         )}
       </fieldset>
-      <Group id={projectId + ':classification:records'} title={t(locale, 'review.records')}>
+      <Group
+        icon="requirements"
+        id={projectId + ':classification:records'}
+        title={t(locale, 'review.records')}
+      >
         <ResourceState
           locale={locale}
           loading={list.loading}

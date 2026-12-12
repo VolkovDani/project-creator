@@ -172,8 +172,11 @@ function PairGroup({
 }) {
   return (
     <Group
+      icon="analysis"
       id={`analysis:${projectId}:${group.key}`}
-      title={t(locale, 'analysis.group.count', {
+      title={t(locale, `analysis.group.${group.key}`)}
+      badge={group.count}
+      label={t(locale, 'analysis.group.count', {
         name: t(locale, `analysis.group.${group.key}`),
         count: group.count,
       })}
@@ -546,6 +549,7 @@ function PairList({
               <p className="error">{pairFailureMessage(locale, pair.errorCode)}</p>
             )}
             <Group
+              icon="requirements"
               id={`analysis-pair:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.details')}
               lazy
@@ -562,6 +566,7 @@ function PairList({
               />
             </Group>
             <Group
+              icon="technical"
               id={`analysis-pair-technical:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.technicalInfo')}
               lazy
@@ -1092,6 +1097,7 @@ export default function Analysis({
       )}
       {run && (
         <Group
+          icon="info"
           id={`analysis-provenance:${run.id}`}
           title={t(locale, 'analysis.provenance')}
           lazy

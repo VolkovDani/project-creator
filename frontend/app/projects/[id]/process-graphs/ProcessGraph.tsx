@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import type { ProcessGraphMode } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import { requirementURL } from '../../../../lib/rag';
+import { GroupSummary } from '../../../components/GroupSummary';
 import { MermaidViewer } from '../../../components/MermaidViewer';
 import ResourceState from '../../../components/ResourceState';
 import { useRequirementIdentifiers } from '../RequirementIdentifiers';
@@ -146,8 +147,11 @@ export function ProcessGraph({
         mode={mode}
         projectId={projectId}
       />
-      <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
-        <summary>{t(locale, 'mermaid.open')}</summary>
+      <details
+        className="data-group"
+        onToggle={(event) => setPreviewOpen(event.currentTarget.open)}
+      >
+        <GroupSummary icon="process-graphs">{t(locale, 'mermaid.open')}</GroupSummary>
         {previewOpen && (!requirements || (!!identifiers && !lookup.error)) && (
           <MermaidViewer
             diagramId={diagramId}
@@ -173,8 +177,10 @@ export function ProcessGraph({
                     {edge.label && <strong>{edge.label}</strong>}
                   </div>
                   <Node displayId={displayId} node={to} locale={locale} projectId={projectId} />
-                  <details className={styles.evidence}>
-                    <summary>{t(locale, 'processGraph.evidence')}</summary>
+                  <details className={`data-group ${styles.evidence}`}>
+                    <GroupSummary icon="requirements" badge={edge.evidence.length}>
+                      {t(locale, 'processGraph.evidence')}
+                    </GroupSummary>
                     <ul>
                       {edge.evidence.map((source) => (
                         <li

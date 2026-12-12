@@ -348,7 +348,7 @@ test('a graph continues in the background and restores progress and cited result
       'href',
       '/projects/demo/requirements?requirement=req-1&version=2&start=24&end=61#requirement-req-1',
     );
-    const preview = page.getByText('Просмотр Mermaid', { exact: true });
+    const preview = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
     await expect(page.getByRole('region', { name: 'Диаграмма Mermaid' })).toHaveCount(0);
     await preview.press('Enter');
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
@@ -693,7 +693,7 @@ test('the preview reports an empty or oversized diagram without blocking the pro
   };
   await mockSavedGraph(page, () => savedDraft);
   await page.goto('/projects/demo/process-graphs');
-  const toggle = page.getByText('Просмотр Mermaid', { exact: true });
+  const toggle = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
   const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
   await toggle.press('Enter');
   await expect(

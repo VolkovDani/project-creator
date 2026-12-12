@@ -9,6 +9,7 @@ import {
 } from '../../lib/access';
 import { type Locale, t } from '../../lib/i18n';
 import type { ProjectRoleChangeInput } from '../../lib/ui';
+import { GroupSummary } from '../components/GroupSummary';
 import type { Matrix } from './Administration';
 import styles from './Administration.module.css';
 
@@ -55,10 +56,10 @@ export function SystemAdmins({
 }) {
   if (!matrix.systemAdmins.length) return null;
   return (
-    <details>
-      <summary>
-        {t(locale, 'access.global')} ({matrix.systemAdmins.length})
-      </summary>
+    <details className="data-group">
+      <GroupSummary icon="projects" badge={matrix.systemAdmins.length}>
+        {t(locale, 'access.global')}
+      </GroupSummary>
       <p>{t(locale, 'access.systemHelp')}</p>
       <ul>
         {matrix.systemAdmins.map((login) => (

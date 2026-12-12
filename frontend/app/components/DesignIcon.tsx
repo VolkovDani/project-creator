@@ -16,6 +16,10 @@ const symbols = {
   projects: 'folder',
   language: 'globe',
   theme: 'moon',
+  info: 'info',
+  history: 'history',
+  summary: 'align-left',
+  checklist: 'clipboard-check',
   next: 'chevron-right',
 } as const;
 

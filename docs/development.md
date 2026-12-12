@@ -618,7 +618,9 @@ Check both themes at desktop and mobile widths. Verify that long labels wrap, de
 - Use a link with an `href` for navigation. Underline links within text by default, including links in rendered Markdown. Keep the underline visible on touch screens.
 - A navigation group such as the project menu can use a consistent row or tab treatment in place of underlines. Make each destination recognizable before hover and mark the current page with a visible indicator and `aria-current="page"`.
 - Keep headings, labels and metadata such as a requirement version or indexing status visually distinct from controls. Reserve the button treatment and pointer cursor for interactive elements.
-- Use native `details` and `summary` for expandable sections. The shared stylesheet supplies their frame, spacing and summary styling. Keep the native disclosure marker and keyboard interaction.
+- Use `Group` from `frontend/app/components` when a section should remember its state. For a section that manages its own state, put `GroupSummary` first in `<details className="data-group">`. The whole header toggles with a click, Enter or Space. Keep links and action buttons in the body.
+- Place related sections next to one another for a shared surface with thin dividers. Choose an `icon` for the topic. Use `badge` for a known status or count, with `tone="success"` for a completed action and `tone="error"` for a failure. Keep the text label for both themes. Show details in two columns when space permits and let long labels wrap on smaller screens.
+- For lazy lists, omit the count until the first response. For example, `25+` means that 25 distinct cases have loaded and another page is available. Clear a cached badge when its data changes. In requirement details, the history badge shows the current text version and the classification status appears once in the header.
 - Give keyboard focus a visible outline in both themes. A focused navigation link must remain distinguishable from the current page.
 
 ## Test cases

@@ -34,7 +34,6 @@ type Config struct {
 	Reader   Reader
 	Model    Model
 	At       string
-	Zone     *time.Location
 }
 
 type Service struct {
@@ -108,7 +107,7 @@ func (s *Service) tick(now time.Time) {
 	if s.cfg.At == "" {
 		return
 	}
-	day := scheduledDay(now.In(s.cfg.Zone), s.cfg.At)
+	day := scheduledDay(now, s.cfg.At)
 	if day == "" {
 		return
 	}
@@ -117,12 +116,10 @@ func (s *Service) tick(now time.Time) {
 	}
 }
 
-// A spring-forward gap runs at the first valid minute. During a repeated
-// hour the database claim uses the same local calendar day for both ticks.
-func scheduledDay(local time.Time, at string) string {
-	minute := local.Format("15:04")
-	if minute == at || (minute > at && local.Add(-time.Minute).Format("15:04") < at) {
-		return local.Format(time.DateOnly)
+func scheduledDay(now time.Time, at string) string {
+	utc := now.UTC()
+	if utc.Format("15:04") == at {
+		return utc.Format(time.DateOnly)
 	}
 	return ""
 }

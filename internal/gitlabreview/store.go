@@ -86,7 +86,7 @@ func (s *Service) List(ctx context.Context, ws, p string, first int, before *tim
 	page.Configured = true
 	page.Sources = s.cfg.Projects[p]
 	if s.cfg.At != "" {
-		page.Schedule = s.cfg.At + " " + s.cfg.Zone.String()
+		page.Schedule = s.cfg.At + " UTC"
 	}
 	scope := s.scope(p)
 	err := s.db.QueryRowContext(ctx, `SELECT status,started_at,checked,failed,created,warning FROM gitlab_runs WHERE workspace=$1 AND project_id=$2 AND scope=$3`, ws, p, scope).

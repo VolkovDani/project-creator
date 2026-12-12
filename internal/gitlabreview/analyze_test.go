@@ -31,22 +31,20 @@ func TestCompareSplitsAndRetainsOnlyNewRules(t *testing.T) {
 	}
 }
 
-func TestScheduledTimeInBerlin(t *testing.T) {
-	zone, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for instant, want := range map[string]string{
-		"2026-03-29T00:59:30Z": "",
-		"2026-03-29T01:00:00Z": "2026-03-29",
-		"2026-10-25T00:00:00Z": "2026-10-25",
-		"2026-10-25T01:00:00Z": "2026-10-25",
-		"2026-12-10T01:00:45Z": "2026-12-10",
-		"2026-12-10T01:01:00Z": "",
+func TestScheduledTimeUsesUTCDateAndMinute(t *testing.T) {
+	for _, tc := range []struct{ instant, at, want string }{
+		{"2026-01-01T00:59:59+01:00", "00:00", ""},
+		{"2026-01-01T01:00:00+01:00", "00:00", "2026-01-01"},
+		{"2026-06-30T20:00:59-04:00", "00:00", "2026-07-01"},
+		{"2026-07-01T00:01:00Z", "00:00", ""},
+		{"2026-07-01T01:45:00+02:00", "23:45", "2026-06-30"},
 	} {
-		now, _ := time.Parse(time.RFC3339, instant)
-		if got := scheduledDay(now.In(zone), "02:00"); got != want {
-			t.Errorf("%s got %s want %s", instant, got, want)
+		now, err := time.Parse(time.RFC3339, tc.instant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := scheduledDay(now, tc.at); got != tc.want {
+			t.Errorf("%s at %s got %s want %s", tc.instant, tc.at, got, tc.want)
 		}
 	}
 }

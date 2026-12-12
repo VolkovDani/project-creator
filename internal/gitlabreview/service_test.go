@@ -75,13 +75,13 @@ func TestScheduleClaimAndPartialRetry(t *testing.T) {
 	}
 	ctx := t.Context()
 	f := &fake{partial: true}
-	cfg := Config{Reader: f, Model: f, At: "02:00", Zone: time.UTC, Origin: "https://example.test", Projects: map[string][]string{"p": {"12"}}}
-	now := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
+	cfg := Config{Reader: f, Model: f, At: "00:00", Origin: "https://example.test", Projects: map[string][]string{"p": {"12"}}}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s := New(db, "ws", &cfg, 0)
 	s.tick(now)
 	s.wg.Wait()
 	page, err := s.List(ctx, "ws", "p", 1, nil, "")
-	if err != nil || page.Status != "partial" || page.Warning != "source" || len(page.Items) != 1 || page.Items[0].Verdict != "no_baseline" {
+	if err != nil || page.Schedule != "00:00 UTC" || page.Status != "partial" || page.Warning != "source" || len(page.Items) != 1 || page.Items[0].Verdict != "no_baseline" {
 		t.Fatal(page, err)
 	}
 	s.Close()

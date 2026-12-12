@@ -24,14 +24,21 @@ func TestGitLabRequiresExplicitSourcesAndLocalModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, e := configuredGitLab(get, m)
-	if e != nil || c.At != "02:00" || c.Zone.String() != "Europe/Berlin" || len(c.Projects["p"]) != 2 {
+	if e != nil || len(c.Projects["p"]) != 2 {
 		t.Fatal(e)
 	}
-	env["PROJECT_CREATOR_GITLAB_TIME"] = "off"
+	if c.At != "00:00" {
+		t.Fatalf("default schedule is %s, want 00:00 UTC", c.At)
+	}
+	env["PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC"] = "23:45"
+	if c, e = configuredGitLab(get, m); e != nil || c.At != "23:45" {
+		t.Fatalf("UTC override ignored: %v", e)
+	}
+	env["PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC"] = "off"
 	if c, e = configuredGitLab(get, m); e != nil || c.At != "" {
 		t.Fatal(e)
 	}
-	for key, value := range map[string]string{"GITLAB_URL": "https://other.invalid/private", "GITLAB_TOKEN": "", "PROJECT_CREATOR_GITLAB_TIME": "25:00", "PROJECT_CREATOR_GITLAB_TZ": "wrong", "PROJECT_CREATOR_GITLAB_PROJECTS": `{"p":["../1"]}`} {
+	for key, value := range map[string]string{"GITLAB_URL": "https://other.invalid/private", "GITLAB_TOKEN": "", "PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC": "25:00", "PROJECT_CREATOR_GITLAB_PROJECTS": `{"p":["../1"]}`} {
 		old := env[key]
 		env[key] = value
 		if _, e = configuredGitLab(get, m); e == nil || strings.Contains(e.Error(), "private") {

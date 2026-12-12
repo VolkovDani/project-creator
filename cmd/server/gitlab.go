@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	_ "time/tzdata" // The scratch runtime contains no system zoneinfo.
 
 	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/gitlabreader"
@@ -44,24 +43,16 @@ func configuredGitLab(getenv func(string) string, generator analysis.Generator) 
 		slices.Sort(sources)
 		projects[project] = slices.Compact(sources)
 	}
-	at := getenv("PROJECT_CREATOR_GITLAB_TIME")
+	at := getenv("PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC")
 	switch at {
 	case "":
-		at = "02:00"
+		at = "00:00"
 	case "off":
 		at = ""
 	default:
 		if _, err := time.Parse("15:04", at); err != nil || len(at) != 5 {
-			return nil, errors.New("expected PROJECT_CREATOR_GITLAB_TIME in HH:MM or off")
+			return nil, errors.New("expected PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC in HH:MM or off")
 		}
 	}
-	tz := getenv("PROJECT_CREATOR_GITLAB_TZ")
-	if tz == "" {
-		tz = "Europe/Berlin"
-	}
-	zone, err := time.LoadLocation(tz)
-	if err != nil || tz == "Local" {
-		return nil, errors.New("invalid PROJECT_CREATOR_GITLAB_TZ")
-	}
-	return &gitlabreview.Config{Origin: origin, Reader: client, Model: model, Projects: projects, At: at, Zone: zone}, nil
+	return &gitlabreview.Config{Origin: origin, Reader: client, Model: model, Projects: projects, At: at}, nil
 }

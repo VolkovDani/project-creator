@@ -42,8 +42,7 @@ replace it, recreate the backend, verify read access and revoke the old token.
 GITLAB_URL=https://gitlab.example.org
 GITLAB_TOKEN=replace-with-read-api-token
 PROJECT_CREATOR_GITLAB_PROJECTS='{"pc-project-id":["123","456","epic:20:3"],"another-pc-id":["789"]}'
-PROJECT_CREATOR_GITLAB_TIME=02:00
-PROJECT_CREATOR_GITLAB_TZ=Europe/Berlin
+PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC=00:00
 ```
 
 3. Use an HTTPS origin with an optional port and no path. JSON keys are local
@@ -57,14 +56,15 @@ PROJECT_CREATOR_GITLAB_TZ=Europe/Berlin
    `PROJECT_CREATOR_GITLAB_PROJECTS` unset disables the integration.
 5. Enter `123#45` to check issue IID 45 in project 123. Click **Run now**.
    Leave the field blank for all bindings. Both modes also work with
-   `PROJECT_CREATOR_GITLAB_TIME=off`.
+   `PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC=off`.
 
-The default schedule is **02:00 Europe/Berlin**. Use HH:MM and an IANA time
-zone. Keep the server running during the scheduled minute. A missing minute
-during spring daylight saving transition runs at the first valid minute.
-A repeated hour in autumn does not trigger a second run that day. After
-downtime or interruption, run manually or wait for the next night. Check
-the warning above the queue on failure. Successful results persist individually.
+The check runs daily at **00:00 UTC** by default. To change the time, set
+`PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC=23:45` in `.env` and restart
+the backend. Use `HH:MM` in UTC. The server time zone and daylight saving
+changes do not affect the schedule. Keep the server running during the
+scheduled minute. After downtime or interruption, run manually or wait for
+the next night. Check the warning above the queue on failure.
+Successful results persist individually.
 A retry reuses them and processes remaining issues.
 
 ## Reviewing results

@@ -3,30 +3,59 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type GitLabGrant struct {
+	User   string
+	Access string
+}
+type GitLabBinding struct {
+	Source string
+	Name   string
+	Url    string
+	Access string
+	Grants []*GitLabGrant
+}
+type GitLabIssue struct {
+	Issue string
+	Title string
+	Url   string
+}
+type GitLabIssuePage struct {
+	Items    []*GitLabIssue
+	Warning  string
+	PageInfo *PageInfo
+}
 type GitLabReviewPage struct {
-	Warning    string
-	Configured bool
-	Sources    []string
-	Schedule   string
-	Status     string
-	LastRun    string
-	Checked    int32
-	Failed     int32
-	Created    int32
-	Items      []*GitLabReview
-	PageInfo   *PageInfo
+	Admin       bool
+	CanPublish  bool
+	Bindings    []*GitLabBinding
+	Users       []string
+	ReviewUsers []string
+	Warning     string
+	Configured  bool
+	Sources     []string
+	Schedule    string
+	Status      string
+	LastRun     string
+	Checked     int32
+	Failed      int32
+	Created     int32
+	Items       []*GitLabReview
+	PageInfo    *PageInfo
 }
 type GitLabReview struct {
-	ID        graphql.ID
-	Issue     string
-	Title     string
-	Url       string
-	CheckedAt string
-	UpdatedAt string
-	Verdict   string
-	Question  string
-	Conflicts []*GitLabConflict
-	Proposals []*GitLabProposal
+	CanDecide   bool
+	CommentUrl  string
+	CommentText string
+	ID          graphql.ID
+	Issue       string
+	Title       string
+	Url         string
+	CheckedAt   string
+	UpdatedAt   string
+	Verdict     string
+	Question    string
+	Conflicts   []*GitLabConflict
+	Proposals   []*GitLabProposal
 }
 type GitLabConflict struct {
 	RequirementId    graphql.ID
@@ -45,6 +74,9 @@ type GitLabProposal struct {
 	Url           string
 	Question      string
 	RequirementId *graphql.ID
+}
+type GitLabSelectionInput struct {
+	Issues []string
 }
 type GitLabDecisionInput struct {
 	ProjectId     graphql.ID
@@ -731,8 +763,17 @@ type AccessAuditArgs struct {
 type ProjectArchivePreviewArgs struct {
 	ProjectId graphql.ID
 }
+type GitLabIssuesArgs struct {
+	ProjectId graphql.ID
+	Source    *string
+	Search    *string
+	First     *int32
+	After     *string
+}
 type GitLabReviewsArgs struct {
 	ProjectId graphql.ID
+	Search    *string
+	Filter    *string
 	First     *int32
 	After     *string
 }
@@ -974,9 +1015,23 @@ type ArchiveProjectArgs struct {
 type RestoreProjectArgs struct {
 	ProjectId graphql.ID
 }
+type ChangeGitLabSourceArgs struct {
+	ProjectId graphql.ID
+	Source    string
+	Action    string
+	User      *string
+	Access    *string
+}
+type PublishGitLabCommentArgs struct {
+	ProjectId graphql.ID
+	ReviewId  graphql.ID
+	Text      string
+	Confirmed bool
+}
 type StartGitLabReviewArgs struct {
 	ProjectId graphql.ID
 	Issue     *string
+	Selection *GitLabSelectionInput
 }
 type DecideGitLabProposalArgs struct {
 	Input GitLabDecisionInput

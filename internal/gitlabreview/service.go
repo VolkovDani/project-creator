@@ -1,5 +1,4 @@
-// Package gitlabreview coordinates read-only GitLab scans for the installation
-// owner. A project binding is an explicit grant, never inferred from token scope.
+// Package gitlabreview coordinates GitLab scans and explicit review decisions. A project binding is an explicit grant, never inferred from token scope.
 package gitlabreview
 
 import (
@@ -11,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/gitlabreader"
 	"github.com/VolkovDani/project-creator/internal/joblease"
@@ -33,20 +34,32 @@ type Config struct {
 	Origin   string
 	Projects map[string][]string
 	Reader   Reader
-	Model    Model
-	At       string
+	Writer   Writer
+
+	Model Model
+	At    string
 }
 
 type Service struct {
-	cfg     Config
-	db      *sql.DB
-	owner   string
-	ttl     time.Duration
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	mu      sync.Mutex
-	running map[string]bool
+	cfg   Config
+	db    *sql.DB
+	owner string
+	ttl   time.Duration
+	*runtimeState
+	admin   bool
+	sources []string
+	access  map[string]Binding
+	members map[string]string
+	connect bool
+}
+
+type runtimeState struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	mu         sync.Mutex
+	running    map[string]bool
+	publishing map[string]int
 	// Serialize model work across bindings on the same local device.
 	slot chan struct{}
 }
@@ -56,7 +69,7 @@ func New(db *sql.DB, owner string, cfg *Config, ttl time.Duration) *Service {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{cfg: *cfg, db: db, owner: owner, ttl: ttl, ctx: ctx, cancel: cancel, running: map[string]bool{}, slot: make(chan struct{}, 1)}
+	return &Service{cfg: *cfg, db: db, owner: owner, ttl: ttl, runtimeState: &runtimeState{ctx: ctx, cancel: cancel, running: map[string]bool{}, publishing: map[string]int{}, slot: make(chan struct{}, 1)}}
 }
 
 func hash(v ...any) string {
@@ -67,14 +80,6 @@ func hash(v ...any) string {
 
 func (s *Service) scope(project string) string {
 	return hash(s.owner, project, s.cfg.Origin, s.cfg.Projects[project])
-}
-
-func (s *Service) allowed(ctx context.Context, ws, p string) bool {
-	if s == nil || ws != s.owner || len(s.cfg.Projects[p]) == 0 {
-		return false
-	}
-	var exists bool
-	return s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM projects WHERE workspace=$1 AND id=$2)`, ws, p).Scan(&exists) == nil && exists
 }
 
 func (s *Service) Start() {
@@ -112,8 +117,22 @@ func (s *Service) tick(now time.Time) {
 	if day == "" {
 		return
 	}
+	projects := map[string]bool{}
 	for p := range s.cfg.Projects {
-		s.run(s.ctx, s.owner, p, "", day)
+		projects[p] = true
+	}
+	rows, err := s.db.QueryContext(s.ctx, `SELECT DISTINCT project_id FROM gitlab_sources WHERE workspace=$1 AND origin=$2 AND enabled`, s.owner, s.cfg.Origin)
+	if err == nil {
+		for rows.Next() {
+			var p string
+			if rows.Scan(&p) == nil {
+				projects[p] = true
+			}
+		}
+		rows.Close()
+	}
+	for p := range projects {
+		s.run(s.ctx, s.owner, p, nil, day)
 	}
 }
 
@@ -133,24 +152,43 @@ func parseIssue(key string) (int64, int64, bool) {
 }
 
 func (s *Service) Run(ctx context.Context, ws, p, issue string) string {
-	return s.run(ctx, ws, p, issue, "")
+	if issue == "" {
+		return s.RunSelected(ctx, ws, p, nil)
+	}
+	return s.RunSelected(ctx, ws, p, []string{issue})
 }
 
-func (s *Service) run(ctx context.Context, ws, p, issue, day string) string {
-	if !s.allowed(ctx, ws, p) {
+func (s *Service) RunSelected(ctx context.Context, ws, p string, issues []string) string {
+	return s.run(ctx, ws, p, issues, "")
+}
+
+func (s *Service) run(ctx context.Context, ws, p string, issues []string, day string) string {
+	if s == nil {
 		return "unavailable"
 	}
-	if _, _, ok := parseIssue(issue); issue != "" && !ok {
+	if len(issues) > contracts.GitLabSelectionMax() {
 		return "invalid"
 	}
+	keys := slices.Clone(issues)
+	for _, key := range keys {
+		if _, _, ok := parseIssue(key); !ok {
+			return "invalid"
+		}
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil || s.running[p] {
+	s, err := s.authorized(ctx, ws, p)
+	if err != nil || !s.admin || len(s.sources) == 0 {
+		return "unavailable"
+	}
+	if s.ctx.Err() != nil || s.running[p] || s.publishing[p] > 0 {
 		return "busy"
 	}
 	scope := s.scope(p)
 	var started time.Time
-	err := s.db.QueryRowContext(ctx, `INSERT INTO gitlab_runs(workspace,project_id,scope,status,scheduled_day)
+	err = s.db.QueryRowContext(ctx, `INSERT INTO gitlab_runs(workspace,project_id,scope,status,scheduled_day)
  VALUES($1,$2,$3,'running',$4) ON CONFLICT(workspace,project_id,scope) DO UPDATE
  SET status='running',warning='',started_at=clock_timestamp(),checked=0,failed=0,created=0,
  scheduled_day=coalesce(nullif($4,''),gitlab_runs.scheduled_day)
@@ -176,7 +214,7 @@ func (s *Service) run(ctx context.Context, ws, p, issue, day string) string {
 		case <-call.Done():
 			return
 		}
-		stats := s.scan(call, p, issue, started)
+		stats := s.scan(call, p, keys, started)
 		if call.Err() != nil {
 			return
 		}
@@ -200,7 +238,7 @@ type Stats struct {
 	Warning                  string
 }
 
-func (s *Service) scan(ctx context.Context, p, only string, started time.Time) Stats {
+func (s *Service) scan(ctx context.Context, p string, only []string, started time.Time) Stats {
 	rules, err := s.baseline(ctx, p)
 	if err != nil {
 		return Stats{Failed: 1, Warning: "storage"}
@@ -216,6 +254,10 @@ func (s *Service) scan(ctx context.Context, p, only string, started time.Time) S
 			return nil
 		}
 		seen[key] = true
+		issue, err := s.filterComments(ctx, issue)
+		if err != nil {
+			return err
+		}
 		n, err := s.analyze(ctx, p, key, issue, rules, started)
 		if err != nil {
 			stats.Failed++
@@ -229,14 +271,17 @@ func (s *Service) scan(ctx context.Context, p, only string, started time.Time) S
 		}
 		return nil
 	}
-	if only != "" {
-		issue, err := s.get(ctx, p, only)
-		if err != nil || visit(issue) != nil {
-			return Stats{Failed: 1, Warning: "source"}
+	if len(only) > 0 {
+		for _, key := range only {
+			issue, _, err := s.read(ctx, key, false)
+			if err != nil || visit(issue) != nil {
+				stats.Failed++
+				stats.Warning = "source"
+			}
 		}
 		return stats
 	}
-	for _, source := range s.cfg.Projects[p] {
+	for _, source := range s.sources {
 		if ctx.Err() != nil {
 			break
 		}
@@ -249,12 +294,32 @@ func (s *Service) scan(ctx context.Context, p, only string, started time.Time) S
 }
 
 func (s *Service) get(ctx context.Context, p, key string) (gitlabreader.Issue, error) {
-	project, iid, _ := parseIssue(key)
-	for _, source := range s.cfg.Projects[p] {
+	issue, _, err := s.read(ctx, key, false)
+	if err != nil {
+		return issue, err
+	}
+	return s.filterComments(ctx, issue)
+}
+
+// read checks membership on every path. A read-only binding can never
+// authorize a decision, even for an issue with the same IID in another project.
+func (s *Service) read(ctx context.Context, key string, edit bool) (gitlabreader.Issue, bool, error) {
+	project, iid, ok := parseIssue(key)
+	if !ok {
+		return gitlabreader.Issue{}, false, errUnavailable
+	}
+	for _, source := range s.sources {
+		allowed := s.admin || s.access[source].Access == "review"
+		if edit && !allowed {
+			continue
+		}
+		if !strings.HasPrefix(source, "epic:") && source != strconv.FormatInt(project, 10) {
+			continue
+		}
 		issue, err := s.cfg.Reader.Get(ctx, source, project, iid)
-		if err == nil {
-			return issue, nil
+		if err == nil && issue.ProjectID == project && issue.IID == iid {
+			return issue, allowed, nil
 		}
 	}
-	return gitlabreader.Issue{}, errors.New("GitLab issue unavailable")
+	return gitlabreader.Issue{}, false, errUnavailable
 }

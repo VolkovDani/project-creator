@@ -14,7 +14,8 @@ import (
 
 func configuredGitLab(getenv func(string) string, generator analysis.Generator) (*gitlabreview.Config, error) {
 	raw := getenv("PROJECT_CREATOR_GITLAB_PROJECTS")
-	if raw == "" {
+	writeToken := getenv("GITLAB_WRITE_TOKEN")
+	if raw == "" && getenv("GITLAB_URL") == "" && getenv("GITLAB_TOKEN") == "" && writeToken == "" {
 		return nil, nil
 	}
 	model, ok := generator.(gitlabreview.Model)
@@ -28,7 +29,7 @@ func configuredGitLab(getenv func(string) string, generator analysis.Generator) 
 	}
 	var projects map[string][]string
 	invalid := errors.New("invalid PROJECT_CREATOR_GITLAB_PROJECTS mapping")
-	if json.Unmarshal([]byte(raw), &projects) != nil || len(projects) == 0 {
+	if raw != "" && (json.Unmarshal([]byte(raw), &projects) != nil || len(projects) == 0) {
 		return nil, invalid
 	}
 	for project, sources := range projects {
@@ -54,5 +55,16 @@ func configuredGitLab(getenv func(string) string, generator analysis.Generator) 
 			return nil, errors.New("expected PROJECT_CREATOR_GITLAB_NIGHTLY_CHECK_TIME_UTC in HH:MM or off")
 		}
 	}
-	return &gitlabreview.Config{Origin: origin, Reader: client, Model: model, Projects: projects, At: at}, nil
+	cfg := &gitlabreview.Config{Origin: origin, Reader: client, Model: model, Projects: projects, At: at}
+	if writeToken != "" {
+		if writeToken == getenv("GITLAB_TOKEN") {
+			return nil, errors.New("use separate credentials for GitLab reviews and comments")
+		}
+		writer, err := gitlabreader.New(origin, writeToken)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Writer = writer
+	}
+	return cfg, nil
 }

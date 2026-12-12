@@ -72,7 +72,7 @@ type reader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func Lookup(ctx context.Context, db *sql.DB, workspace, login string, admins []string) (Principal, error) {
+func Lookup(ctx context.Context, db reader, workspace, login string, admins []string) (Principal, error) {
 	return lookup(ctx, db, workspace, login, admins)
 }
 

@@ -55,7 +55,7 @@ func input(issue gitlabreader.Issue) analysis.GitLabInput {
 
 func (s *Service) infer(ctx context.Context, p, key string, in analysis.GitLabInput) (analysis.GitLabResult, error) {
 	var result analysis.GitLabResult
-	digest := hash(s.scope(p), key, s.cfg.Model.GitLabProfile(), in)
+	digest := hash(s.scope(p), s.sources, key, s.cfg.Model.GitLabProfile(), in)
 	var raw []byte
 	var created time.Time
 	err := s.db.QueryRowContext(ctx, `SELECT result,created_at FROM gitlab_review_cache
@@ -154,6 +154,9 @@ type Proposal struct {
 	ID, Status, URL string
 }
 type Report struct {
+	CanDecide                                           bool   `json:"-"`
+	CommentURL                                          string `json:"-"`
+	CommentText                                         string `json:"-"`
 	ID, Issue, Title, URL, UpdatedAt, Verdict, Question string
 	CheckedAt                                           time.Time
 	SourceHash, Profile, BaselineHash                   string

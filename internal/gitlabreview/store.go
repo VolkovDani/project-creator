@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/project"
 	"github.com/VolkovDani/project-creator/internal/requirement"
 )
@@ -325,6 +326,9 @@ func (s *Service) Decide(ctx context.Context, ws, p string, d Decision) (string,
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		_, err = tx.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at) VALUES($1,$2,$3,$4,1,$5,$5)`, target, ws, p, text, now)
 		if err != nil {
+			return "", nil, err
+		}
+		if err = glossary.IndexRequirement(ctx, tx, ws, p, target, 1, text); err != nil {
 			return "", nil, err
 		}
 	case "link":

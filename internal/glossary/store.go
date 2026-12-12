@@ -206,9 +206,15 @@ func Change(ctx context.Context, db *sql.DB, w, p string, t Term, remove bool) (
 	if e = requeue(ctx, tx, w, p, changed); e != nil {
 		return Term{}, nil, e
 	}
+	formsChanged := old == nil || remove || old.Name != t.Name || !slices.Equal(old.Variants, t.Variants)
 	current := slices.DeleteFunc(existing, func(term Term) bool { return term.ID == t.ID })
 	if !remove {
 		current = append(current, t)
+	}
+	if formsChanged {
+		if e = rebuildFormSources(ctx, tx, w, p, current); e != nil {
+			return Term{}, nil, e
+		}
 	}
 	stalenessChanged, e := reconcilePairContext(ctx, tx, w, p, changed, current)
 	if e != nil {

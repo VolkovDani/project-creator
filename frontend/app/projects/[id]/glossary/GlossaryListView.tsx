@@ -1,5 +1,5 @@
 'use client';
-import { type ReactNode, useCallback } from 'react';
+import { Fragment, type ReactNode, useCallback } from 'react';
 import type { Locale } from '../../../../lib/i18n';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { LoadMore } from '../../../components/ListControls';
@@ -15,7 +15,8 @@ type ListOptions<T> = {
 };
 type ViewProps<T> = {
   locale: Locale;
-  empty: string;
+  empty?: string;
+  inline?: boolean;
   render: (item: T) => ReactNode;
   focusedId?: string;
   estimatedRowHeight?: number;
@@ -50,6 +51,7 @@ export function GlossaryListRows<T extends { id: string }>({
   list,
   locale,
   empty,
+  inline,
   render,
   focusedId,
   estimatedRowHeight,
@@ -68,18 +70,22 @@ export function GlossaryListRows<T extends { id: string }>({
         hasData={list.loaded}
         retry={() => void list.retry().catch(() => {})}
       />
-      {list.loaded && !list.rows.length && <p>{empty}</p>}
-      <VirtualList
-        identity={list.identity}
-        items={list.rows}
-        keyOf={(item) => item.id}
-        renderItem={render}
-        onEndReached={more}
-        focusedId={focusedId}
-        estimatedRowHeight={estimatedRowHeight}
-        restoreScroll={false}
-      />
-      <LoadMore locale={locale} {...list} loadMore={more} />
+      {empty && list.loaded && !list.rows.length && <p>{empty}</p>}
+      {inline ? (
+        list.rows.map((item) => <Fragment key={item.id}>{render(item)}</Fragment>)
+      ) : (
+        <VirtualList
+          identity={list.identity}
+          items={list.rows}
+          keyOf={(item) => item.id}
+          renderItem={render}
+          onEndReached={more}
+          focusedId={focusedId}
+          estimatedRowHeight={estimatedRowHeight}
+          restoreScroll={false}
+        />
+      )}
+      <LoadMore observe={inline} locale={locale} {...list} loadMore={more} />
     </>
   );
 }

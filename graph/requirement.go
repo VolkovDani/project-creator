@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/VolkovDani/project-creator/internal/analysis"
+	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/project"
 	"github.com/VolkovDani/project-creator/internal/requirement"
 	graphql "github.com/graph-gophers/graphql-go"
@@ -129,14 +130,17 @@ func (r *Resolver) CreateRequirement(ctx context.Context, args CreateRequirement
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	p := &Requirement{ID: graphql.ID(requirement.NewID()), ProjectId: args.Input.ProjectId, Text: value, Version: 1, CreatedAt: now, UpdatedAt: now, Identifier: identifier}
-	if _, err := r.DB.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at,identifier) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now, identifier); err != nil {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return requirementWriteError(err)
 	}
-	addCacheDependency(ctx, "project:"+string(p.ProjectId)+":requirements")
-	r.setSummaryVisibility(p)
-	payload.Requirement = p
-	return payload, nil
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requirements(id,workspace,project_id,text,version,created_at,updated_at,identifier) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, workspace(ctx), p.ProjectId, p.Text, p.Version, now, now, identifier); err != nil {
+		return requirementWriteError(err)
+	}
+	return r.commitRequirementText(ctx, tx, p, payload)
 }
+
 func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirementArgs) (*RequirementPayload, error) {
 	if err := consume(ctx); err != nil {
 		return nil, err
@@ -151,7 +155,12 @@ func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirement
 	}
 	p := &Requirement{}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	err := r.DB.QueryRowContext(ctx, `
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return requirementWriteError(err)
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `
 		WITH edited AS (
 			UPDATE requirements SET text=$1,version=version+1,updated_at=$2,
 			    identifier=CASE WHEN $8 THEN $9 ELSE identifier END
@@ -170,6 +179,16 @@ func (r *Resolver) UpdateRequirement(ctx context.Context, args UpdateRequirement
 		return payload, nil
 	}
 	if err != nil {
+		return requirementWriteError(err)
+	}
+	return r.commitRequirementText(ctx, tx, p, payload)
+}
+
+func (r *Resolver) commitRequirementText(ctx context.Context, tx *sql.Tx, p *Requirement, payload *RequirementPayload) (*RequirementPayload, error) {
+	if err := glossary.IndexRequirement(ctx, tx, workspace(ctx), string(p.ProjectId), string(p.ID), int(p.Version), p.Text); err != nil {
+		return requirementWriteError(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return requirementWriteError(err)
 	}
 	addCacheDependency(ctx, "project:"+string(p.ProjectId)+":requirements")

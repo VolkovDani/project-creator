@@ -7,6 +7,7 @@ import { useCapabilities } from '../../../components/Access';
 import ConfirmationDialog from '../../../components/ConfirmationDialog';
 import GlossaryEditor from '../GlossaryEditor';
 import layout from '../requirements/requirements.module.css';
+import GlossaryFindings from './GlossaryFindings';
 import GlossaryMentions from './GlossaryMentions';
 import styles from './glossary.module.css';
 
@@ -123,6 +124,10 @@ export function GlossaryDetails({
           {t(locale, 'requirements.delete')}
         </button>
       )}
+      <section aria-labelledby="glossary-forms" className={styles.forms}>
+        <h4 id="glossary-forms">{t(locale, 'glossary.forms')}</h4>
+        <GlossaryFindings projectId={projectId} locale={locale} termId={term.id} />
+      </section>
     </article>
   );
 

@@ -856,6 +856,10 @@ export default function Analysis({
             <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/external-proposals`}>
               {t(locale, 'externalProposals.title')}
             </Link>
+            {' · '}
+            <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/gitlab`}>
+              {t(locale, 'gitlab.title')}
+            </Link>
           </p>
         </>
       )}

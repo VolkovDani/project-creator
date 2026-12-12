@@ -17,25 +17,17 @@ export default function ProjectLayout({
   cursor?: string;
 }) {
   const [section = 'overview', child] = useSelectedLayoutSegments();
-  const history = section === 'technical' && child === 'analysis-history';
-  const externalProposals = section === 'analysis' && child === 'external-proposals';
-  const impact = section === 'test-cases' && child === 'impact';
-  const titleKey = history
-    ? 'analysis.history'
-    : externalProposals
-      ? 'externalProposals.title'
-      : impact
-        ? 'caseImpact.title'
-        : `nav.${section}`;
-  const descriptionKey = history
-    ? 'analysis.historyHelp'
-    : externalProposals
-      ? 'externalProposals.help'
-      : impact
-        ? 'caseImpact.help'
-        : section === 'overview'
-          ? undefined
-          : `ui.${section}Help`;
+
+  const pages: Record<string, [string, string]> = {
+    'technical/analysis-history': ['analysis.history', 'analysis.historyHelp'],
+    'analysis/external-proposals': ['externalProposals.title', 'externalProposals.help'],
+    'analysis/gitlab': ['gitlab.title', 'gitlab.help'],
+    'test-cases/impact': ['caseImpact.title', 'caseImpact.help'],
+  };
+  const [titleKey, descriptionKey] = pages[`${section}/${child}`] ?? [
+    `nav.${section}`,
+    section === 'overview' ? undefined : `ui.${section}Help`,
+  ];
   return (
     <>
       <PageMetadata titleKey={titleKey} descriptionKey={descriptionKey} />

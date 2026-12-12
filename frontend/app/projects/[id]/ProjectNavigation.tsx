@@ -64,7 +64,6 @@ export function ProjectNavigation({
   const tokenLimits = pathname === `${base}/technical/token-limits`;
   const technicalChild = indexing || history || tokenLimits;
   const technical = pathname === `${base}/technical`;
-  const externalProposals = pathname === `${base}/analysis/external-proposals`;
 
   useEffect(() => {
     if (!mobile || !expanded) return;
@@ -221,8 +220,8 @@ export function ProjectNavigation({
                       section,
                       pathname === href
                         ? 'page'
-                        : (section === 'analysis' && externalProposals) ||
-                            (section === 'test-cases' && pathname.startsWith(`${href}/`))
+                        : (section === 'analysis' || section === 'test-cases') &&
+                            pathname.startsWith(`${href}/`)
                           ? 'location'
                           : undefined,
                     )}

@@ -1,10 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/VolkovDani/project-creator/internal/project"
+	"github.com/VolkovDani/project-creator/internal/proposal"
 )
 
 func TestExternalProposalsPreserveScopeAndSourceFreshness(t *testing.T) {
@@ -171,5 +176,95 @@ func TestExternalProposalsPreserveScopeAndSourceFreshness(t *testing.T) {
 	deleted := remaining["sources"].([]any)[0].(map[string]any)
 	if deleted["status"] != "unavailable" || deleted["requirementId"] != "r" || deleted["version"] != float64(1) {
 		t.Fatal(deleted)
+	}
+}
+
+func TestExternalProposalWaitsForRequirementEditBeforeLockingSources(t *testing.T) {
+	db := eventDB(t)
+	db.SetMaxOpenConns(2)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO projects VALUES ('p','a','P','G','','now','now');
+		INSERT INTO requirements VALUES ('r','a','p','Original',1,'now','now');
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	editor, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer editor.Rollback()
+	// The BEFORE STATEMENT trigger takes the outbox lock even with no matching rows.
+	if _, err := editor.ExecContext(ctx, `UPDATE requirements SET version=version WHERE false`); err != nil {
+		t.Fatal(err)
+	}
+	var saverPID int
+	if err := db.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&saverPID); err != nil {
+		t.Fatal(err)
+	}
+
+	service := proposal.New(db)
+	input := proposal.Input{
+		RequestID: "req", Analysis: "Check", Limitations: "Draft", Client: "test", Model: "stub", Sharing: "local",
+		Sources: []proposal.Reference{{RequirementID: "r", Version: 1}},
+	}
+	type result struct {
+		saved  *proposal.Proposal
+		fields []project.FieldError
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		saved, fields, err := service.Save(ctx, "a", "p", input)
+		done <- result{saved, fields, err}
+	}()
+
+	// Resume the edit only once Save is blocked on this transaction.
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var blocked bool
+		if err := editor.QueryRowContext(ctx, `SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))`, saverPID).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case got := <-done:
+			t.Fatalf("save did not wait for the outbox lock: %+v %+v %v", got.saved, got.fields, got.err)
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if _, err := editor.ExecContext(ctx, `UPDATE requirements SET text='Edited',version=2 WHERE id='r'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := editor.ExecContext(ctx, `SELECT id FROM projects WHERE id='p' FOR UPDATE NOWAIT`); err != nil {
+		t.Fatalf("waiting proposal locked the project: %v", err)
+	}
+	if err := editor.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		if got.err != nil || got.saved != nil || len(got.fields) != 1 || got.fields[0].Code != "CONFLICT" || !slices.Equal(got.fields[0].Path, []string{"input", "sources"}) {
+			t.Fatalf("expected a stale source conflict: %+v %+v %v", got.saved, got.fields, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	input.Sources[0].Version = 2
+	saved, fields, err := service.Save(ctx, "a", "p", input)
+	if err != nil || len(fields) != 0 || saved == nil || len(saved.Sources) != 1 || saved.Sources[0].Reference != input.Sources[0] || saved.Sources[0].Status != "current" {
+		t.Fatalf("save with edited source: %+v %+v %v", saved, fields, err)
+	}
+	var events int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cache_events WHERE 'project:p:external-proposals'=ANY(keys)`).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("expected one committed invalidation, got %d: %v", events, err)
 	}
 }

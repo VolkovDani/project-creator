@@ -1295,6 +1295,35 @@ test('revoked access clears previously rendered data', async ({ page }) => {
   await expect(page.getByText('Закрытый черновик', { exact: true })).toHaveCount(0);
 });
 
+test('Material 3 surfaces follow the theme across the project drawer and requirement editor', async ({
+  page,
+}) => {
+  await fixture(page, 2);
+  await page.goto('/projects/demo');
+  await openProjectMenu(page);
+  const active = page.locator('nav a[aria-current="page"]');
+  const theme = page.getByRole('button', { name: 'Тёмная тема' });
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(23, 19, 11)');
+  await expect(active).toHaveCSS('background-color', 'rgb(85, 68, 42)');
+  await theme.click();
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 248, 243)');
+  await expect(active).toHaveCSS('background-color', 'rgb(248, 223, 187)');
+  await page.getByRole('navigation').getByRole('link', { name: 'Требования', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Поисковый запрос' })).toHaveCSS(
+    'border-top-color',
+    'rgb(128, 117, 103)',
+  );
+  await page.locator('#requirement-entry').click();
+  const editor = page.getByRole('dialog', { name: 'Добавить требование' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Добавить требование' })).toHaveCSS(
+    'background-color',
+    'rgb(124, 88, 13)',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#requirement-entry')).toBeFocused();
+});
+
 test('project pages share navigation, locale and browser history without overflow', async ({
   page,
 }) => {

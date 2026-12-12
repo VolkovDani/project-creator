@@ -604,9 +604,13 @@ Run `./project-creator clear-process-graph-cache` to preview how many cached dra
 
 ### Controls, links and text
 
-The project list and the shared project creation and editing form use Material Design 3. Reuse `Button`, `ButtonLink`, `Card`, `SegmentedButtons` and `TextField` from `frontend/app/components/ui`. These React components use native HTML and CSS Modules to preserve keyboard behavior without adding a JavaScript library.
+Project Creator uses Material Design 3 across the project list, forms, workspace, profile and administration. In the local **Project Creator** design in FigCraft, see the **Дизайн-система** and **Руководство** pages.
 
-Use the theme’s color roles for actions and focus. Both the default dark theme and the light theme use an amber palette based on `#efbd69`. Preserve access checks, list virtualization and localized validation messages as you migrate each screen.
+Both the default dark theme and the light theme use the amber palette based on `#efbd69` in `frontend/app/tokens.css`. Pair `--md-primary` with `--md-on-primary` for filled actions and `--md-secondary-container` with `--md-on-secondary-container` for selected rows. Use `--focus` for keyboard outlines.
+
+Reuse `Button`, `ButtonLink`, `Card`, `SegmentedButtons` and `TextField` from `frontend/app/components/ui`. For compact controls, tables and disclosures, use semantic HTML with the shared styles in `style.css` and `ui-panel.css`. Keep workspace layouts in CSS Modules. Preserve compact list rows, list virtualization, access checks and localized validation messages.
+
+Check both themes at desktop and mobile widths. Verify that long labels wrap, details remain readable and keyboard focus stays visible. Check that **Cancel** and Escape dismiss dialogs without saving and return focus to the control that opened them.
 
 - Use a native button for actions such as **Copy code** or **Save**. Give it a visible boundary or fill so the action is recognizable before hover.
 - Give enabled destructive buttons such as **Delete** a solid 1 px border in the theme’s danger color, visible at rest and on hover. Keep the keyboard focus outline separate from the border.

@@ -1,8 +1,11 @@
-.viewer {
+section.viewer {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
   margin-block-start: var(--space-3);
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 
 .toolbar {
@@ -16,16 +19,28 @@
   margin: 0;
 }
 
-.copy {
+details.copy {
   position: relative;
   z-index: 1;
   margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
 }
 
-.copy summary {
+.copy > summary {
   padding: var(--space-2) var(--space-3);
   border: var(--line) solid var(--control-border);
+  border-radius: var(--md-corner-full);
+  font-size: var(--text-control);
+  font-weight: 550;
   min-height: var(--control-height);
+}
+
+.copy > summary:hover,
+.copy[open] > summary {
+  color: var(--md-on-secondary-container);
+  background: var(--md-secondary-container);
 }
 
 .copyActions {
@@ -37,8 +52,8 @@
   max-width: min(16rem, calc(100vw - 3rem));
   padding: var(--space-2);
   border: var(--line) solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-radius: var(--radius-panel);
+  background: var(--md-container-high);
   box-shadow: var(--shadow);
 }
 
@@ -53,7 +68,7 @@
   padding: var(--space-3);
   border: var(--line) solid var(--border);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--md-surface);
 }
 
 .viewport[data-ready="true"] {

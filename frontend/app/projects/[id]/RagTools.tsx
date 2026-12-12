@@ -247,21 +247,24 @@ export default function ProjectSearch({
     }
   }
   return (
-    <section id="requirement-search" aria-labelledby={title}>
+    <section id="requirement-search" aria-labelledby={title} className={styles.search}>
       <h3 id={title}>{t(locale, 'rag.requirementsSearchTitle')}</h3>
       <search>
         <form className={styles.searchForm} onSubmit={search}>
           <label>
             {t(locale, 'rag.query')}
-            <input
-              type="search"
-              value={text}
-              onChange={(event) => {
-                const value = event.target.value;
-                setText(value);
-                if (!value.trim()) clearResults();
-              }}
-            />
+            <span className={rowStyles.searchField}>
+              <DesignIcon name="search" className={rowStyles.searchIcon} />
+              <input
+                type="search"
+                value={text}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setText(value);
+                  if (!value.trim()) clearResults();
+                }}
+              />
+            </span>
           </label>
           <button type="submit" disabled={!text.trim()}>
             {t(locale, 'rag.search')}

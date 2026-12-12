@@ -738,6 +738,10 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
       mode,
     );
     await page.goto('/projects/demo/process-graphs');
+    if (mode === 'REQUIREMENTS') {
+      await page.getByRole('button', { name: 'Тёмная тема' }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    }
     await page.getByText('Просмотр Mermaid', { exact: true }).click();
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
     const svg = viewer.locator('svg');
@@ -778,8 +782,20 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
     await expect(viewer.getByText('Изображение скопировано.')).toBeVisible();
     const pngLabels = await page.locator('html').getAttribute('data-png-labels');
     checkLabels(JSON.parse(pngLabels ?? '[]'));
-    expect(await page.evaluate(async () => (await navigator.clipboard.read())[0]?.types)).toContain(
-      'image/png',
+    const pngBackground = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const bitmap = await createImageBitmap(await item.getType('image/png'));
+      const canvas = new OffscreenCanvas(1, 1);
+      const context = canvas.getContext('2d');
+      if (!context) throw Error('Canvas unavailable');
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    });
+    await expect(viewer.getByLabel('Область диаграммы')).toHaveCSS(
+      'background-color',
+      pngBackground,
     );
   });
 }

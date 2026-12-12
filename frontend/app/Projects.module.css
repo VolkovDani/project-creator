@@ -1,19 +1,7 @@
-/* Only the project list and creation page opt in to a full Material surface. */
 body > main.page {
-  --action: var(--md-primary);
-  --on-action: var(--md-on-primary);
-  --surface: var(--md-container-low);
-  --surface-subtle: var(--md-container);
-  --control-border: var(--md-outline);
-  --border: var(--md-outline-variant);
-  --text: var(--md-on-surface);
-  --text-muted: var(--md-on-surface-variant);
-
   max-width: none;
   min-height: 100dvh;
   padding: clamp(1rem, 3vw, 2rem) max(1rem, 3vw, (100% - 61rem) / 2);
-  background: var(--md-surface);
-  color: var(--text);
 }
 
 .toolbar {
@@ -30,42 +18,6 @@ body > main.page {
   margin: 0;
   font-size: clamp(1.875rem, 4vw, 2.5rem);
   font-weight: 500;
-}
-
-.page :global(.language) select {
-  min-width: 6.25rem;
-  padding-inline: var(--space-2);
-  background: var(--md-container);
-  border-color: var(--border);
-  border-radius: var(--space-3);
-}
-
-.page :global(.interface-preferences) svg {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-}
-
-.page :global(.theme-toggle) { border-radius: var(--md-corner-full); }
-
-.page :global(.theme-switch) {
-  width: 2.75rem;
-  height: 1.625rem;
-  padding-inline: 3px;
-  border-width: 2px;
-}
-
-.page :global(.theme-toggle[aria-pressed="true"] .theme-switch)::before {
-  width: 1.125rem;
-  height: 1.125rem;
-  background: var(--on-action);
-}
-
-@media (width <= 38rem) {
-  .page :global(.interface-preferences),
-  .page :global(.interface-preferences .language),
-  .page :global(.interface-preferences .theme-toggle) {
-    gap: var(--space-1);
-  }
 }
 
 .add {

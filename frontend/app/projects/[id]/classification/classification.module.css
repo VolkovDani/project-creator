@@ -1,0 +1,23 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  background: var(--md-container);
+}
+
+.filters label {
+  margin: 0;
+  min-width: 0;
+}
+
+.filters select {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+}
+
+.filters button {
+  justify-self: start;
+  margin: 0;
+}

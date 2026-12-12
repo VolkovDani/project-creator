@@ -23,6 +23,7 @@ import { useProject } from '../ProjectShell';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import ClassificationCard from './ClassificationCard';
 import ClassificationGuide from './ClassificationGuide';
+import styles from './classification.module.css';
 import useSelectedSuggestions from './useSelectedSuggestions';
 
 const pageSize = 20;
@@ -255,7 +256,7 @@ export default function ClassificationPage() {
           ))}
         </div>
       </Group>
-      <fieldset disabled={batch.busy}>
+      <fieldset className={styles.filters} disabled={batch.busy}>
         <legend>{t(locale, 'review.filters')}</legend>
         {axes.map((axis) => (
           <label key={axis}>

@@ -2,9 +2,11 @@
 import Link from 'next/link';
 import type { TestCaseCoverageInput } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
+import { DesignIcon } from '../../../components/DesignIcon';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
 import { caseHref, useCaseList } from './testCaseResources';
+import styles from './testCases.module.css';
 
 export function TestCaseList({
   projectId,
@@ -31,7 +33,7 @@ export function TestCaseList({
         <p>{t(locale, 'testCases.empty')}</p>
       )}
       {!list.error && list.rows.length > 0 && (
-        <ul>
+        <ul className={styles.cases}>
           {list.rows.map(({ id, title }) => (
             <li key={id}>
               <Link
@@ -41,7 +43,9 @@ export function TestCaseList({
                   mode: attach ? 'attach' : undefined,
                 })}
               >
-                {title}
+                <DesignIcon name="test-cases" />
+                <span>{title}</span>
+                <DesignIcon name="next" />
               </Link>
             </li>
           ))}

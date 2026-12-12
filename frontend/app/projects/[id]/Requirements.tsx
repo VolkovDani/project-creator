@@ -28,6 +28,7 @@ import { useCapabilities } from '../../components/Access';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
+import { Button } from '../../components/ui';
 import { VirtualList } from '../../components/VirtualList';
 import ProjectSearch from './RagTools';
 import RequirementConfirmation from './RequirementConfirmation';
@@ -530,8 +531,7 @@ export default function Requirements({
           {t(locale, 'gitlab.title')}
         </Link>
         {canEdit && (
-          <button
-            type="button"
+          <Button
             id="requirement-entry"
             aria-haspopup="dialog"
             ref={addTrigger}
@@ -544,7 +544,7 @@ export default function Requirements({
             }}
           >
             {t(locale, 'requirements.add')}
-          </button>
+          </Button>
         )}
       </header>
       <ProjectSearch

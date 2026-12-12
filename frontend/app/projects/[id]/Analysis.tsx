@@ -45,6 +45,7 @@ import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { VirtualList } from '../../components/VirtualList';
 import AnalysisHistoryActions from './AnalysisHistoryActions';
+import styles from './analysis/analysis.module.css';
 import { GlossaryText } from './GlossaryActions';
 import { SourceText } from './GlossaryOriginal';
 import { MatchedText } from './MatchedText';
@@ -867,7 +868,7 @@ export default function Analysis({
       )}
       {(!historyView || run) && <p>{t(locale, 'analysis.disclaimer')}</p>}
       {canEdit && !historyView && (
-        <>
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.mode')}{' '}
             <select value={mode} onChange={(event) => setMode(event.target.value)} disabled={busy}>
@@ -942,7 +943,7 @@ export default function Analysis({
               </button>
             </fieldset>
           )}
-        </>
+        </div>
       )}
       {historyView && historyList.error && (
         <ResourceState
@@ -957,7 +958,7 @@ export default function Analysis({
         <p>{t(locale, 'analysis.historyEmpty')}</p>
       )}
       {historyView && history.length > 0 && (
-        <div>
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.history')}{' '}
             <select

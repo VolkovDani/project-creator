@@ -10,7 +10,9 @@ embedding model to search by meaning, or a generation model to compare requireme
 Project Creator shows each potential conflict alongside the source versions so you
 can decide whether to make a change.
 
-The application runs locally for one user and needs no cloud API keys.
+The default local installation supports one user and needs no cloud API keys.
+For a team, configure a [trusted gateway and project roles](docs/project-access.md)
+before sharing access.
 
 ## Quick start
 
@@ -47,6 +49,7 @@ Start it again with `./project-creator up`.
 
 ## Documentation
 
+- [Gateway setup, project roles, audit and archiving](docs/project-access.md)
 - [Nightly GitLab issue reviews and token permissions](docs/gitlab-reviews.md)
 - [Installation and troubleshooting](docs/setup-cli.en.md) · [Install with an AI assistant](docs/ai-installation.md)
 - [Manual Docker Compose setup, updates, and backups](docs/compose.md)

@@ -182,10 +182,11 @@ use a verified TLS connection for a remote database.
 
 `PROJECT_CREATOR_DATABASE_URL` is required and accepts a PostgreSQL URL;
 `PROJECT_CREATOR_DB` is no longer used. `PROJECT_CREATOR_TOKEN` must contain at
-least 32 characters. POST `/graphql` requires
-`Authorization: Bearer <PROJECT_CREATOR_TOKEN>`. One token grants access to one
-workspace—this is a local session, not full multi-user authentication. Do not
-expose the interface or API to the internet without separate protection.
+least 32 characters. The Next.js server sends
+`Authorization: Bearer <PROJECT_CREATOR_TOKEN>` on POST `/graphql` to identify
+the workspace. In [gateway mode](project-access.md), user requests also require
+the verified identity and any configured secret. Keep both services private.
+[Trusted MCP](mcp-integration.md) uses its own gateway-mode credential.
 
 Versioned SQL migrations are applied automatically at startup. The server first
 checks the connection and pgvector availability; if either check fails, it does
@@ -672,9 +673,10 @@ operating system's reduced-motion setting.
 ## Keeping two open clients current (SSE, MVP 5)
 
 The Go server provides an authenticated `GET /events`. Next.js forwards the stream
-through same-origin `/api/events`, keeping the token on the server only. The
-interface remains a local single-user application; this does not replace full
-authentication for internet deployment. URLs contain no tokens.
+through same-origin `/api/events`, keeping the token on the server only.
+In gateway mode the backend filters project events by current membership
+and checks for permission changes while the connection stays open.
+URLs contain no tokens.
 The browser requests the long-lived event stream at low priority so it can load the page first.
 
 PostgreSQL migration 002 creates a `cache_events` journal and triggers on projects
@@ -687,8 +689,8 @@ before commit so polling cannot skip an event from an earlier, still-uncommitted
 transaction. This is an intentional throughput limitation of the local MVP.
 
 GraphQL responses contain `extensions.cacheTags`; `cache.invalidate` events send
-`{schemaVersion:1,keys:[...]}`. Tags are `projects`, `project:<id>`, and
-`project:<id>:requirements`. For now, `projects` is a conservative shared
+`{schemaVersion:1,keys:[...]}`. Tags include `projects`, `project:<id>`,
+`project:<id>:requirements`, `access` and `directory`. For now, `projects` is a conservative shared
 workspace-level dependency. Each workspace has its own event stream. The client
 cache tracks invalidation generations and repeats a read if an event arrives while
 a request is in flight; repeated event IDs are safe.

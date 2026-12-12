@@ -28,8 +28,13 @@ export function useInfinite<T extends { id: string }>({
     stableTags,
     () => {
       if (!enabled) return;
-      const state = store.snapshot();
-      void (state.loaded ? store.refreshIfStale(load) : store.loadFirst(load)).catch(() => {});
+      // A filter change creates a store after the shared tag listener. Wait for
+      // all stores to mark themselves stale before deciding whether to refresh.
+      queueMicrotask(() => {
+        if (!store.isActive) return;
+        const state = store.snapshot();
+        void (state.loaded ? store.refreshIfStale(load) : store.loadFirst(load)).catch(() => {});
+      });
     },
     () => {},
   );

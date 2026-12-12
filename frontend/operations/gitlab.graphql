@@ -1,8 +1,9 @@
-query GitLabReviews($projectId: ID!, $after: String) {
-  gitLabReviews(projectId: $projectId, first: 20, after: $after) {
+query GitLabReviews($projectId: ID!, $after: String, $search: String, $filter: String) {
+  gitLabReviews(projectId: $projectId, first: 20, after: $after, search: $search, filter: $filter) {
+    admin canPublish users reviewUsers bindings { source name url access grants { user access } }
     configured sources schedule status warning lastRun checked failed created
     items {
-      id issue title url checkedAt updatedAt verdict question
+      id canDecide commentUrl commentText issue title url checkedAt updatedAt verdict question
       conflicts {
         requirementId identifier version requirementQuote explanation quote url
       }
@@ -14,8 +15,8 @@ query GitLabReviews($projectId: ID!, $after: String) {
   }
 }
 
-mutation StartGitLabReview($projectId: ID!, $issue: String) {
-  startGitLabReview(projectId: $projectId, issue: $issue) {
+mutation StartGitLabReview($projectId: ID!, $issue: String, $issues: [String!]!) {
+  startGitLabReview(projectId: $projectId, issue: $issue, selection: {issues: $issues}) {
     status
     fieldErrors { path code messageKey params { key value } }
   }
@@ -23,6 +24,28 @@ mutation StartGitLabReview($projectId: ID!, $issue: String) {
 
 mutation DecideGitLabProposal($input: GitLabDecisionInput!) {
   decideGitLabProposal(input: $input) {
+    status
+    fieldErrors { path code messageKey params { key value } }
+  }
+}
+
+query GitLabIssues($projectId: ID!, $source: String, $search: String, $after: String) {
+  gitLabIssues(projectId: $projectId, source: $source, search: $search, first: 20, after: $after) {
+    items { issue title url }
+    warning
+    pageInfo { endCursor hasNextPage }
+  }
+}
+
+mutation ChangeGitLabSource($projectId: ID!, $source: String!, $action: String!, $user: String, $access: String) {
+  changeGitLabSource(projectId: $projectId, source: $source, action: $action, user: $user, access: $access) {
+    status
+    fieldErrors { path code messageKey params { key value } }
+  }
+}
+
+mutation PublishGitLabComment($projectId: ID!, $reviewId: ID!, $text: String!, $confirmed: Boolean!) {
+  publishGitLabComment(projectId: $projectId, reviewId: $reviewId, text: $text, confirmed: $confirmed) {
     status
     fieldErrors { path code messageKey params { key value } }
   }

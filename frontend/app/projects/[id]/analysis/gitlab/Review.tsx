@@ -3,149 +3,102 @@ import Link from 'next/link';
 import { useState } from 'react';
 import requirement from '../../../../../../contracts/requirement.json';
 import { query } from '../../../../../lib/client';
-import { fieldErrorMessage, type Locale, t } from '../../../../../lib/i18n';
+import { type Locale, t } from '../../../../../lib/i18n';
 import { requirementURL } from '../../../../../lib/rag';
 import { validateRequirement } from '../../../../../lib/requirementValidation';
-import {
-  DecideGitLabProposalDocument,
-  type GitLabDecisionInput,
-  type GitLabReviewsQuery,
-  StartGitLabReviewDocument,
-  type StartGitLabReviewMutation,
-} from '../../../../../lib/ui';
-import { useCapabilities } from '../../../../components/Access';
+import { DecideGitLabProposalDocument, type GitLabDecisionInput } from '../../../../../lib/ui';
 import { RequirementLabel } from '../../RequirementIdentifiers';
 import { sourceHref } from '../../test-cases/testCaseResources';
 import styles from './review.module.css';
+import {
+  gitLabTag,
+  Icon,
+  issueName,
+  type Project,
+  type Review,
+  Source,
+  type Summary,
+  timestamp,
+  useAction,
+  useReviewPermissions,
+} from './shared';
 
-type Page = GitLabReviewsQuery['gitLabReviews'];
-export type Review = Page['items'][number];
-type Project = { projectId: string; locale: Locale };
-type Action = StartGitLabReviewMutation['startGitLabReview'];
-export const gitLabTag = (projectId: string) => `project:${projectId}:gitlab`;
-
-function useAction(locale: Locale) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function submit(action: () => Promise<Action>) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await action();
-      if (result.fieldErrors.length)
-        setError(result.fieldErrors.map((e) => fieldErrorMessage(locale, e)).join(' '));
-      else if (result.status !== 'ok' && result.status !== 'started')
-        setError(t(locale, `gitlab.action.${result.status}`));
-    } catch {
-      setError(t(locale, 'gitlab.action.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, error, submit };
-}
-
-function timestamp(locale: Locale, value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf())
-    ? value
-    : date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
-}
+export type { Review } from './shared';
 
 export function RunControls({
-  projectId,
   locale,
   data,
-}: Project & { data: Omit<Page, 'items' | 'pageInfo'> }) {
-  const { canEdit } = useCapabilities();
-  const { busy, error, submit } = useAction(locale);
-  const [issue, setIssue] = useState('');
-  const { checked, failed, created } = data;
-  const running = busy || data.status === 'running';
-  async function start() {
-    const { startGitLabReview } = await query(
-      StartGitLabReviewDocument,
-      { projectId, issue: issue.trim() || null },
-      { tags: [gitLabTag(projectId)] },
-    );
-    return startGitLabReview;
-  }
+  onSources,
+  onRun,
+}: {
+  locale: Locale;
+  data?: Summary;
+  onSources: () => void;
+  onRun: () => void;
+}) {
+  const { manage, connect } = useReviewPermissions(!!data?.admin);
   return (
     <>
-      <div className={styles.summary}>
-        {data.configured && (
-          <>
-            <div>
-              <strong>{t(locale, 'gitlab.sources')}</strong>
-              {data.sources.join(', ')}
-            </div>
-            <div>
-              <strong>{t(locale, 'gitlab.schedule')}</strong>
-              {data.schedule || t(locale, 'gitlab.off')}
-            </div>
-          </>
-        )}
+      <header className={styles.spread}>
         <div>
-          <strong>{t(locale, 'gitlab.lastRun')}</strong>
-          {t(locale, `gitlab.status.${data.status}`)}
-          {data.lastRun && ` · ${timestamp(locale, data.lastRun)}`}
+          <h2 id="gitlab-title">{t(locale, 'gitlab.title')}</h2>
+          {data?.configured && (
+            <div className={styles.meta}>
+              <span>
+                <Icon name="moon" />
+                {data.schedule
+                  ? t(locale, 'gitlab.daily', { time: data.schedule })
+                  : t(locale, 'gitlab.off')}
+              </span>
+              {manage && (
+                <span role="status">
+                  {data.status === 'completed' && <Icon name="check" />}
+                  {t(locale, `gitlab.status.${data.status}`)}
+                  {data.lastRun && ` · ${timestamp(locale, data.lastRun)}`}
+                </span>
+              )}
+              {manage && data.lastRun && (
+                <span>
+                  {t(locale, 'gitlab.counts', {
+                    checked: data.checked,
+                    failed: data.failed,
+                    created: data.created,
+                  })}
+                </span>
+              )}
+            </div>
+          )}
         </div>
-      </div>
-      {data.lastRun && <p>{t(locale, 'gitlab.counts', { checked, failed, created })}</p>}
-      {data.warning && <p role="alert">{t(locale, `gitlab.warning.${data.warning}`)}</p>}
-      {canEdit &&
-        (data.configured ? (
-          <form
-            className={styles.run}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!running) void submit(start);
-            }}
-          >
-            <label>
-              {t(locale, 'gitlab.issue')}
-              <input
-                value={issue}
-                onChange={(event) => setIssue(event.target.value)}
-                disabled={running}
-                placeholder={t(locale, 'gitlab.all')}
-              />
-            </label>
-            <button type="submit" disabled={running}>
-              {t(locale, 'gitlab.run')}
+        {data && (connect || data.configured) && (
+          <div className={styles.actions}>
+            <button type="button" onClick={onSources}>
+              <Icon name="sources" />
+              {t(locale, manage ? 'gitlab.settings' : 'gitlab.myAccess')}
             </button>
-          </form>
-        ) : (
-          <p>{t(locale, 'gitlab.disabled')}</p>
-        ))}
-      {error && <p role="alert">{error}</p>}
+            {manage && data.configured && (
+              <button
+                type="button"
+                className="primary-action"
+                disabled={data.status === 'running'}
+                onClick={onRun}
+              >
+                <Icon name="run" />
+                {t(locale, 'gitlab.run')}
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+      {data && !data.configured && (
+        <p>
+          {t(
+            locale,
+            connect ? 'gitlab.connectFirst' : manage ? 'gitlab.contactAdmin' : 'gitlab.disabled',
+          )}
+        </p>
+      )}
+      {data?.warning && <p role="alert">{t(locale, `gitlab.warning.${data.warning}`)}</p>}
     </>
-  );
-}
-
-function Source({ url, label }: { url: string; label: string }) {
-  const target = URL.parse(url);
-  if (
-    !target ||
-    !['https:', 'http:'].includes(target.protocol) ||
-    target.username ||
-    target.password
-  )
-    return label;
-  return (
-    <a href={target.href} target="_blank" rel="noopener noreferrer">
-      {label}
-    </a>
-  );
-}
-
-function Evidence({ locale, source }: { locale: Locale; source: { url: string; quote: string } }) {
-  return (
-    <blockquote className={styles.quote}>
-      <Source url={source.url} label={t(locale, 'gitlab.source')} />
-      <div className="user-content">{source.quote}</div>
-    </blockquote>
   );
 }
 
@@ -162,18 +115,23 @@ export function decisionInput(
   return input;
 }
 
-function Proposal({
+type ProposalProps = Project & { reviewId: string; proposal: Review['proposals'][number] };
+
+export function DecisionForm({
   projectId,
   locale,
   reviewId,
   proposal,
-}: Project & { reviewId: string; proposal: Review['proposals'][number] }) {
+  decision,
+  onCancel,
+}: ProposalProps & { decision: Decision; onCancel: () => void }) {
   const [text, setText] = useState(proposal.text);
   const [requirementId, setRequirementId] = useState(proposal.requirementId ?? '');
-  const { canEdit } = useCapabilities();
   const { busy, error, submit } = useAction(locale);
   const [textError] = validateRequirement(requirement, text).errors;
-  function decide(decision: Decision) {
+  const invalid =
+    (decision === 'accept' && !!textError) || (decision === 'link' && !requirementId.trim());
+  function decide() {
     const input = decisionInput({ projectId, reviewId, proposalId: proposal.id }, decision, {
       text,
       requirementId,
@@ -183,14 +141,18 @@ function Proposal({
     void submit(
       async () =>
         (await query(DecideGitLabProposalDocument, { input }, { tags })).decideGitLabProposal,
+      onCancel,
     );
   }
   return (
-    <div className={styles.proposal}>
-      <h4>{t(locale, `gitlab.proposal.${proposal.status}`)}</h4>
-      <Evidence locale={locale} source={proposal} />
-      {proposal.question && <p className="user-content">{proposal.question}</p>}
-      {canEdit && proposal.status === 'pending_review' ? (
+    <form
+      className={styles.stack}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!invalid) decide();
+      }}
+    >
+      {decision === 'accept' && (
         <>
           <label>
             {t(locale, 'gitlab.text')}
@@ -202,109 +164,246 @@ function Proposal({
             />
           </label>
           {textError && <p role="alert">{t(locale, textError.messageKey, textError.params)}</p>}
-          <button
-            type="button"
-            className="primary-action"
-            disabled={busy || !!textError}
-            onClick={() => decide('accept')}
-          >
-            {t(locale, 'gitlab.accept')}
-          </button>
-          <button type="button" disabled={busy} onClick={() => decide('reject')}>
-            {t(locale, 'gitlab.reject')}
-          </button>
-          <div className={styles.run}>
-            <label>
-              {t(locale, 'gitlab.id')}
-              <input
-                disabled={busy}
-                value={requirementId}
-                onChange={(event) => setRequirementId(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              disabled={busy || !requirementId.trim()}
-              onClick={() => decide('link')}
-            >
-              {t(locale, 'gitlab.link')}
-            </button>
-            <Link
-              target="_blank"
-              href={
-                requirementId.trim()
-                  ? requirementURL(projectId, requirementId.trim())
-                  : `/projects/${encodeURIComponent(projectId)}/requirements`
-              }
-            >
-              {t(locale, requirementId.trim() ? 'gitlab.open' : 'nav.requirements')}
-            </Link>
-          </div>
-          {error && <p role="alert">{error}</p>}
-        </>
-      ) : (
-        <>
-          <p className="user-content">{proposal.text}</p>
-          {(proposal.status === 'accepted' || proposal.status === 'linked') &&
-            proposal.requirementId && (
-              <Link href={requirementURL(projectId, proposal.requirementId)}>
-                <RequirementLabel projectId={projectId} id={proposal.requirementId} />
-              </Link>
-            )}
         </>
       )}
+      {decision === 'link' && (
+        <>
+          <label>
+            {t(locale, 'gitlab.id')}
+            <input
+              disabled={busy}
+              value={requirementId}
+              onChange={(event) => setRequirementId(event.target.value)}
+            />
+          </label>
+          <Link
+            target="_blank"
+            href={
+              requirementId.trim()
+                ? requirementURL(projectId, requirementId.trim())
+                : `/projects/${encodeURIComponent(projectId)}/requirements`
+            }
+          >
+            {t(locale, requirementId.trim() ? 'gitlab.open' : 'nav.requirements')}
+          </Link>
+        </>
+      )}
+      {decision === 'reject' && <strong>{t(locale, 'gitlab.confirmReject')}</strong>}
+      <div className={styles.line}>
+        <button type="button" disabled={busy} onClick={onCancel}>
+          {t(locale, 'requirements.cancel')}
+        </button>
+        <button type="submit" disabled={busy || invalid}>
+          {t(locale, `gitlab.confirm.${decision}`)}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+
+function Proposal(props: ProposalProps & { canDecide: boolean }) {
+  const { locale, projectId, proposal, canDecide } = props;
+  const [decision, setDecision] = useState<Decision>();
+  const pending = proposal.status === 'pending_review';
+  return (
+    <div className={styles.part}>
+      <div className={styles.heading}>
+        <h4 className={pending ? styles.proposal : styles.success}>
+          <Icon name={pending ? 'proposal' : 'check'} />
+          {t(locale, `gitlab.proposal.${proposal.status}`)}
+        </h4>
+        <details className={styles.evidence}>
+          <summary>{t(locale, 'gitlab.quote')}</summary>
+          <blockquote className={styles.quote}>
+            <Source url={proposal.url} label={t(locale, 'gitlab.source')} />
+            <div className="user-content">{proposal.quote}</div>
+          </blockquote>
+        </details>
+      </div>
+      {proposal.question && <p className="user-content">{proposal.question}</p>}
+      {(!pending || !canDecide || decision !== 'accept') && (
+        <p className="user-content">{proposal.text}</p>
+      )}
+      {pending && !canDecide && (
+        <span className={styles.muted}>{t(locale, 'gitlab.access.read')}</span>
+      )}
+      {pending &&
+        canDecide &&
+        (decision ? (
+          <DecisionForm {...props} decision={decision} onCancel={() => setDecision(undefined)} />
+        ) : (
+          <div className={styles.line}>
+            <button type="button" className="primary-action" onClick={() => setDecision('accept')}>
+              <Icon name="add" />
+              {t(locale, 'gitlab.accept')}
+            </button>
+            <button type="button" onClick={() => setDecision('link')}>
+              <Icon name="link" />
+              {t(locale, 'gitlab.link')}
+            </button>
+            <button type="button" onClick={() => setDecision('reject')}>
+              <Icon name="reject" />
+              {t(locale, 'gitlab.reject')}
+            </button>
+          </div>
+        ))}
+      {(proposal.status === 'accepted' || proposal.status === 'linked') &&
+        proposal.requirementId && (
+          <Link href={requirementURL(projectId, proposal.requirementId)}>
+            <RequirementLabel projectId={projectId} id={proposal.requirementId} />
+          </Link>
+        )}
     </div>
   );
 }
 
-export function ReviewCard({ projectId, locale, review }: Project & { review: Review }) {
+export function ReviewRow({
+  locale,
+  review,
+  current,
+  onSelect,
+}: {
+  locale: Locale;
+  review: Review;
+  current: boolean;
+  onSelect: () => void;
+}) {
+  const pending = review.proposals.some((p) => p.status === 'pending_review');
   return (
-    <article className="card">
-      <h3>
-        <Source url={review.url} label={review.issue} /> · {review.title}
-      </h3>
-      <div className={styles.dates}>
-        {t(locale, 'gitlab.dates', {
-          updated: timestamp(locale, review.updatedAt),
-          checked: timestamp(locale, review.checkedAt),
-        })}
-      </div>
-      <p>
-        <strong className={review.verdict === 'collision' ? styles.collision : undefined}>
-          {t(locale, `gitlab.verdict.${review.verdict}`)}
-        </strong>
-      </p>
-      {review.question && <p className="user-content">{review.question}</p>}
-      {review.conflicts.map((conflict) => (
-        <div
-          className={styles.conflict}
-          key={JSON.stringify([
-            conflict.requirementId,
-            conflict.version,
-            conflict.url,
-            conflict.quote,
-          ])}
-        >
-          <p className="user-content">{conflict.explanation}</p>
-          <div className={styles.comparison}>
-            <Evidence locale={locale} source={conflict} />
-            <blockquote className={styles.quote}>
-              <Link href={sourceHref(projectId, conflict)}>
-                {conflict.identifier || conflict.requirementId} ·{' '}
-                {t(locale, 'requirements.version', { version: conflict.version })}
-              </Link>
-              <div className="user-content">{conflict.requirementQuote}</div>
-            </blockquote>
-          </div>
+    <button type="button" className={styles.row} aria-current={current} onClick={onSelect}>
+      <span className={styles.meta}>
+        <b>#{review.issue.split('#').at(-1)}</b>
+        {issueName(review)}
+        {review.commentUrl && (
+          <span title={t(locale, 'gitlab.comment.posted')}>
+            <Icon name="comment" />
+          </span>
+        )}
+      </span>
+      <strong>{review.title}</strong>
+      <span className={styles.meta}>
+        {(review.verdict !== 'compatible' || !review.proposals.length) && (
+          <span
+            className={
+              review.verdict === 'collision'
+                ? styles.collision
+                : review.verdict === 'compatible'
+                  ? styles.success
+                  : undefined
+            }
+          >
+            <Icon
+              name={
+                review.verdict === 'compatible'
+                  ? 'check'
+                  : review.verdict === 'collision'
+                    ? 'collision'
+                    : 'issue'
+              }
+            />
+            {t(locale, `gitlab.badge.${review.verdict}`)}
+          </span>
+        )}
+        {review.proposals.length > 0 && (
+          <span className={pending ? styles.proposal : styles.success}>
+            <Icon name={pending ? 'proposal' : 'check'} />
+            {t(locale, pending ? 'gitlab.badge.proposal' : 'gitlab.badge.resolved')}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+export function ReviewCard({
+  projectId,
+  locale,
+  review,
+  admin,
+  onComment,
+}: Project & { review: Review; admin: boolean; onComment: () => void }) {
+  const { manage, canEdit } = useReviewPermissions(admin);
+  const canDecide = canEdit && review.canDecide;
+  const collision = review.verdict === 'collision';
+  const compatible = review.verdict === 'compatible';
+  return (
+    <article className={styles.sheet}>
+      <header className={styles.part}>
+        <div className={styles.spread}>
+          <strong className={styles.issue}>
+            <Icon name="issue" />
+            <Source url={review.url} label={review.issue} />
+          </strong>
+          <span className={styles.muted}>
+            {t(locale, 'gitlab.dates', {
+              updated: timestamp(locale, review.updatedAt),
+              checked: timestamp(locale, review.checkedAt),
+            })}
+          </span>
         </div>
-      ))}
+        <h3>{review.title}</h3>
+      </header>
+      <div className={styles.part}>
+        <h4 className={collision ? styles.collision : compatible ? styles.success : undefined}>
+          <Icon name={collision ? 'collision' : compatible ? 'check' : 'issue'} />
+          {t(locale, `gitlab.verdict.${review.verdict}`)}
+        </h4>
+        {review.question && <p className="user-content">{review.question}</p>}
+        {review.conflicts.map((conflict) => (
+          <div
+            className={styles.stack}
+            key={JSON.stringify([
+              conflict.requirementId,
+              conflict.version,
+              conflict.url,
+              conflict.quote,
+            ])}
+          >
+            <p className="user-content">{conflict.explanation}</p>
+            <div className={styles.comparison}>
+              <blockquote className={styles.quote}>
+                <Source url={conflict.url} label={t(locale, 'gitlab.source')} />
+                <div className="user-content">{conflict.quote}</div>
+              </blockquote>
+              <blockquote className={styles.quote}>
+                <Link href={sourceHref(projectId, conflict)}>
+                  {conflict.identifier || conflict.requirementId} ·{' '}
+                  {t(locale, 'requirements.version', { version: conflict.version })}
+                </Link>
+                <div className="user-content">{conflict.requirementQuote}</div>
+              </blockquote>
+            </div>
+          </div>
+        ))}
+        {(collision || review.commentUrl) && (
+          <div className={styles.spread}>
+            {collision &&
+              (manage ? (
+                <button className={styles.prepare} type="button" onClick={onComment}>
+                  <Icon name="comment" />
+                  {t(
+                    locale,
+                    review.commentUrl ? 'gitlab.comment.update' : 'gitlab.comment.prepare',
+                  )}
+                </button>
+              ) : (
+                <span className={styles.muted}>{t(locale, 'gitlab.comment.admin')}</span>
+              ))}
+            {review.commentUrl && (
+              <Source url={review.commentUrl} label={t(locale, 'gitlab.comment.posted')} />
+            )}
+          </div>
+        )}
+      </div>
       {review.proposals.map((proposal) => (
         <Proposal
-          key={proposal.id}
+          key={JSON.stringify([proposal.id, canDecide])}
           reviewId={review.id}
           proposal={proposal}
           projectId={projectId}
           locale={locale}
+          canDecide={canDecide}
         />
       ))}
     </article>

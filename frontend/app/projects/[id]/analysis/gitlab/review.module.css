@@ -1,64 +1,323 @@
-.summary,
-.comparison {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--space-3);
+.root {
+  container: gitlab / inline-size;
+  --pad: clamp(.85rem, 1.6vw, 1.25rem);
+  --control-height: 2.4rem;
+  --proposal: color-mix(in srgb, #449cdb 55%, var(--text));
+  font-size: var(--text-control);
+  line-height: 1.5;
 }
-
-.summary {
-  background: var(--surface-subtle);
-  padding: var(--space-3);
-  border-radius: var(--radius-control);
-  overflow-wrap: anywhere;
-}
-
-.summary strong {
-  display: block;
-}
-
-.dates {
-  color: var(--text-muted);
-  font-size: var(--text-small);
-}
-
-.run {
-  display: flex;
-  gap: var(--space-3);
-  align-items: end;
-  flex-wrap: wrap;
-  margin-block: var(--space-3);
-}
-
-.run > * {
+.root :is(p, h2, h3, h4, button, label, input, details, blockquote) {
   margin: 0;
 }
-
-.run label {
-  flex: 0 1 25rem;
+.root :is(svg, input[type="checkbox"]) {
+  flex: none;
+}
+.root :is(button, input, textarea, select) {
+  min-width: 0;
+  font-size: var(--text-small);
+}
+.root button, .line, .actions, .spread, .meta, .meta > span, .issue, .root h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.root button {
+  justify-content: center;
+  line-height: 1.35;
+}
+.root input:not([type="checkbox"]), .root textarea {
+  background: var(--page);
+}
+.root label :is(input:not([type="checkbox"]), textarea) {
+  display: block;
+  margin-top: var(--space-2);
+  font-weight: 400;
+  font-size: var(--text-control);
+}
+.root h3 {
+  font-size: 1.25rem;
+}
+.root h4 {
+  font-size: var(--text-body);
+  line-height: 1.35;
+}
+.line, .actions, .spread, .meta {
+  flex-wrap: wrap;
   min-width: 0;
 }
-
-.run a {
-  padding-bottom: var(--space-2);
+.spread {
+  justify-content: space-between;
+  gap: var(--space-3);
 }
-
+.spread > *, .line > *, .meta > *, .part > * {
+  min-width: 0;
+}
+.spread > div:first-child {
+  flex: 1 1 20rem;
+}
+.meta, .muted, .footer {
+  color: var(--text-muted);
+  font-size: .825rem;
+  font-weight: 400;
+}
+.meta {
+  gap: var(--space-1) var(--space-2);
+}
+.meta > span {
+  gap: var(--space-1);
+}
+.muted svg {
+  vertical-align: text-bottom;
+  margin-right: var(--space-1);
+}
+.root h2 + .meta {
+  margin-top: var(--space-1);
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(17rem, 32%) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--pad);
+  margin-top: var(--space-5);
+}
+.sheet {
+  min-width: 0;
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.queue {
+  position: sticky;
+  top: var(--space-3);
+  max-height: calc(100dvh - var(--space-5));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tools {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.tools select {
+  width: 100%;
+}
+.tools .line {
+  flex-wrap: nowrap;
+}
+.search {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 13rem;
+}
+.search svg {
+  position: absolute;
+  left: var(--space-control);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.search input {
+  padding-inline-start: 2rem;
+}
+.root button.row {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  border: none;
+  border-top: var(--line) solid var(--border);
+  border-radius: 0;
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  font-size: var(--text-control);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.root button.row:focus-visible {
+  outline-offset: -4px;
+}
+.root button.row[aria-current="true"] {
+  background: var(--action-tint);
+  box-shadow: inset 3px 0 var(--action);
+}
+.row b {
+  color: var(--text);
+}
+.row[aria-current="true"] b, .issue {
+  color: var(--action);
+}
+.root button.prepare {
+  color: var(--action);
+  background: var(--action-tint);
+  border-color: color-mix(in srgb, var(--action) 70%, var(--border));
+}
+.detail {
+  min-width: 0;
+}
+.root .mobile {
+  display: none;
+}
+.part, .stack {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+.part {
+  padding: var(--pad);
+}
+.part.spread {
+  display: flex;
+}
+.part + .part, .item {
+  border-top: var(--line) solid var(--border);
+}
+.item {
+  padding-block: var(--space-3);
+}
+.item:last-child {
+  padding-bottom: 0;
+}
+.comparison {
+  display: grid;
+  gap: var(--space-control);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.quote {
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  font-size: var(--text-small);
+}
+.quote a {
+  display: inline-block;
+  color: var(--text-muted);
+  font-size: .825rem;
+  margin-bottom: var(--space-1);
+}
+.heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.root .evidence {
+  padding: 0;
+  border: 0;
+}
+.evidence[open] {
+  flex-basis: 100%;
+}
+.evidence summary {
+  color: var(--action);
+  font-size: var(--text-small);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.root .evidence blockquote {
+  margin-top: var(--space-2);
+}
 .collision {
   color: var(--danger);
 }
-
-.conflict {
-  border-inline-start: 3px solid var(--danger);
-  padding-inline-start: var(--space-3);
+.success {
+  color: var(--success);
 }
-
-.quote {
-  margin: 0;
-  background: var(--surface-subtle);
-  border-radius: var(--radius-control);
-  padding: var(--space-3);
-}
-
 .proposal {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--border);
+  color: var(--proposal);
+}
+.subpage {
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.subpage > button, .root button.mobile {
+  margin-bottom: var(--space-4);
+  color: var(--action);
+}
+.subpage h2 {
+  font-size: 1.25rem;
+}
+.subpage h3 {
+  font-size: var(--text-body);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-bottom: var(--line) solid var(--border);
+}
+.tabs button {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  border-bottom-width: 2px;
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--action);
+  border-bottom-color: var(--action);
+  background: var(--action-tint);
+}
+.checkbox {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+}
+.issueLink {
+  padding-inline-start: calc(1rem + var(--space-2));
+}
+.root .checkbox input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+.root .queue > button:not(.row), .root .empty {
+  margin: var(--space-3);
+  max-width: calc(100% - var(--space-5));
+}
+.footer {
+  margin-top: var(--space-5);
+  display: grid;
+  gap: var(--space-2);
+}
+
+@container gitlab (max-width: 45rem) {
+  .workspace {
+    display: block;
+    margin-top: var(--space-4);
+  }
+  .queue {
+    position: static;
+    max-height: none;
+    overflow: initial;
+  }
+  .root .mobile {
+    display: flex;
+  }
+  .workspace[data-detail="true"] .queue,
+  .workspace[data-detail="false"] .detail {
+    display: none;
+  }
+  .actions {
+    width: 100%;
+  }
+  .actions button {
+    flex: 1 1 auto;
+  }
+}
+@container gitlab (max-width: 25rem) {
+  .root button {
+    padding-inline: var(--space-2);
+    gap: var(--space-1);
+  }
+  .subpage .line select {
+    flex: 1 1 100%;
+  }
+}
+@media (pointer: coarse) {
+  .root {
+    --control-height: 2.75rem;
+  }
+  .root :is(input, select, textarea) {
+    font-size: var(--text-body);
+  }
 }

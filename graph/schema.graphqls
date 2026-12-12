@@ -1,7 +1,12 @@
-type GitLabReviewPage { warning: String! configured: Boolean! sources: [String!]! schedule: String! status: String! lastRun: String! checked: Int! failed: Int! created: Int! items: [GitLabReview!]! pageInfo: PageInfo! }
-type GitLabReview { id: ID! issue: String! title: String! url: String! checkedAt: String! updatedAt: String! verdict: String! question: String! conflicts: [GitLabConflict!]! proposals: [GitLabProposal!]! }
+type GitLabGrant { user: String! access: String! }
+type GitLabBinding { source: String! name: String! url: String! access: String! grants: [GitLabGrant!]! }
+type GitLabIssue { issue: String! title: String! url: String! }
+type GitLabIssuePage { items: [GitLabIssue!]! warning: String! pageInfo: PageInfo! }
+type GitLabReviewPage { admin: Boolean! canPublish: Boolean! bindings: [GitLabBinding!]! users: [String!]! reviewUsers: [String!]! warning: String! configured: Boolean! sources: [String!]! schedule: String! status: String! lastRun: String! checked: Int! failed: Int! created: Int! items: [GitLabReview!]! pageInfo: PageInfo! }
+type GitLabReview { canDecide: Boolean! commentUrl: String! commentText: String! id: ID! issue: String! title: String! url: String! checkedAt: String! updatedAt: String! verdict: String! question: String! conflicts: [GitLabConflict!]! proposals: [GitLabProposal!]! }
 type GitLabConflict { requirementId: ID! identifier: String! version: Int! requirementQuote: String! explanation: String! quote: String! url: String! }
 type GitLabProposal { id: ID! status: String! text: String! quote: String! url: String! question: String! requirementId: ID }
+input GitLabSelectionInput { issues: [String!]! }
 input GitLabDecisionInput { projectId: ID! reviewId: ID! proposalId: ID! decision: String! text: String requirementId: ID }
 type GitLabAction { status: String! fieldErrors: [FieldError!]! }
 
@@ -126,7 +131,8 @@ type Query {
   accessMatrix(projectId: ID withoutAdmins: Boolean): AccessMatrix!
   accessAudit(projectId: ID first: Int! after: String): AccessAuditPage!
   projectArchivePreview(projectId: ID!): ProjectArchivePreview!
-  gitLabReviews(projectId: ID! first: Int after: String): GitLabReviewPage!
+  gitLabIssues(projectId: ID! source: String search: String first: Int after: String): GitLabIssuePage!
+  gitLabReviews(projectId: ID! search: String filter: String first: Int after: String): GitLabReviewPage!
 
   requirementIdentifiers(projectId: ID! ids: [ID!]!): [RequirementIdentifier!]!
   testCaseImpact(projectId: ID! id: ID!): TestCaseImpactReport
@@ -153,7 +159,9 @@ type Mutation {
   leaveProject(projectId: ID! revision: String!): AccessResult!
   archiveProject(projectId: ID!): ProjectArchivePreview!
   restoreProject(projectId: ID!): ProjectArchivePreview!
-  startGitLabReview(projectId: ID! issue: String): GitLabAction!
+  changeGitLabSource(projectId: ID! source: String! action: String! user: String access: String): GitLabAction!
+  publishGitLabComment(projectId: ID! reviewId: ID! text: String! confirmed: Boolean!): GitLabAction!
+  startGitLabReview(projectId: ID! issue: String selection: GitLabSelectionInput): GitLabAction!
   decideGitLabProposal(input: GitLabDecisionInput!): GitLabAction!
   setRequirementIdentifier(input: SetRequirementIdentifierInput!): RequirementPayload!
   startTestCaseImpact(projectId: ID! requirementId: ID! locale: String!): TestCaseImpactPayload!

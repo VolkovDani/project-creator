@@ -127,3 +127,43 @@ test('BFF mode requires a matching CSRF cookie and header for scoped submissions
     400,
   );
 });
+
+test('GitLab UI uses the gateway identity, keeping cookies and workspace credentials private', async (t) => {
+  const config = {
+    PROJECT_CREATOR_TOKEN: 'fixture-secret',
+    PROJECT_CREATOR_AUTH_MODE: 'gateway',
+    PROJECT_CREATOR_GATEWAY_SECRET: 'proof',
+    PROJECT_CREATOR_GATEWAY_SECRET_HEADER: 'X-Gateway-Secret',
+    PROJECT_CREATOR_USER_ID_HEADER: 'X-User-ID',
+  };
+  const previous = Object.keys(config).map((k) => [k, process.env[k]] as const);
+  Object.assign(process.env, config);
+  t.after(() => {
+    for (const [k, v] of previous) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  let headers = new Headers();
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    headers = new Headers(init.headers);
+    return Response.json({ data: {} });
+  });
+  const identity = {
+    'X-User-ID': 'alice',
+    'X-Gateway-Secret': 'proof',
+    cookie: 'unsafe=value',
+    authorization: 'browser',
+  };
+  const response = await handleUI(post({ projectId: 'p' }, identity), 'gitlab/git-lab-reviews');
+  assert.equal(response.status, 200);
+  assert.equal(headers.get('X-User-ID'), 'alice');
+  assert.equal(headers.get('X-Gateway-Secret'), 'proof');
+  assert.equal(headers.get('cookie'), null);
+  assert.equal(headers.get('authorization'), 'Bearer fixture-secret');
+  assert.equal(
+    (await handleUI(post({ projectId: 'p' }, { 'X-User-ID': 'alice' }), 'gitlab/git-lab-reviews'))
+      .status,
+    401,
+  );
+});

@@ -12,10 +12,11 @@ import LegacyProjectWarning from './components/LegacyProjectWarning';
 import { LoadMore } from './components/ListControls';
 import { useLocale } from './components/LocaleProvider';
 import PageMetadata from './components/PageMetadata';
-import styles from './components/RecordIcons.module.css';
 import ResourceState from './components/ResourceState';
 import { NoAccess, Role, UserMenu } from './components/UserMenu';
+import { ButtonLink, Card, SegmentedButtons } from './components/ui';
 import { VirtualList } from './components/VirtualList';
+import styles from './Projects.module.css';
 export default function Home({
   initial,
   access,
@@ -36,42 +37,38 @@ export default function Home({
 function Projects({ initial }: { initial: ProjectPage | null }) {
   const { locale } = useLocale();
   const { canCreateProjects, systemAdmin, gateway } = useCapabilities();
-  const [archived, setArchived] = useState(false);
+  const [view, setView] = useState<'active' | 'archive'>('active');
   return (
-    <main>
+    <main className={styles.page}>
       <PageMetadata titleKey="app.title" />
       <div className="top">
         <h1>{t(locale, 'app.title')}</h1>
         <UserMenu />
       </div>
       {gateway && systemAdmin && <LegacyProjectWarning locale={locale} />}
-      {canCreateProjects && (
-        <Link className="button-link" href="/projects/new">
-          {t(locale, 'app.create')}
-        </Link>
-      )}
-      <div>
-        <button
-          type="button"
-          className={!archived ? 'primary-action' : undefined}
-          aria-pressed={!archived}
-          onClick={() => setArchived(false)}
-        >
-          {t(locale, 'access.active')}
-        </button>
-        <button
-          type="button"
-          className={archived ? 'primary-action' : undefined}
-          aria-pressed={archived}
-          onClick={() => setArchived(true)}
-        >
-          {t(locale, 'access.archive')}
-        </button>
+      <div className={styles.toolbar}>
+        <SegmentedButtons
+          label={t(locale, 'app.title')}
+          value={view}
+          options={[
+            { value: 'active', label: t(locale, 'access.active') },
+            { value: 'archive', label: t(locale, 'access.archive') },
+          ]}
+          onChange={setView}
+        />
+        {canCreateProjects && (
+          <ButtonLink href="/projects/new">
+            <span className={styles.add} aria-hidden="true">
+              +
+            </span>
+            {t(locale, 'app.create')}
+          </ButtonLink>
+        )}
       </div>
       <ProjectList
-        key={String(archived)}
-        archived={archived}
-        initial={archived ? undefined : initial}
+        key={view}
+        archived={view === 'archive'}
+        initial={view === 'active' ? initial : undefined}
       />
     </main>
   );
@@ -84,17 +81,17 @@ function ProjectCard({
   const { locale } = useLocale();
   const { gateway, systemAdmin } = useCapabilities();
   return (
-    <article className="card">
+    <Card className={styles.project}>
       <h2>
         <Link className={styles.projectLink} href={`/projects/${encodeURIComponent(project.id)}`}>
-          <DesignIcon name="projects" />
+          <DesignIcon name="projects" className={styles.folder} />
           <span>{project.name}</span>
           <DesignIcon name="next" />
         </Link>
       </h2>
       {gateway && <Role role={project.role} systemAdmin={systemAdmin} locale={locale} />}
       <p>{project.goal}</p>
-    </article>
+    </Card>
   );
 }
 function ProjectList({ initial, archived }: { initial?: ProjectPage | null; archived: boolean }) {
@@ -106,17 +103,19 @@ function ProjectList({ initial, archived }: { initial?: ProjectPage | null; arch
     if (!list.loading && !list.error && list.hasNextPage) void list.loadMore().catch(() => {});
   }, [list.loading, list.error, list.hasNextPage, list.loadMore]);
   return (
-    <section aria-label={t(locale, 'app.title')} aria-busy={list.loading}>
-      <ResourceState
-        locale={locale}
-        loading={list.loading}
-        error={list.error}
-        hasData={list.loaded}
-        retry={() => void list.retry().catch(() => {})}
-      />
-      {list.loaded && (
-        <p className="muted">{t(locale, 'list.total', { total: list.totalCount })}</p>
-      )}
+    <section className={styles.list} aria-label={t(locale, 'app.title')} aria-busy={list.loading}>
+      <div className={list.loaded ? styles.summary : undefined}>
+        {list.loaded && (
+          <p className={styles.total}>{t(locale, 'list.total', { total: list.totalCount })}</p>
+        )}
+        <ResourceState
+          locale={locale}
+          loading={list.loading}
+          error={list.error}
+          hasData={list.loaded}
+          retry={() => void list.retry().catch(() => {})}
+        />
+      </div>
       {list.loaded &&
         list.rows.length === 0 &&
         (archived ? (

@@ -2,6 +2,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-6);
+  padding: var(--space-4);
+  background: var(--md-container-high);
+  border-radius: var(--md-corner-medium);
 }
 
 .metadata > div {
@@ -9,11 +12,13 @@
 }
 
 .metadata dt {
-  color: var(--text-muted);
+  color: var(--md-on-surface-variant);
+  font-size: var(--text-small);
+  font-weight: 550;
 }
 
 .metadata dd {
-  margin-inline-start: 0;
+  margin: var(--space-1) 0 0;
 }
 
 .sources {

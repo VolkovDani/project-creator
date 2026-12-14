@@ -230,7 +230,8 @@ test('requirement details show the original and load provenance only on disclosu
   await expect.poll(api.summaryReads).toBeGreaterThan(0);
   await expect(card.getByText(suggestion, { exact: true })).toBeHidden();
   const headings = card.locator(':scope > details > summary');
-  await expect(headings).toHaveText([
+  await expect(headings.first().locator('.group-badge')).toHaveText('Готово');
+  await expect(headings.locator('h3')).toHaveText([
     summaryTitle,
     'Классификация',
     'История текста требования',

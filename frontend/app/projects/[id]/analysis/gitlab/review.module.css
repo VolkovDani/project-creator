@@ -184,9 +184,11 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 }
 .quote {
-  background: var(--surface-subtle);
-  border-radius: var(--radius-control);
-  padding: var(--space-3);
+  margin: 0;
+  background: var(--md-container-high);
+  border-radius: var(--md-corner-medium);
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
   font-size: var(--text-small);
 }
 .quote a {

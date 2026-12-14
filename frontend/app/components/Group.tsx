@@ -1,19 +1,24 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { type GroupHeader, GroupSummary } from './GroupSummary';
+
 export default function Group({
   id,
   anchorId,
   title,
-  summary,
+  label,
+  icon,
+  badge,
+  tone,
   children,
   defaultOpen = true,
   lazy = false,
   onOpenChange,
-}: {
+}: GroupHeader & {
   id: string;
   anchorId?: string;
   title: string;
-  summary?: string;
+  label?: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
   lazy?: boolean;
@@ -37,7 +42,7 @@ export default function Group({
       className="data-group"
       open={open}
       data-restored={String(restored)}
-      aria-label={title}
+      aria-label={label ?? title}
       onToggle={(event) => {
         const value = event.currentTarget.open;
         setOpen(value);
@@ -47,10 +52,9 @@ export default function Group({
           } catch {}
       }}
     >
-      <summary>
-        <h3>{title}</h3>
-        {summary && <span className="muted">{summary}</span>}
-      </summary>
+      <GroupSummary heading icon={icon} badge={badge} tone={tone}>
+        {title}
+      </GroupSummary>
       {(!lazy || (restored && open)) && children}
     </details>
   );

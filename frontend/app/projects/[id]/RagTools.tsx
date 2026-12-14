@@ -15,6 +15,7 @@ import {
 import { useInfinite } from '../../../lib/useInfinite';
 import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
+import { GroupSummary } from '../../components/GroupSummary';
 import { LoadMore } from '../../components/ListControls';
 import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
@@ -247,21 +248,24 @@ export default function ProjectSearch({
     }
   }
   return (
-    <section id="requirement-search" aria-labelledby={title}>
+    <section id="requirement-search" aria-labelledby={title} className={styles.search}>
       <h3 id={title}>{t(locale, 'rag.requirementsSearchTitle')}</h3>
       <search>
         <form className={styles.searchForm} onSubmit={search}>
           <label>
             {t(locale, 'rag.query')}
-            <input
-              type="search"
-              value={text}
-              onChange={(event) => {
-                const value = event.target.value;
-                setText(value);
-                if (!value.trim()) clearResults();
-              }}
-            />
+            <span className={rowStyles.searchField}>
+              <DesignIcon name="search" className={rowStyles.searchIcon} />
+              <input
+                type="search"
+                value={text}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setText(value);
+                  if (!value.trim()) clearResults();
+                }}
+              />
+            </span>
           </label>
           <button type="submit" disabled={!text.trim()}>
             {t(locale, 'rag.search')}
@@ -319,11 +323,8 @@ export default function ProjectSearch({
                   >
                     {t(locale, 'rag.source')}
                   </Link>
-                  <details>
-                    <summary>
-                      <DesignIcon name="requirements" className={rowStyles.desktopIcon} />
-                      {t(locale, 'rag.sourceText')}
-                    </summary>
+                  <details className="data-group">
+                    <GroupSummary icon="requirements">{t(locale, 'rag.sourceText')}</GroupSummary>
                     <GlossaryText sourceId={hit.requirementId} version={hit.version}>
                       {hit.sourceText}
                     </GlossaryText>

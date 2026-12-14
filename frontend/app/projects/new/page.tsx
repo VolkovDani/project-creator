@@ -6,11 +6,13 @@ import { AccessBoundary, useCapabilities } from '../../components/Access';
 import { useLocale } from '../../components/LocaleProvider';
 import PageMetadata from '../../components/PageMetadata';
 import { UserMenu } from '../../components/UserMenu';
+import { Card } from '../../components/ui';
+import styles from '../../Projects.module.css';
 import ProjectForm from '../ProjectForm';
 
 export default function NewProject() {
   return (
-    <main>
+    <main className={styles.page}>
       <PageMetadata titleKey="app.create" />
       <AccessBoundary>
         <CreateProject />
@@ -29,10 +31,10 @@ function CreateProject() {
         <UserMenu />
       </div>
       {canCreateProjects ? (
-        <section>
+        <Card as="section" className={styles.create}>
           <h1>{t(locale, 'app.create')}</h1>
           <ProjectForm onSaved={(id) => router.push(`/projects/${encodeURIComponent(id)}`)} />
-        </section>
+        </Card>
       ) : (
         <p>{t(locale, 'access.forbidden')}</p>
       )}

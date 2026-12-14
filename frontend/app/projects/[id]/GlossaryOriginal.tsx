@@ -4,6 +4,7 @@ import { query } from '../../../lib/client';
 import { type Locale, t } from '../../../lib/i18n';
 import { RequirementGlossaryDocument } from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
+import { GroupSummary } from '../../components/GroupSummary';
 import { RequirementMarkdown } from './RequirementMarkdown';
 
 type Props = {
@@ -22,8 +23,8 @@ export default function GlossaryOriginal({
   const [open, setOpen] = useState(false);
   if (!collapsible) return <SourceText key={props.version} {...props} />;
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{t(props.locale, 'summary.original')}</summary>
+    <details className="data-group" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <GroupSummary icon="requirements">{t(props.locale, 'summary.original')}</GroupSummary>
       {open ? <SourceText key={props.version} {...props} /> : <p>{props.original}</p>}
     </details>
   );

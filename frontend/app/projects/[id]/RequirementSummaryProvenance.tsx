@@ -7,6 +7,7 @@ import {
   RequirementSummaryProvenanceDocument,
 } from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
+import { GroupSummary } from '../../components/GroupSummary';
 import ResourceState from '../../components/ResourceState';
 
 type Props = {
@@ -23,9 +24,9 @@ export default function RequirementSummaryProvenance({ summary, locale }: Props)
   const identity = JSON.stringify([projectId, requirementId, version, profile, createdAt]);
   return (
     <details className="data-group" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        <h3>{t(locale, 'summary.provenance')}</h3>
-      </summary>
+      <GroupSummary heading icon="info">
+        {t(locale, 'summary.provenance')}
+      </GroupSummary>
       {open && <ProvenanceData key={identity} summary={summary} locale={locale} />}
     </details>
   );

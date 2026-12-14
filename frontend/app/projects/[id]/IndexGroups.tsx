@@ -57,10 +57,11 @@ export default function IndexGroups({
     );
     return (
       <Group
+        icon="indexing"
         id={`${projectId}:indexing:${status}`}
         key={status}
         title={t(locale, `rag.status.${status}`)}
-        summary={String(grouped.length)}
+        badge={grouped.length}
         defaultOpen={status !== 'ready'}
       >
         {grouped.length === 0 && <p className="muted">{t(locale, 'ui.groupEmpty')}</p>}

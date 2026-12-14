@@ -18,6 +18,7 @@ import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
 import { RequirementLabel } from '../../RequirementIdentifiers';
 import { caseHref, casesTag, sourceHref } from '../testCaseResources';
+import caseStyles from '../testCases.module.css';
 import styles from './impact.module.css';
 import { caseFieldAnchor, impactHref } from './impactHref';
 
@@ -303,7 +304,7 @@ function ImpactEdit({
         </Link>
       </h4>
       <p>{t(locale, fieldKey, { id: edit.fieldId })}</p>
-      <dl className={styles.comparison}>
+      <dl className={caseStyles.fields}>
         {(['before', 'after', 'role', 'state', 'preconditions', 'reason'] as const).map((field) => (
           <div key={field}>
             <dt>{t(locale, `caseImpact.${field}`)}</dt>

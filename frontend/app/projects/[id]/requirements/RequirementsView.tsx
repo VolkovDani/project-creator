@@ -1,6 +1,7 @@
 'use client';
 import { t } from '../../../../lib/i18n';
 import { useCapabilities } from '../../../components/Access';
+import { GroupSummary } from '../../../components/GroupSummary';
 import { useProject } from '../ProjectShell';
 import Requirements from '../Requirements';
 import type { InitialRequirements } from './connection';
@@ -11,8 +12,8 @@ export default function RequirementsView({ initial }: { initial?: InitialRequire
   return (
     <div className={styles.layout}>
       <nav className={styles.contents} aria-label={t(locale, 'ui.onThisPage')}>
-        <details open>
-          <summary>{t(locale, 'ui.onThisPage')}</summary>
+        <details className="data-group" open>
+          <GroupSummary icon="summary">{t(locale, 'ui.onThisPage')}</GroupSummary>
           <a href="#requirement-search">{t(locale, 'rag.requirementsSearchTitle')}</a>
           {canEdit && <a href="#requirement-entry">{t(locale, 'requirements.add')}</a>}
           <a href="#requirements-list">{t(locale, 'ui.requirementsGroup')}</a>

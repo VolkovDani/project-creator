@@ -45,6 +45,7 @@ import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { VirtualList } from '../../components/VirtualList';
 import AnalysisHistoryActions from './AnalysisHistoryActions';
+import styles from './analysis/analysis.module.css';
 import { GlossaryText } from './GlossaryActions';
 import { SourceText } from './GlossaryOriginal';
 import { MatchedText } from './MatchedText';
@@ -171,8 +172,11 @@ function PairGroup({
 }) {
   return (
     <Group
+      icon="analysis"
       id={`analysis:${projectId}:${group.key}`}
-      title={t(locale, 'analysis.group.count', {
+      title={t(locale, `analysis.group.${group.key}`)}
+      badge={group.count}
+      label={t(locale, 'analysis.group.count', {
         name: t(locale, `analysis.group.${group.key}`),
         count: group.count,
       })}
@@ -545,6 +549,7 @@ function PairList({
               <p className="error">{pairFailureMessage(locale, pair.errorCode)}</p>
             )}
             <Group
+              icon="requirements"
               id={`analysis-pair:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.details')}
               lazy
@@ -561,6 +566,7 @@ function PairList({
               />
             </Group>
             <Group
+              icon="technical"
               id={`analysis-pair-technical:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.technicalInfo')}
               lazy
@@ -867,7 +873,7 @@ export default function Analysis({
       )}
       {(!historyView || run) && <p>{t(locale, 'analysis.disclaimer')}</p>}
       {canEdit && !historyView && (
-        <>
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.mode')}{' '}
             <select value={mode} onChange={(event) => setMode(event.target.value)} disabled={busy}>
@@ -942,7 +948,7 @@ export default function Analysis({
               </button>
             </fieldset>
           )}
-        </>
+        </div>
       )}
       {historyView && historyList.error && (
         <ResourceState
@@ -957,7 +963,7 @@ export default function Analysis({
         <p>{t(locale, 'analysis.historyEmpty')}</p>
       )}
       {historyView && history.length > 0 && (
-        <div>
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.history')}{' '}
             <select
@@ -1091,6 +1097,7 @@ export default function Analysis({
       )}
       {run && (
         <Group
+          icon="info"
           id={`analysis-provenance:${run.id}`}
           title={t(locale, 'analysis.provenance')}
           lazy

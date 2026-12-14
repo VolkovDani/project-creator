@@ -9,6 +9,7 @@ import {
   TestCaseSourcesDocument,
 } from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
+import { GroupSummary } from '../../../components/GroupSummary';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
 import { RequirementLabel } from '../RequirementIdentifiers';
@@ -86,8 +87,8 @@ export function TestCaseSourcePicker({
       )}
       {!list.error &&
         list.rows.map(({ requirementId, revision }) => (
-          <details key={`${requirementId}:${revision.version}`}>
-            <summary>
+          <details className="data-group" key={`${requirementId}:${revision.version}`}>
+            <GroupSummary icon="requirements">
               <RequirementLabel
                 projectId={projectId}
                 id={requirementId}
@@ -95,7 +96,7 @@ export function TestCaseSourcePicker({
                   t(locale, 'testCases.sourceLinkVersion', { id, version: revision.version })
                 }
               />
-            </summary>
+            </GroupSummary>
             {choosePassage ? (
               <SourcePassage
                 locale={locale}

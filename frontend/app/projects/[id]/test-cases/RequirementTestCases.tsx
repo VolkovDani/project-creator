@@ -68,14 +68,19 @@ export function RequirementTestCases({
   projectId,
   requirementId,
   locale,
+  onCount,
 }: {
   projectId: string;
   requirementId: string;
   locale: Locale;
+  onCount?: (count: string | undefined) => void;
 }) {
   const { canEdit } = useCapabilities();
   const { data, error, loading, reload } = useCaseSource(projectId, requirementId);
   const source = error ? undefined : data?.testCaseSource;
+  useEffect(() => {
+    if (!source && !loading) onCount?.(undefined);
+  }, [source, loading, onCount]);
   return (
     <>
       <ResourceState
@@ -117,7 +122,12 @@ export function RequirementTestCases({
             (source.effective ?? source.revision)?.semanticType === 'business_requirement' && (
               <CaseActions locale={locale} projectId={projectId} coverage={{ requirementId }} />
             )}
-          <TestCaseList projectId={projectId} requirementId={requirementId} locale={locale} />
+          <TestCaseList
+            projectId={projectId}
+            requirementId={requirementId}
+            locale={locale}
+            onCount={onCount}
+          />
         </>
       )}
     </>

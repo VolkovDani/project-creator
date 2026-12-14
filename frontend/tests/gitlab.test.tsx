@@ -4,17 +4,24 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import english from '../../contracts/i18n/en.json' with { type: 'json' };
 import russian from '../../contracts/i18n/ru.json' with { type: 'json' };
 import requirement from '../../contracts/requirement.json' with { type: 'json' };
+import { AccessContext } from '../app/components/Access.tsx';
+import { CommentEditor } from '../app/projects/[id]/analysis/gitlab/CommentEditor.tsx';
 import {
+  DecisionForm,
   decisionInput,
   type Review,
   ReviewCard,
   RunControls,
 } from '../app/projects/[id]/analysis/gitlab/Review.tsx';
+import { SourceSettings } from '../app/projects/[id]/analysis/gitlab/SourceSettings.tsx';
 import { t } from '../lib/i18n.ts';
 
 const url = 'https://gitlab.example/team/app/-/issues/45';
 const review: Review = {
   id: 'check-1',
+  canDecide: true,
+  commentUrl: '',
+  commentText: '',
   issue: '123#45',
   title: 'Send receipts',
   url,
@@ -46,8 +53,10 @@ const review: Review = {
   ],
 };
 
-function render(item = review) {
-  return renderToStaticMarkup(<ReviewCard projectId="demo" locale="en" review={item} />);
+function render(item = review, admin = false) {
+  return renderToStaticMarkup(
+    <ReviewCard projectId="demo" locale="en" review={item} admin={admin} onComment={() => {}} />,
+  );
 }
 
 test('GitLab shows issue and comment links, both conflict quotes and the exact requirement revision', () => {
@@ -74,8 +83,7 @@ test('GitLab shows issue and comment links, both conflict quotes and the exact r
     '/projects/demo/test-cases/source?requirement=rule%2Bone&amp;version=3',
   ])
     assert.ok(html.includes(`href="${href}"`), href);
-  assert.ok(html.includes('<textarea'));
-  assert.ok(html.includes('value="rule+one"'));
+  assert.doesNotMatch(html, /<textarea|<input/);
   for (const action of ['accept', 'link', 'reject'])
     assert.ok(html.includes(t('en', `gitlab.${action}`)));
 });
@@ -103,25 +111,45 @@ test('GitLab never renders active content or credential-bearing source links', (
   assert.doesNotMatch(html, /javascript:|<script>|token@/);
 });
 
+const summary = {
+  configured: true,
+  admin: true,
+  canPublish: true,
+  users: ['Alex'],
+  reviewUsers: ['Alex'],
+  bindings: [
+    {
+      source: '123',
+      name: 'team/app',
+      url: 'https://gitlab.example/team/app',
+      access: 'admin',
+      grants: [{ user: 'Alex', access: 'read' }],
+    },
+    { source: 'epic:15:3', name: 'Returns', url: '', access: 'admin', grants: [] },
+  ],
+  sources: ['123', 'epic:15:3'],
+  schedule: '03:00 UTC',
+  lastRun: review.checkedAt,
+  status: 'partial',
+  warning: '',
+  checked: 7,
+  failed: 1,
+  created: 4,
+};
+
 test('GitLab schedule, source scope, run outcome and manual controls reflect server state', () => {
-  const data = {
-    configured: true,
-    sources: ['123', 'epic:15:3'],
-    schedule: '03:00 UTC',
-    lastRun: review.checkedAt,
-    status: 'partial',
-    checked: 7,
-    failed: 1,
-    created: 4,
-  };
-  const controls = (configured: boolean, status: string, warning = '') =>
+  const controls = (configured: boolean, status: string, warning = '', admin = true) =>
     renderToStaticMarkup(
-      <RunControls projectId="demo" locale="ru" data={{ ...data, configured, status, warning }} />,
+      <RunControls
+        locale="ru"
+        data={{ ...summary, configured, status, warning, admin }}
+        onSources={() => {}}
+        onRun={() => {}}
+      />,
     );
   const html = controls(true, 'partial');
   for (const text of [
-    '123',
-    'epic:15:3',
+    t('ru', 'gitlab.settings'),
     '03:00 UTC',
     t('ru', 'gitlab.status.partial'),
     t('ru', 'gitlab.counts', { checked: 7, failed: 1, created: 4 }),
@@ -136,7 +164,9 @@ test('GitLab schedule, source scope, run outcome and manual controls reflect ser
     assert.doesNotMatch(failed, /<button[^>]*disabled/);
   }
   assert.match(controls(true, 'running'), /<button[^>]*disabled/);
-  assert.doesNotMatch(controls(false, 'idle'), /<button/);
+  assert.ok(!controls(false, 'idle').includes(t('ru', 'gitlab.run')));
+  assert.ok(controls(false, 'idle').includes(t('ru', 'gitlab.settings')));
+  assert.ok(!controls(true, 'idle', '', false).includes(t('ru', 'gitlab.run')));
 });
 
 test('GitLab decisions only send the fields relevant to the selected action', () => {
@@ -175,13 +205,148 @@ test('GitLab review strings cover both languages, matching parameters and every 
     for (const value of values) assert.ok(en[`gitlab.${prefix}.${value}`], value);
 });
 
-test('GitLab blocks oversized requirement edits while leaving reject and link available', () => {
+test('GitLab oversized edits are blocked before acceptance', () => {
   const max = requirement.fields.text.maxLength;
-  const html = render({
-    ...review,
-    proposals: [{ ...review.proposals[0], text: 'x'.repeat(max + 1) }],
-  });
+  const html = renderToStaticMarkup(
+    <DecisionForm
+      projectId="demo"
+      locale="en"
+      reviewId={review.id}
+      proposal={{ ...review.proposals[0], text: 'x'.repeat(max + 1) }}
+      decision="accept"
+      onCancel={() => {}}
+    />,
+  );
   assert.ok(html.includes(t('en', 'validation.maxLength', { max })));
-  assert.match(html, /<button[^>]*disabled[^>]*>Accept and create requirement/);
-  assert.equal(html.match(/<button[^>]*disabled/g)?.length, 1);
+  assert.match(html, /<button[^>]*type="submit"[^>]*disabled/);
+  const link = renderToStaticMarkup(
+    <DecisionForm
+      projectId="demo"
+      locale="en"
+      reviewId={review.id}
+      proposal={review.proposals[0]}
+      decision="link"
+      onCancel={() => {}}
+    />,
+  );
+  assert.ok(link.includes('value="rule+one"'));
+});
+
+test('GitLab review actions follow server grants and administrator status independently', () => {
+  const viewOnly = render({ ...review, canDecide: false });
+  assert.doesNotMatch(viewOnly, /<textarea|<button|<input/);
+  assert.ok(viewOnly.includes('Send by email only.'));
+  const member = render();
+  assert.ok(member.includes(t('en', 'gitlab.accept')));
+  assert.ok(!member.includes(t('en', 'gitlab.comment.prepare')));
+  assert.ok(render(review, true).includes(t('en', 'gitlab.comment.prepare')));
+  const sent = render({ ...review, commentUrl: `${url}#note_19`, commentText: 'Clarify?' }, true);
+  assert.ok(sent.includes(t('en', 'gitlab.comment.update')));
+  assert.ok(sent.includes(`href="${url}#note_19"`));
+  for (const verdict of ['compatible', 'insufficient', 'no_baseline']) {
+    assert.ok(
+      !render({ ...review, verdict, conflicts: [] }, true).includes(
+        t('en', 'gitlab.comment.prepare'),
+      ),
+    );
+  }
+});
+
+test('GitLab source controls display real bindings and hide member management', () => {
+  const settings = (admin: boolean, users: string[]) =>
+    renderToStaticMarkup(
+      <SourceSettings projectId="demo" locale="en" data={{ ...summary, users, admin }} />,
+    );
+  const html = settings(true, ['Alex']);
+  for (const text of [
+    '123',
+    'epic:15:3',
+    'team/app',
+    'Returns',
+    t('en', 'gitlab.access'),
+    t('en', 'gitlab.add'),
+  ])
+    assert.ok(html.includes(text), text);
+  assert.ok(!settings(true, []).includes(t('en', 'gitlab.access')));
+  assert.doesNotMatch(settings(false, []), /<button|<select|<input/);
+});
+
+test('GitLab comment drafts are local, editable and exclude private analysis', () => {
+  for (const locale of ['ru', 'en'] as const) {
+    const html = renderToStaticMarkup(
+      <CommentEditor
+        projectId="demo"
+        locale={locale}
+        review={review}
+        canPublish={false}
+        onClose={() => {}}
+      />,
+    );
+    assert.match(html, /<textarea/);
+    assert.ok(html.includes(t(locale, 'gitlab.comment.preview')));
+    assert.ok(html.includes(t(locale, 'gitlab.comment.unavailable')));
+    assert.ok(!html.includes(t(locale, 'gitlab.comment.send')));
+    assert.doesNotMatch(html, /Send by SMS|R-9|rule\+one|channels differ|Which channel/);
+  }
+  const editing = renderToStaticMarkup(
+    <CommentEditor
+      projectId="demo"
+      locale="en"
+      review={{ ...review, commentUrl: `${url}#note_9`, commentText: 'Already sent' }}
+      canPublish
+      onClose={() => {}}
+    />,
+  );
+  assert.match(editing, /<textarea[^>]*>Already sent<\/textarea>/);
+});
+
+test('GitLab source changes require project administration and connecting new sources requires system access', () => {
+  const controls = (role: string, systemAdmin = false, archived = false) =>
+    renderToStaticMarkup(
+      <AccessContext.Provider
+        value={{
+          access: {
+            gateway: true,
+            systemAdmin,
+            canCreateProjects: false,
+            login: 'alice',
+            revision: '1',
+          },
+          project: { id: 'demo', name: 'Demo', role, archived },
+        }}
+      >
+        <SourceSettings projectId="demo" locale="en" data={summary} />
+      </AccessContext.Provider>,
+    );
+  for (const html of [controls('viewer'), controls('editor'), controls('admin', true, true)]) {
+    assert.doesNotMatch(html, /<button|<input|<select|<form/);
+  }
+  assert.ok(controls('admin').includes(t('en', 'gitlab.test')));
+  assert.ok(!controls('admin').includes(t('en', 'gitlab.add')));
+  assert.ok(controls('admin', true).includes(t('en', 'gitlab.add')));
+});
+
+test('the GitLab comment suggests only a direct plain-text issue quote, never a discussion or Markdown command', () => {
+  function draft(quote: string, sourceUrl = url) {
+    const conflict = { ...review.conflicts[0], quote, url: sourceUrl };
+    const html = renderToStaticMarkup(
+      <CommentEditor
+        projectId="demo"
+        locale="en"
+        review={{ ...review, conflicts: [conflict] }}
+        canPublish
+        onClose={() => {}}
+      />,
+    );
+    return html.match(/<textarea[^>]*>(.*)<\/textarea>/s)?.[1] ?? '';
+  }
+  assert.match(draft('Allow guests to check out'), /Allow guests to check out/);
+  assert.doesNotMatch(draft('Discussion note', `${url}#note_48`), /Discussion note/);
+  for (const unsafe of [
+    '\n/close',
+    '@all',
+    '[link](https://elsewhere.test)',
+    '![image](https://elsewhere.test)',
+  ])
+    assert.ok(!draft(unsafe).includes(unsafe));
 });

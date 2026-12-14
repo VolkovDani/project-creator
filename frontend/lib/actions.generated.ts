@@ -20,6 +20,8 @@ export async function RetryFailedClassifications(input: documents.RetryFailedCla
 export async function RetryClassification(input: documents.RetryClassificationMutationVariables) { return runMutation(documents.RetryClassificationDocument, input); }
 export async function StartGitLabReview(input: documents.StartGitLabReviewMutationVariables) { return runMutation(documents.StartGitLabReviewDocument, input); }
 export async function DecideGitLabProposal(input: documents.DecideGitLabProposalMutationVariables) { return runMutation(documents.DecideGitLabProposalDocument, input); }
+export async function ChangeGitLabSource(input: documents.ChangeGitLabSourceMutationVariables) { return runMutation(documents.ChangeGitLabSourceDocument, input); }
+export async function PublishGitLabComment(input: documents.PublishGitLabCommentMutationVariables) { return runMutation(documents.PublishGitLabCommentDocument, input); }
 export async function SaveTerm(input: documents.SaveTermMutationVariables) { return runMutation(documents.SaveTermDocument, input); }
 export async function DeleteTerm(input: documents.DeleteTermMutationVariables) { return runMutation(documents.DeleteTermDocument, input); }
 export async function SuggestGlossaryDefinition(input: documents.SuggestGlossaryDefinitionMutationVariables) { return runMutation(documents.SuggestGlossaryDefinitionDocument, input); }

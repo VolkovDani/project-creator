@@ -38,6 +38,9 @@ export const ExternalProposalsDocument: Endpoint<Types.ExternalProposalsQuery, T
 export const GitLabReviewsDocument: Endpoint<Types.GitLabReviewsQuery, Types.GitLabReviewsQueryVariables> = { path: 'gitlab/git-lab-reviews' };
 export const StartGitLabReviewDocument: Endpoint<Types.StartGitLabReviewMutation, Types.StartGitLabReviewMutationVariables> = { path: 'gitlab/start-git-lab-review', mutate: async (input) => (await import('./actions.generated')).StartGitLabReview(input) };
 export const DecideGitLabProposalDocument: Endpoint<Types.DecideGitLabProposalMutation, Types.DecideGitLabProposalMutationVariables> = { path: 'gitlab/decide-git-lab-proposal', mutate: async (input) => (await import('./actions.generated')).DecideGitLabProposal(input) };
+export const GitLabIssuesDocument: Endpoint<Types.GitLabIssuesQuery, Types.GitLabIssuesQueryVariables> = { path: 'gitlab/git-lab-issues' };
+export const ChangeGitLabSourceDocument: Endpoint<Types.ChangeGitLabSourceMutation, Types.ChangeGitLabSourceMutationVariables> = { path: 'gitlab/change-git-lab-source', mutate: async (input) => (await import('./actions.generated')).ChangeGitLabSource(input) };
+export const PublishGitLabCommentDocument: Endpoint<Types.PublishGitLabCommentMutation, Types.PublishGitLabCommentMutationVariables> = { path: 'gitlab/publish-git-lab-comment', mutate: async (input) => (await import('./actions.generated')).PublishGitLabComment(input) };
 export const GlossaryListDocument: Endpoint<Types.GlossaryListQuery, Types.GlossaryListQueryVariables> = { path: 'glossary/glossary-list' };
 export const GlossaryTermsByIdsDocument: Endpoint<Types.GlossaryTermsByIdsQuery, Types.GlossaryTermsByIdsQueryVariables> = { path: 'glossary/glossary-terms-by-ids' };
 export const RequirementGlossaryDocument: Endpoint<Types.RequirementGlossaryQuery, Types.RequirementGlossaryQueryVariables> = { path: 'glossary/requirement-glossary' };

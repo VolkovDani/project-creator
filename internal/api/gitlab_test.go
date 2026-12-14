@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -13,6 +15,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/analysis"
 	"github.com/VolkovDani/project-creator/internal/gitlabreader"
 	"github.com/VolkovDani/project-creator/internal/gitlabreview"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 )
 
 func TestGitLabDisabled(t *testing.T) {
@@ -152,5 +155,193 @@ func TestGitLabNightlyWorkflow(t *testing.T) {
 	g.revoked.Store(true)
 	if out := request("token-a", list, "gitLabReviews"); len(out["items"].([]any)) != 0 || out["warning"] != "outdated" {
 		t.Fatal("revoked source leaked", out)
+	}
+}
+
+func TestGitLabReviewControlsDisabled(t *testing.T) {
+	s, err := New(testDatabase(t), map[string]string{"token-a": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, query := range []string{
+		`{gitLabReviews(projectId:"p",search:"xx",filter:"collision"){admin bindings{source grants{user}} items{commentUrl canDecide}}}`,
+		`{gitLabIssues(projectId:"p"){warning items{issue}}}`,
+		`mutation{changeGitLabSource(projectId:"p",source:"12",action:"add"){status}}`,
+		`mutation{publishGitLabComment(projectId:"p",reviewId:"1",text:"test",confirmed:true){status}}`,
+		`mutation{startGitLabReview(projectId:"p",selection:{issues:["12#1"]}){status}}`,
+	} {
+		out := summaryRequest(t, s, "token-a", query)
+		if out["errors"] != nil || (strings.HasPrefix(query, "mutation") && !strings.Contains(fmt.Sprint(out), "unavailable")) {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestGitLabVerifiedUser(t *testing.T) {
+	g := &gitLabFixture{}
+	secret := strings.Repeat("a", 32)
+	policy, err := projectaccess.ParseConfig("gateway", "alice", "", "", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{ProjectAccess: policy, InstallationOwnerWorkspace: "a", DefaultAnalysisThreshold: 0.7, GitLab: &gitlabreview.Config{Origin: "https://git.example", Reader: g, Model: g, Projects: map[string][]string{"p": {"123"}}}}
+	s, err := NewConfigured(testDatabase(t), map[string]string{"token-a": "a"}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now');
+ INSERT INTO access_users(workspace,login) VALUES ('a','bob');
+ INSERT INTO project_members VALUES ('a','p','bob','editor')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		login, proof string
+		allowed      bool
+	}{
+		{"alice", secret, true}, {"alice", "fake", false}, {"", "", false}, {"other", secret, false}, {"bob", secret, false}, {"alice,bob", secret, false},
+	} {
+		req := httptest.NewRequest("POST", "/graphql", strings.NewReader(`{"query":"{ gitLabReviews(projectId: \"p\"){admin sources} }"}`))
+		req.Header.Set("Authorization", "Bearer token-a")
+		req.Header.Set("X-User-ID", test.login)
+		req.Header.Set("X-Gateway-Secret", test.proof)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if strings.Contains(w.Body.String(), `"admin":true`) != test.allowed || strings.Contains(w.Body.String(), "123") != test.allowed {
+			t.Fatal("principal", test.login, w.Body.String())
+		}
+	}
+}
+
+type managedGitLab struct {
+	gitLabFixture
+	writes []int64
+}
+
+func (g *managedGitLab) Resolve(_ context.Context, ref string) (gitlabreader.Source, error) {
+	if ref != "https://git.example/shop/cart" && ref != "123" {
+		return gitlabreader.Source{}, errors.New("bad source")
+	}
+	return gitlabreader.Source{ID: "123", Name: "shop/cart", URL: "https://git.example/shop/cart"}, nil
+}
+func (g *managedGitLab) Browse(ctx context.Context, source string, visit func(gitlabreader.Issue) error) error {
+	return g.List(ctx, source, visit)
+}
+func (g *managedGitLab) Publish(_ context.Context, project, iid, note int64, body string) (int64, error) {
+	if project != 123 || iid != 5 || (note != 0 && note != 71) {
+		return 0, errors.New("wrong note")
+	}
+	g.writes = append(g.writes, note)
+	g.issue.Notes = append(g.issue.Notes[:1], gitlabreader.Note{ID: 71, Body: body, URL: g.issue.URL + "#note_71"})
+	return 71, nil
+}
+func (g *managedGitLab) FindPublished(context.Context, int64, int64, string) (int64, error) {
+	return 0, errors.New("unexpected recovery")
+}
+
+func TestGitLabManagedWorkflow(t *testing.T) {
+	gateway, err := projectaccess.ParseConfig("gateway", "operator", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &managedGitLab{}
+	g.issue = gitlabreader.Issue{ProjectID: 123, IID: 5, Title: "Guests edit", URL: "https://git.example/shop/cart/-/issues/5", Notes: []gitlabreader.Note{{ID: 9, Body: "Notify and Log"}}}
+	cfg := Config{InstallationOwnerWorkspace: "a", ProjectAccess: gateway, DefaultAnalysisThreshold: 0.7, GitLab: &gitlabreview.Config{Origin: "https://git.example", Reader: g, Model: g, Writer: g}}
+	s, err := NewConfigured(testDatabase(t), map[string]string{"token-a": "a"}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.db.Exec(`INSERT INTO projects VALUES('p','a','P','G','','now','now');
+ INSERT INTO access_users(workspace,login) VALUES ('a','lead'),('a','editor');
+ INSERT INTO project_members VALUES('a','p','lead','admin'),('a','p','editor','editor');
+ INSERT INTO requirements VALUES('r','a','p','Guests cannot edit',1,'now','now');
+ INSERT INTO requirement_classifications(requirement_id,workspace,project_id,revision,text_version,semantic_type,representation_type,status,source,rules_version)
+ VALUES('r','a','p',1,1,'business_rule','statement','confirmed','user','v1');
+ INSERT INTO requirement_effective_revisions VALUES('a','p','r',1,1,1);
+ UPDATE requirements SET identifier='ACCESS-1' WHERE id='r';`); err != nil {
+		t.Fatal(err)
+	}
+	call := func(who, query string, vars map[string]any) map[string]any {
+		t.Helper()
+		w := projectAccessRequest(s, "token-a", query, vars, who)
+		var response struct {
+			Data   map[string]map[string]any
+			Errors []any
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Errors) > 0 || len(response.Data) != 1 {
+			t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+		}
+		for _, field := range response.Data {
+			return field
+		}
+		return nil
+	}
+	const add = `mutation {changeGitLabSource(projectId:"p",action:"add",source:"https://git.example/shop/cart"){status}}`
+	const grant = `mutation($access:String!){changeGitLabSource(projectId:"p",action:"grant",source:"123",user:"editor",access:$access){status}}`
+	const picker = `{gitLabIssues(projectId:"p",search:"#5"){items{issue title url}}}`
+	const selected = `mutation StartGitLabReview($projectId:ID!, $issue:String, $issues: [String!]!) {startGitLabReview(projectId:$projectId, issue:$issue, selection:{issues:$issues}){status}}`
+	const reports = `{gitLabReviews(projectId:"p",filter:"collision",search:"guests"){admin status checked canPublish bindings{source access} items{id commentUrl commentText canDecide}}}`
+	const publish = `mutation($id:ID!,$text:String!,$confirm:Boolean!){publishGitLabComment(projectId:"p",reviewId:$id,text:$text,confirmed:$confirm){status}}`
+	if call("lead", add, nil)["status"] != "unavailable" || call("operator", add, nil)["status"] != "ok" {
+		t.Fatal("host permission")
+	}
+	if len(call("editor", picker, nil)["items"].([]any)) != 0 {
+		t.Fatal("editor saw a private source")
+	}
+	if call("lead", grant, map[string]any{"access": "review"})["status"] != "ok" || len(call("editor", picker, nil)["items"].([]any)) != 1 {
+		t.Fatal("grant")
+	}
+	run := func() string {
+		t.Helper()
+		if got := call("lead", selected, map[string]any{"projectId": "p", "issues": []string{"123#5", "123#5"}}); got["status"] != "started" {
+			t.Fatal(got)
+		}
+		for range 200 {
+			page := call("lead", reports, nil)
+			if page["status"] == "running" {
+				time.Sleep(time.Millisecond * 10)
+				continue
+			}
+			items := page["items"].([]any)
+			if page["checked"] != float64(1) || len(items) != 1 || page["canPublish"] != true {
+				t.Fatal(page)
+			}
+			return items[0].(map[string]any)["id"].(string)
+		}
+		t.Fatal("run timed out")
+		return ""
+	}
+	id := run()
+	vars := map[string]any{"id": id, "text": "Confirm change?", "confirm": false}
+	if call("lead", publish, vars)["status"] != "invalid" || len(g.writes) != 0 {
+		t.Fatal("unconfirmed publication")
+	}
+	vars["confirm"] = true
+	if w := projectAccessRequest(s, "token-a", publish, vars, "editor"); w.Code != 403 {
+		t.Fatalf("editor publication status %d: %s", w.Code, w.Body)
+	}
+	for range 2 {
+		if call("lead", publish, vars)["status"] != "ok" {
+			t.Fatal("publication")
+		}
+	}
+	if run() != id || g.calls.Load() != 1 || len(g.writes) != 1 {
+		t.Fatal("own comment became evidence or duplicate")
+	}
+	g.issue.Description = "New instructions"
+	vars["id"] = run()
+	vars["text"] = "Please clarify the new instructions."
+	if call("lead", publish, vars)["status"] != "ok" || len(g.writes) != 2 || g.writes[1] != 71 {
+		t.Fatal("lost comment association")
+	}
+	editor := call("editor", reports, nil)
+	item := editor["items"].([]any)[0].(map[string]any)
+	if editor["admin"] != false || item["canDecide"] != true || item["commentText"] != "" || !strings.HasSuffix(item["commentUrl"].(string), "#note_71") {
+		t.Fatal(editor)
+	}
+	if call("lead", grant, map[string]any{"access": "none"})["status"] != "ok" || len(call("editor", reports, nil)["items"].([]any)) != 0 {
+		t.Fatal("revocation")
 	}
 }

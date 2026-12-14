@@ -47,3 +47,29 @@ func TestGitLabRequiresExplicitSourcesAndLocalModel(t *testing.T) {
 		env[key] = old
 	}
 }
+
+func TestGitLabUIOnlyBindings(t *testing.T) {
+	env := map[string]string{"GITLAB_URL": "https://git.example", "GITLAB_TOKEN": "secret"}
+	get := func(k string) string { return env[k] }
+	model, _ := analysis.NewOllama("http://localhost:11434", "test", strings.Repeat("a", 64))
+	if c, e := configuredGitLab(get, model); e != nil || c == nil || len(c.Projects) != 0 || c.At != "00:00" {
+		t.Fatal("expected UI-only source setup", e)
+	}
+}
+
+func TestGitLabSeparateWriter(t *testing.T) {
+	env := map[string]string{"GITLAB_URL": "https://git.example", "GITLAB_TOKEN": "private-read", "GITLAB_WRITE_TOKEN": "private-write"}
+	get := func(k string) string { return env[k] }
+	model, _ := analysis.NewOllama("http://localhost:11434", "test", strings.Repeat("a", 64))
+	if c, e := configuredGitLab(get, model); e != nil || c == nil || c.Writer == nil {
+		t.Fatal("missing separate writer", e)
+	}
+	env["GITLAB_WRITE_TOKEN"] = "private-read"
+	if _, e := configuredGitLab(get, model); e == nil || strings.Contains(e.Error(), "private") {
+		t.Fatal("invalid credentials accepted")
+	}
+	delete(env, "GITLAB_WRITE_TOKEN")
+	if c, e := configuredGitLab(get, model); e != nil || c == nil || c.Writer != nil {
+		t.Fatal("expected read only connection")
+	}
+}

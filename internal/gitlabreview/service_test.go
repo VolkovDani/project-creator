@@ -43,7 +43,8 @@ func (f *fake) AnalyzeGitLab(ctx context.Context, in analysis.GitLabInput) (anal
 	return analysis.GitLabResult{Proposals: []analysis.GitLabProposal{{Text: "Grant access", Quote: "Grant access"}}}, nil
 }
 
-func TestScheduleClaimAndPartialRetry(t *testing.T) {
+func reviewDB(t *testing.T) *sql.DB {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires PostgreSQL")
@@ -52,12 +53,12 @@ func TestScheduleClaimAndPartialRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { admin.Close() })
 	schema := "gitlab_" + strings.ToLower(rand.Text())
 	if _, err = admin.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Exec("DROP SCHEMA " + schema + " CASCADE")
+	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -69,10 +70,15 @@ func TestScheduleClaimAndPartialRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	if _, err = db.Exec(`INSERT INTO projects VALUES ('p','ws','P','G','','now','now')`); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestScheduleClaimAndPartialRetry(t *testing.T) {
+	db := reviewDB(t)
 	ctx := t.Context()
 	f := &fake{partial: true}
 	cfg := Config{Reader: f, Model: f, At: "00:00", Origin: "https://example.test", Projects: map[string][]string{"p": {"12"}}}

@@ -20,8 +20,18 @@ const (
 
 func fixture(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
+	return testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("unexpected write request")
+		}
+		handler(w, r)
+	})
+}
+
+func testClient(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Header.Get("Private-Token") != testToken || strings.Contains(r.RequestURI, testToken) {
+		if r.Header.Get("Private-Token") != testToken || strings.Contains(r.RequestURI, testToken) {
 			t.Error("unsafe request")
 		}
 		handler(w, r)

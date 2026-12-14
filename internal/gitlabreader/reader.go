@@ -1,4 +1,4 @@
-// Package gitlabreader reads issues and their discussions from one trusted GitLab origin.
+// Package gitlabreader reads issues and publishes review notes on one trusted GitLab origin.
 package gitlabreader
 
 import (
@@ -102,6 +102,7 @@ type discussion struct {
 }
 
 type apiNote struct {
+	Author                         struct{ ID int64 }
 	ID                             int64
 	Body                           string
 	ProjectID                      *int64 `json:"project_id"`
@@ -115,20 +116,44 @@ func (n apiNote) restricted() bool {
 	return (n.Internal != nil && *n.Internal) || (n.Confidential != nil && *n.Confidential) || (n.System != nil && *n.System)
 }
 
-// List visits non-confidential issues of any state, including closed issues.
-func (c *Client) List(ctx context.Context, source string, visit func(Issue) error) error {
+func (c *Client) validNote(n apiNote, item apiIssue) bool {
+	return n.ID > 0 && n.System != nil && (n.Internal != nil || n.Confidential != nil) && !n.restricted() &&
+		n.IssueID == item.ID && n.IssueType == "Issue" &&
+		(n.ProjectID == nil || *n.ProjectID == item.ProjectID) && (n.IssueIID == nil || *n.IssueIID == item.IID) &&
+		!strings.Contains(n.Body, c.token)
+}
+
+func (c *Client) issuePages(ctx context.Context, source string, visit func(apiIssue) error) error {
 	path, projectID, err := sourcePath(source)
 	if err != nil {
 		return err
 	}
-	var partial error
-	err = pages(ctx, c, path, func(item apiIssue) error {
+	return pages(ctx, c, path, func(item apiIssue) error {
 		if item.Confidential != nil && *item.Confidential {
 			return nil
 		}
 		if projectID != 0 && item.ProjectID != projectID {
 			return errInvalid
 		}
+		return visit(item)
+	})
+}
+
+// Browse visits validated issue headers without loading discussions.
+func (c *Client) Browse(ctx context.Context, source string, visit func(Issue) error) error {
+	return c.issuePages(ctx, source, func(item apiIssue) error {
+		issue, err := c.issueHeader(item)
+		if err != nil {
+			return err
+		}
+		return visit(issue)
+	})
+}
+
+// List visits non-confidential issues of any state, including closed issues.
+func (c *Client) List(ctx context.Context, source string, visit func(Issue) error) error {
+	var partial error
+	err := c.issuePages(ctx, source, func(item apiIssue) error {
 		issue, err := c.readIssue(ctx, item)
 		if errors.Is(err, errInvalid) || errors.Is(err, errDenied) {
 			partial = err
@@ -176,7 +201,9 @@ func (c *Client) Get(ctx context.Context, source string, projectID, iid int64) (
 	return c.readIssue(ctx, item)
 }
 
-var projectPath = regexp.MustCompile(`^(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*){2,}$`)
+const pathSegment = `[a-zA-Z0-9_][a-zA-Z0-9_.-]*`
+
+var projectPath = regexp.MustCompile(`^(/` + pathSegment + `){2,}$`)
 
 func (c *Client) validLink(item apiIssue) bool {
 	path, ok := strings.CutPrefix(item.URL, c.baseURL)
@@ -192,7 +219,7 @@ func (c *Client) validLink(item apiIssue) bool {
 	return false
 }
 
-func (c *Client) readIssue(ctx context.Context, item apiIssue) (Issue, error) {
+func (c *Client) issueHeader(item apiIssue) (Issue, error) {
 	if item.Confidential == nil || *item.Confidential {
 		return Issue{}, errDenied
 	}
@@ -201,16 +228,25 @@ func (c *Client) readIssue(ctx context.Context, item apiIssue) (Issue, error) {
 	}
 	issue := Issue{
 		ProjectID: item.ProjectID, IID: item.IID, URL: item.URL, UpdatedAt: item.UpdatedAt,
-		Title: item.Title, Description: item.Description, Labels: item.Labels,
+		Title: item.Title, Labels: item.Labels,
 	}
 	for _, field := range append([]string{item.Title, item.Description, item.URL, item.UpdatedAt}, item.Labels...) {
 		if strings.Contains(field, c.token) {
 			return Issue{}, errInvalid
 		}
 	}
+	return issue, nil
+}
+
+func (c *Client) readIssue(ctx context.Context, item apiIssue) (Issue, error) {
+	issue, err := c.issueHeader(item)
+	if err != nil {
+		return Issue{}, err
+	}
+	issue.Description = item.Description
 	path := fmt.Sprintf("/projects/%d/issues/%d/discussions", item.ProjectID, item.IID)
 	seen := make(map[int64]bool)
-	err := pages(ctx, c, path, func(d discussion) error {
+	err = pages(ctx, c, path, func(d discussion) error {
 		if len(d.Notes) == 0 {
 			return errInvalid
 		}
@@ -234,11 +270,7 @@ func (c *Client) readIssue(ctx context.Context, item apiIssue) (Issue, error) {
 				}
 				n = detail
 			}
-			if n.System == nil || (n.Internal == nil && n.Confidential == nil) {
-				return errInvalid
-			}
-			if n.ID <= 0 || seen[n.ID] || n.IssueID != item.ID || n.IssueType != "Issue" ||
-				(n.ProjectID != nil && *n.ProjectID != item.ProjectID) || (n.IssueIID != nil && *n.IssueIID != item.IID) || strings.Contains(n.Body, c.token) {
+			if seen[n.ID] || !c.validNote(n, item) {
 				return errInvalid
 			}
 			seen[n.ID] = true
@@ -275,9 +307,16 @@ func pages[T any](ctx context.Context, c *Client, path string, visit func(T) err
 }
 
 func (c *Client) get(ctx context.Context, path string, target any) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v4"+path, nil)
+	return c.request(ctx, http.MethodGet, path, nil, target)
+}
+
+func (c *Client) request(ctx context.Context, method, path string, payload io.Reader, target any) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/api/v4"+path, payload)
 	if err != nil {
 		return "", errSource
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Private-Token", c.token)
 	resp, err := c.http.Do(req)
@@ -288,10 +327,22 @@ func (c *Client) get(ctx context.Context, path string, target any) (string, erro
 		return "", errors.New("GitLab request failed")
 	}
 	defer resp.Body.Close()
+	expected := http.StatusOK
+	if method == http.MethodPost {
+		expected = http.StatusCreated
+	}
+	if method != http.MethodGet {
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+			http.StatusMethodNotAllowed, http.StatusConflict, http.StatusRequestEntityTooLarge,
+			http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+			return "", ErrPublishRejected
+		}
+	}
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
 		return "", errDenied
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != expected {
 		return "", fmt.Errorf("GitLab returned HTTP %d", resp.StatusCode)
 	}
 	const limit = 16 << 20

@@ -93,8 +93,8 @@ export default function ClassificationCard({
       : [tag, profileTag],
   );
   useEffect(() => {
-    if (data || error) onStatus?.(data?.entry?.status);
-  }, [data, error, onStatus]);
+    if (!loading) onStatus?.(error ? undefined : data?.entry?.status);
+  }, [data, error, loading, onStatus]);
   return (
     <>
       {(error || (!data && loading)) && (

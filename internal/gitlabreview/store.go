@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -78,114 +79,155 @@ func (s *Service) save(ctx context.Context, p string, report Report, started tim
 
 type Page struct {
 	Stats
-	Configured       bool
-	Status, Schedule string
-	Sources          []string
-	LastRun          time.Time
-	Items            []Report
-	More             bool
-	CursorTime       time.Time
-	CursorID         string
+	Configured, Admin, CanPublish bool
+	Bindings                      []Binding
+	Users, ReviewUsers            []string
+	Status, Schedule              string
+	Sources                       []string
+	LastRun                       time.Time
+	Items                         []Report
+	More                          bool
+	CursorTime                    time.Time
+	CursorID                      string
 }
 
 func (s *Service) List(ctx context.Context, ws, p string, first int, before *time.Time, id string) (Page, error) {
-	page := Page{Status: "idle", Sources: []string{}}
-	if !s.allowed(ctx, ws, p) {
+	return s.Search(ctx, ws, p, first, before, id, "", "")
+}
+
+func (s *Service) Search(ctx context.Context, ws, p string, first int, before *time.Time, id, search, filter string) (Page, error) {
+	page := Page{Status: "idle", Sources: []string{}, Users: []string{}, ReviewUsers: []string{}}
+	s, err := s.authorized(ctx, ws, p)
+	if err != nil {
 		return page, nil
 	}
-	page.Configured = true
-	page.Sources = s.cfg.Projects[p]
+	page.Admin = s.admin
+	page.CanPublish = s.admin && s.cfg.Writer != nil
+	if s.admin {
+		for name, role := range s.members {
+			page.Users = append(page.Users, name)
+			if role == "editor" {
+				page.ReviewUsers = append(page.ReviewUsers, name)
+			}
+		}
+		slices.Sort(page.ReviewUsers)
+		slices.Sort(page.Users)
+	}
+	page.Sources = s.sources
+	for _, src := range s.sources {
+		page.Bindings = append(page.Bindings, s.access[src])
+	}
+	page.Configured = len(page.Sources) > 0
 	if s.cfg.At != "" {
 		page.Schedule = s.cfg.At + " UTC"
 	}
+	if !page.Configured {
+		return page, nil
+	}
 	scope := s.scope(p)
-	err := s.db.QueryRowContext(ctx, `SELECT status,started_at,checked,failed,created,warning FROM gitlab_runs WHERE workspace=$1 AND project_id=$2 AND scope=$3`, ws, p, scope).
-		Scan(&page.Status, &page.LastRun, &page.Checked, &page.Failed, &page.Created, &page.Warning)
-	if errors.Is(err, sql.ErrNoRows) {
-		return page, nil
-	}
-	if err != nil {
-		return Page{}, err
-	}
-	if page.Status == "running" {
-		s.mu.Lock()
-		if !s.running[p] {
-			page.Status = "failed"
-			page.Warning = "storage"
-		}
-		s.mu.Unlock()
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT report,checked_at FROM gitlab_reviews WHERE workspace=$1 AND project_id=$2 AND scope=$3 AND current
- AND ($4::timestamptz IS NULL OR (checked_at,id)<($4,$5)) ORDER BY checked_at DESC,id DESC LIMIT $6`, ws, p, scope, before, id, first+1)
-	if err != nil {
-		return Page{}, err
-	}
-	defer rows.Close()
-	var ids []string
-	var reports []Report
-	for rows.Next() {
-		if len(reports) == first {
-			page.More = true
-			break
-		}
-		var raw []byte
-		var checked time.Time
-		if err = rows.Scan(&raw, &checked); err != nil {
+	if s.admin {
+		err = s.db.QueryRowContext(ctx, `SELECT status,started_at,checked,failed,created,warning FROM gitlab_runs WHERE workspace=$1 AND project_id=$2 AND scope=$3`, ws, p, scope).
+			Scan(&page.Status, &page.LastRun, &page.Checked, &page.Failed, &page.Created, &page.Warning)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Page{}, err
 		}
-		var r Report
-		if err = json.Unmarshal(raw, &r); err != nil {
-			return Page{}, err
+		if page.Status == "running" {
+			s.mu.Lock()
+			if !s.running[p] {
+				page.Status = "failed"
+				page.Warning = "storage"
+			}
+			s.mu.Unlock()
 		}
-		r.CheckedAt = checked
-		page.CursorTime, page.CursorID = checked, r.ID
-		reports = append(reports, r)
-		for _, draft := range r.Proposals {
-			ids = append(ids, draft.ID)
-		}
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return Page{}, err
-	}
-	if len(ids) > 0 {
-		if err = s.decisions(ctx, reports, ids); err != nil {
-			return Page{}, err
-		}
-	}
-	// Recheck the issue, discussion visibility and binding even on cache hits.
-	// Limit concurrent GitLab requests and advance past inaccessible rows.
-	if len(reports) == 0 {
-		return page, nil
 	}
 	rules, err := s.baseline(ctx, p)
 	if err != nil {
 		return Page{}, err
 	}
 	version := hash(rules)
-	allowed := make([]bool, len(reports))
-	var group sync.WaitGroup
-	slots := make(chan struct{}, 4)
-	for i, r := range reports {
-		if r.BaselineHash != version {
-			continue
+	// Look ahead through hidden rows without reporting a count, cursor or
+	// warning for sources the caller cannot see.
+	for {
+		rows, err := s.db.QueryContext(ctx, `SELECT report,checked_at FROM gitlab_reviews WHERE workspace=$1 AND project_id=$2 AND scope=$3 AND current
+ AND ($4::timestamptz IS NULL OR (checked_at,id)<($4,$5))
+ AND ($7='' OR strpos(lower(issue||' '||coalesce(report->>'Title','')||' '||coalesce(report->>'URL','')),lower($7))>0)
+ AND ($8='' OR report->>'Verdict'=$8 OR ($8='proposal' AND jsonb_typeof(report->'Proposals')='array' AND report->'Proposals' <> '[]'::jsonb))
+ ORDER BY checked_at DESC,id DESC LIMIT $6`, ws, p, scope, before, id, first+1, strings.TrimSpace(search), filter)
+		if err != nil {
+			return Page{}, err
 		}
-		slots <- struct{}{}
-		group.Go(func() {
-			defer func() { <-slots }()
-			issue, err := s.get(ctx, p, r.Issue)
-			allowed[i] = err == nil && hash(input(issue)) == r.SourceHash
-		})
-	}
-	group.Wait()
-	for i, ok := range allowed {
-		if ok {
-			page.Items = append(page.Items, reports[i])
-		} else if page.Warning == "" {
-			page.Warning = "outdated"
+		defer rows.Close()
+		var ids []string
+		var reports []Report
+		for rows.Next() {
+			var raw []byte
+			var checked time.Time
+			if err = rows.Scan(&raw, &checked); err != nil {
+				return Page{}, err
+			}
+			var r Report
+			if err = json.Unmarshal(raw, &r); err != nil {
+				return Page{}, err
+			}
+			r.CheckedAt = checked
+			before, id = &checked, r.ID
+			reports = append(reports, r)
+			for _, draft := range r.Proposals {
+				ids = append(ids, draft.ID)
+			}
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return Page{}, err
+		}
+		if len(ids) > 0 {
+			if err = s.decisions(ctx, reports, ids); err != nil {
+				return Page{}, err
+			}
+		}
+		// Recheck the issue and the binding even on cache hits.
+		allowed := make([]bool, len(reports))
+		var group sync.WaitGroup
+		slots := make(chan struct{}, 4)
+		for i, r := range reports {
+			if r.BaselineHash != version {
+				continue
+			}
+			slots <- struct{}{}
+			group.Go(func() {
+				defer func() { <-slots }()
+				issue, edit, err := s.read(ctx, r.Issue, false)
+				if err != nil {
+					return
+				}
+				issue, err = s.filterComments(ctx, issue)
+				if err != nil || hash(input(issue)) != r.SourceHash {
+					return
+				}
+				reports[i].CanDecide = edit
+				allowed[i] = s.loadComment(ctx, p, &reports[i]) == nil
+			})
+		}
+		group.Wait()
+		if !s.stillAuthorized(ctx, p, s.db) {
+			return Page{Status: "idle", Sources: []string{}}, nil
+		}
+		for i, ok := range allowed {
+			if ok {
+				if len(page.Items) == first {
+					page.More = true
+					return page, nil
+				}
+				page.Items = append(page.Items, reports[i])
+				page.CursorTime, page.CursorID = reports[i].CheckedAt, reports[i].ID
+			} else if s.admin && page.Warning == "" {
+				page.Warning = "outdated"
+			}
+		}
+		if len(reports) < first+1 || ctx.Err() != nil {
+			return page, ctx.Err()
 		}
 	}
-	return page, ctx.Err()
 }
 
 func (s *Service) decisions(ctx context.Context, reports []Report, ids []string) error {
@@ -221,11 +263,12 @@ func (s *Service) decisions(ctx context.Context, reports []Report, ids []string)
 type Decision struct{ ReviewID, ProposalID, Action, Text, RequirementID string }
 
 func (s *Service) Decide(ctx context.Context, ws, p string, d Decision) (string, []project.FieldError, error) {
-	if !s.allowed(ctx, ws, p) {
+	s, err := s.authorized(ctx, ws, p)
+	if err != nil || len(s.sources) == 0 {
 		return "unavailable", nil, nil
 	}
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT report FROM gitlab_reviews WHERE id=$1 AND workspace=$2 AND project_id=$3 AND scope=$4 AND current`, d.ReviewID, ws, p, s.scope(p)).Scan(&raw)
+	err = s.db.QueryRowContext(ctx, `SELECT report FROM gitlab_reviews WHERE id=$1 AND workspace=$2 AND project_id=$3 AND scope=$4 AND current`, d.ReviewID, ws, p, s.scope(p)).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "conflict", nil, nil
 	}
@@ -239,7 +282,10 @@ func (s *Service) Decide(ctx context.Context, ws, p string, d Decision) (string,
 	if !slices.ContainsFunc(r.Proposals, func(item Proposal) bool { return item.ID == d.ProposalID }) {
 		return "invalid", nil, nil
 	}
-	issue, err := s.get(ctx, p, r.Issue)
+	issue, _, err := s.read(ctx, r.Issue, true)
+	if err == nil {
+		issue, err = s.filterComments(ctx, issue)
+	}
 	if err != nil {
 		return "unavailable", nil, nil
 	}
@@ -257,6 +303,9 @@ func (s *Service) Decide(ctx context.Context, ws, p string, d Decision) (string,
 	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(724183092)`); err != nil {
 		return "", nil, err
+	}
+	if !s.stillAuthorized(ctx, p, tx) {
+		return "unavailable", nil, nil
 	}
 	var current bool
 	if err = tx.QueryRowContext(ctx, `SELECT current FROM gitlab_reviews WHERE id=$1 FOR UPDATE`, d.ReviewID).Scan(&current); err != nil {

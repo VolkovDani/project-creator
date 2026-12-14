@@ -156,9 +156,11 @@ test('a classification dialog closes without dismissing narrow requirement detai
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'narrow', 'Narrow requirements dialog');
-  await fixture(page, 1);
+  const api = await fixture(page, 1);
+  let classificationUnavailable = false;
   mockBackend((route) => {
     if (route.payload.operationName !== 'RequirementClassification') return route.fallback();
+    if (classificationUnavailable) return route.fulfill({ status: 503 });
     return route.fulfill({
       json: {
         data: {
@@ -205,6 +207,16 @@ test('a classification dialog closes without dismissing narrow requirement detai
   await expect(classification).toBeHidden();
   await expect(details).toBeVisible();
   await expect(review).toBeFocused();
+
+  classificationUnavailable = true;
+  await api.event(false, ['project:demo:classification:r0']);
+  await expect(group.getByRole('alert')).toContainText('Они могут быть устаревшими');
+  await expect(header.locator('.group-badge')).toHaveCount(0);
+
+  classificationUnavailable = false;
+  await group.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(group.getByRole('alert')).toHaveCount(0);
+  await expect(header.locator('.group-badge')).toHaveText('Требует проверки');
 });
 
 test('project menu groups sections and keeps diagnostics accessible on a direct indexing URL', async ({
@@ -997,9 +1009,9 @@ async function fixture(
     setRunning: () => {
       indexes[0] = { ...indexes[0], status: 'running' };
     },
-    async event(reset = false) {
+    async event(reset = false, keys = ['projects', 'project:demo', 'project:demo:requirements']) {
       await expect.poll(() => waiting.size).toBeGreaterThan(0);
-      const body = `id: ${Date.now()}\nevent: ${reset ? 'cache.reset' : 'cache.invalidate'}\ndata: ${JSON.stringify({ schemaVersion: 1, keys: ['projects', 'project:demo', 'project:demo:requirements'] })}\n\n`;
+      const body = `id: ${Date.now()}\nevent: ${reset ? 'cache.reset' : 'cache.invalidate'}\ndata: ${JSON.stringify({ schemaVersion: 1, keys })}\n\n`;
       for (const resolve of waiting) resolve(body);
       waiting.clear();
     },

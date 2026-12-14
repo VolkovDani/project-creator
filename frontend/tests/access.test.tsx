@@ -225,9 +225,15 @@ test('read-only projects show classification evidence and GitLab proposals witho
       <AccessContext.Provider value={{ access: user, project: { ...project, role, archived } }}>
         <RunControls
           locale="en"
-          projectId="p"
+          onSources={() => {}}
+          onRun={() => {}}
           data={{
             configured: true,
+            admin: true,
+            canPublish: true,
+            users: [],
+            reviewUsers: [],
+            bindings: [],
             sources: ['test'],
             schedule: '',
             status: 'idle',
@@ -241,8 +247,13 @@ test('read-only projects show classification evidence and GitLab proposals witho
         <ReviewCard
           locale="en"
           projectId="p"
+          admin
+          onComment={() => {}}
           review={{
             id: 'r',
+            canDecide: true,
+            commentUrl: '',
+            commentText: '',
             issue: '1',
             title: 'Review',
             url: '',
@@ -300,16 +311,17 @@ test('read-only projects show classification evidence and GitLab proposals witho
     assert.match(html, /Saved source/);
     assert.ok(html.includes(t('en', 'review.history')));
     assert.ok(!html.includes(t('en', 'explanation.title')));
-    assert.doesNotMatch(html, /<button|<form|<input|<textarea/);
+    assert.doesNotMatch(html, /<form|<input|<textarea/);
+    assert.ok(html.includes(t('en', 'gitlab.myAccess')));
+    assert.equal(html.match(/<button/g)?.length, 1);
   }
   const editor = render('editor');
-  for (const key of [
-    'gitlab.run',
-    'gitlab.accept',
-    'review.reanalyze',
-    'explanation.title',
-    'review.edit',
-  ])
+  assert.ok(!editor.includes(t('en', 'gitlab.run')));
+  assert.ok(!editor.includes(t('en', 'gitlab.comment.prepare')));
+  const admin = render('admin');
+  assert.ok(admin.includes(t('en', 'gitlab.run')));
+  assert.ok(admin.includes(t('en', 'gitlab.comment.prepare')));
+  for (const key of ['gitlab.accept', 'review.reanalyze', 'explanation.title', 'review.edit'])
     assert.ok(editor.includes(t('en', key)), key);
 });
 test('direct token-limit links do not mount privileged forms for project administrators', () => {

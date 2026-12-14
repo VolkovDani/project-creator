@@ -136,7 +136,7 @@ func (a *operationAccess) field(f *ast.Field) bool {
 		if p.Restricted() {
 			return false
 		}
-	case "indexRequirement", "updateProject":
+	case "indexRequirement", "updateProject", "publishGitLabComment", "changeGitLabSource", "startGitLabReview":
 		if !p.CanManage(id) {
 			return false
 		}
@@ -146,7 +146,7 @@ func (a *operationAccess) field(f *ast.Field) bool {
 		}
 	}
 	switch f.Name {
-	case "suggestGlossaryDefinition", "requestTestCaseAssistance", "startTestCaseImpact", "buildProcessGraph", "startProcessGraph", "processGraphBatch", "startGitLabReview":
+	case "suggestGlossaryDefinition", "requestTestCaseAssistance", "startTestCaseImpact", "buildProcessGraph", "startProcessGraph", "processGraphBatch", "startGitLabReview", "publishGitLabComment", "changeGitLabSource":
 		a.writes[id] = true
 	default:
 		if _, ok := a.writes[id]; !ok {

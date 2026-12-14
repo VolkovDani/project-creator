@@ -3,13 +3,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useId, useState } from 'react';
 import { clientCache, query } from '../../../../lib/client';
-import {
-  SaveProjectTestCaseDocument,
-  type SaveTestCaseInput,
-  type TestCaseCoverageInput,
-  type TestCaseFieldsFragment,
-  type TestCaseStepInput,
-} from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import {
   caseTextFields,
@@ -17,10 +10,18 @@ import {
   testCaseLimits,
   validateTestCase,
 } from '../../../../lib/testCaseValidation';
+import {
+  SaveProjectTestCaseDocument,
+  type SaveTestCaseInput,
+  type TestCaseCoverageInput,
+  type TestCaseFieldsFragment,
+  type TestCaseStepInput,
+} from '../../../../lib/ui';
 import { type SuggestedCase, TestCaseAssistant } from './TestCaseAssistant';
 import { CaseErrors, SourceList } from './TestCaseDetails';
 import { TestCaseSourcePicker } from './TestCaseSourcePicker';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
+import styles from './testCases.module.css';
 
 function blankStep(id: string): TestCaseStepInput {
   return { id, action: '', expectedOutcome: '', evidence: [] };
@@ -142,7 +143,7 @@ export function TestCaseEditor({
       <form className="card" onSubmit={(event) => void save(event)}>
         <h3>{t(locale, model ? 'testCases.edit' : 'testCases.create')}</h3>
         <CaseErrors locale={locale} errors={errors} failed={failed} />
-        <fieldset disabled={saving}>
+        <fieldset className={styles.editor} disabled={saving}>
           {caseTextFields.map((field) => (
             <label key={field} htmlFor={`${formId}-${field}`}>
               {t(locale, `testCases.${field}`)}

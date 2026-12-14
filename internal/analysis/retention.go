@@ -71,7 +71,7 @@ func (s *Service) PurgeExpired(ctx context.Context) error {
 	for {
 		result, err := s.db.ExecContext(ctx, `DELETE FROM analysis_runs USING
 			(SELECT r.id FROM projects p JOIN analysis_runs r ON r.workspace=p.workspace AND r.project_id=p.id
-			 WHERE r.workspace=ANY($2::text[]) AND r.deletion_scheduled_for <= statement_timestamp()
+			 WHERE (SELECT pg_try_advisory_xact_lock(724183092)) AND r.workspace=ANY($2::text[]) AND r.deletion_scheduled_for <= statement_timestamp()
 			 ORDER BY r.deletion_scheduled_for,r.id LIMIT $1 FOR UPDATE OF p,r SKIP LOCKED) expired
 			WHERE analysis_runs.id=expired.id`, batchSize, s.workspaces)
 		if err != nil {

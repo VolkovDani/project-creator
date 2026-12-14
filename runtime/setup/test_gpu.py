@@ -38,7 +38,7 @@ class GPUTests(unittest.TestCase):
                 gpu.select(gpu.nvidia_devices(inventory), None)
 
     def test_old_nvidia_driver_fails_before_model_download(self):
-        with self.assertRaisesRegex(gpu.GPUError, 'DEVICE_DRIVER'):
+        with self.assertRaisesRegex(gpu.GPUError, r'DEVICE_DRIVER: Ollama v0\.40\.21 needs NVIDIA driver 550\+'):
             gpu.select(gpu.nvidia_devices('0, GPU-aaaa, NVIDIA One, 540.1'), None)
 
     def test_selection_survives_restart_and_requires_explicit_switch(self):

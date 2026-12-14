@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parse } from 'graphql';
 import { clearClientSession, clientCache, query } from '../lib/client.ts';
+import { CreateProjectDocument, ProjectDetailDocument } from '../lib/ui';
 
 test('prefixed BFF requests initialize and send the CSRF token in the browser only', async (t) => {
   const prefix = process.env.NEXT_PUBLIC_PROJECT_CREATOR_BASE_PATH;
@@ -23,21 +23,21 @@ test('prefixed BFF requests initialize and send the CSRF token in the browser on
     if (path === '/login') {
       assert.equal(init?.redirect, 'manual');
       browser.cookie = 'OTHER=1; XSRF-TOKEN=csrf-example';
-    }
-    return Response.json({ data: { __typename: 'Query' } });
+    } else assert.deepEqual(JSON.parse(String(init?.body)), { id: 'p' });
+    return Response.json({ data: { project: null } });
   });
-  const operation = parse('{ __typename }');
+  const operation = ProjectDetailDocument;
   await Promise.all([
-    query(operation, {}, { cache: false }),
-    query(operation, {}, { cache: false }),
+    query(operation, { id: 'p' }, { cache: false }),
+    query(operation, { id: 'p' }, { cache: false }),
   ]);
   Reflect.deleteProperty(globalThis, 'document');
-  await query(operation, {}, { cache: false });
+  await query(operation, { id: 'p' }, { cache: false });
   assert.deepEqual(requests, [
     ['/login', null],
-    ['/project-creator/api/graphql', 'csrf-example'],
-    ['/project-creator/api/graphql', 'csrf-example'],
-    ['/project-creator/api/graphql', null],
+    ['/project-creator/api/ui/projects/project-detail', 'csrf-example'],
+    ['/project-creator/api/ui/projects/project-detail', 'csrf-example'],
+    ['/project-creator/api/ui/projects/project-detail', null],
   ]);
 });
 
@@ -49,9 +49,9 @@ test('unauthorized responses clear state once instead of recursive refetch reset
   });
   try {
     globalThis.fetch = async () => new Response(null, { status: 401 });
-    const document = parse('{ projects(limit:20,offset:0){id} }');
-    await assert.rejects(query(document, {}), /unauthorized/);
-    await assert.rejects(query(document, {}), /unauthorized/);
+    const document = ProjectDetailDocument;
+    await assert.rejects(query(document, { id: 'p' }), /unauthorized/);
+    await assert.rejects(query(document, { id: 'p' }), /unauthorized/);
     assert.equal(resets, 1);
   } finally {
     globalThis.fetch = original;
@@ -67,10 +67,9 @@ test('mutation response from an earlier session is rejected after session clear'
         resolve = r;
       });
     const result = query(
-      parse(
-        'mutation { createProject(input:{name:"Old",goal:"Old",description:""}){project{id}} }',
-      ),
-      {},
+      CreateProjectDocument,
+      { input: { name: 'Old', goal: 'Old', description: '' } },
+      { signal: new AbortController().signal },
     );
     clearClientSession();
     resolve(
@@ -93,7 +92,7 @@ test('old unauthorized response cannot clear a new session', async () => {
       new Promise<Response>((r) => {
         resolve = r;
       });
-    const result = query(parse('{ projects(limit:20,offset:0){id} }'), {});
+    const result = query(ProjectDetailDocument, { id: 'p' });
     clearClientSession();
     const stop = clientCache.subscribe(['projects'], () => resets++);
     resolve(new Response(null, { status: 401 }));

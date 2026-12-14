@@ -89,7 +89,7 @@ func newCompatibleChatLimits(client *oaicompat.Client, localManagedChat bool) *c
 		chatModelLimits: newChatModelLimits(model, counting, "compatible\n"+client.Identity()),
 		managedNPU:      npu,
 		managedOllama:   localManagedChat && strings.HasPrefix(model, "ollama."),
-		managedVLLM:     strings.HasPrefix(model, "vllm.") && managedChatModelID.MatchString(model),
+		managedVLLM:     strings.HasPrefix(model, "vllm.") && oaicompat.IsManagerProfile(model),
 	}
 	if limits.managedOllama || limits.managedNPU {
 		limits.model.ReadBudget = func(ctx context.Context) chatlimit.Budget {
@@ -138,6 +138,10 @@ func chatBudgetTooLarge(err error) bool {
 
 func (l *compatibleChatLimits) complete(ctx context.Context, client *oaicompat.Client, messages []map[string]string, name string, schema map[string]any) (string, error) {
 	body := compatibleChatBody(client, messages, name, schema)
+	return l.completeRequest(ctx, client, body)
+}
+
+func (l *compatibleChatLimits) completeRequest(ctx context.Context, client *oaicompat.Client, body compatibleChatRequest) (string, error) {
 	limits, err := l.read(ctx)
 	if err != nil {
 		return "", err

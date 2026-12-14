@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { type ReactNode, useCallback, useMemo } from 'react';
 import { query } from '../../../lib/client';
-import { RequirementRevisionHistoryDocument } from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
 import { revisionDiff } from '../../../lib/revisionDiff';
+import { RequirementRevisionHistoryDocument } from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';

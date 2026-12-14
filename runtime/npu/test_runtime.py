@@ -57,14 +57,24 @@ class ModelTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 npu.validate_manifest(dict(manifest, **{key: value}))
 
-    def test_legacy_profile_requires_the_original_installed_versions(self):
+    def test_legacy_profiles_require_the_original_installed_versions(self):
+        for numpy in ('2.5.4', '2.5.5'):
+            with self.subTest(numpy=numpy):
+                manifest = self.manifest()
+                manifest['runtime'] = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
+                                       'openvino-tokenizers': '2026.4.1.0', 'numpy': numpy,
+                                       'openvino-telemetry': '2025.2.0'}
+                npu.validate_manifest(manifest)
+                with patch.object(npu.importlib.metadata, 'version', side_effect=manifest['runtime'].__getitem__):
+                    npu.verify_runtime_versions(manifest)
+                    with self.assertRaises(ValueError):
+                        npu.verify_runtime_versions(self.manifest())
+
+    def test_legacy_numpy_is_not_allowed_with_current_openvino(self):
         manifest = self.manifest()
         manifest['runtime'] = dict(manifest['runtime'], numpy='2.5.4')
-        npu.validate_manifest(manifest)
-        with patch.object(npu.importlib.metadata, 'version', side_effect=manifest['runtime'].__getitem__):
-            npu.verify_runtime_versions(manifest)
-            with self.assertRaises(ValueError):
-                npu.verify_runtime_versions(self.manifest())
+        with self.assertRaises(ValueError):
+            npu.validate_manifest(manifest)
 
     def test_profile_requires_schema_constrained_generation(self):
         manifest = self.manifest()

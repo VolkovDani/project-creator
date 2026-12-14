@@ -1,15 +1,16 @@
 'use client';
 import { useRef, useState } from 'react';
 import { query } from '../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
 import {
   type GlossaryCandidatePagesQuery,
   SuggestGlossaryDefinitionDocument,
   type SuggestGlossaryDefinitionMutation,
-} from '../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
+import { useCapabilities } from '../../components/Access';
 
-export type Candidate =
-  GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];
+export type Finding = GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];
+export type Occurrence = Finding['occurrences'][number];
 type Suggestion = SuggestGlossaryDefinitionMutation['suggestGlossaryDefinition'];
 
 function feedback(locale: Locale, result: Suggestion) {
@@ -55,13 +56,14 @@ export default function CandidateDefinition({
   onApply,
 }: {
   projectId: string;
-  candidate: Candidate;
+  candidate: Pick<Occurrence, 'sourceId' | 'sourceVersion' | 'start' | 'end'>;
   name: string;
   locale: Locale;
   onApply: (text: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Suggestion>();
+  if (!useCapabilities().canEdit) return null;
   const hypothesis = result?.status === 'hypothesis';
   const preview = (hypothesis || result?.status === 'suggested') && result.definition;
   async function generate() {

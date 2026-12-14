@@ -17,10 +17,14 @@ func TestTestCaseAssistantUsesChatAdaptersAndResolvesReferences(t *testing.T) {
 	const document = "Notes 📋\n  Operators submit draft requests.\nSupervisors may release them."
 	const quote = "Operators submit draft requests."
 	const output = `{"title":"Submit a draft","role":"operator","initialState":"draft","preconditions":"A draft is open.","steps":[{"action":"Submit","expectation":"The draft enters approval.","question":"","refs":[2]}]}`
-	for _, provider := range []string{"ollama", "compatible"} {
+	for _, provider := range []string{"ollama", "compatible", "managed"} {
 		t.Run(provider, func(t *testing.T) {
 			var calls int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				category := r.Header.Get("X-Request-Category")
+				if provider == "managed" && category != "test_case_generation" || provider != "managed" && category != "" {
+					t.Errorf("unexpected draft category %q", category)
+				}
 				if r.URL.Path == "/api/tags" {
 					modelTags(w)
 					return
@@ -74,7 +78,11 @@ func TestTestCaseAssistantUsesChatAdaptersAndResolvesReferences(t *testing.T) {
 				}
 				model = configured
 			} else {
-				configured, err := NewSummaryOpenAICompatible(server.URL+"/v1", "fixture", "", "en")
+				name := "fixture"
+				if provider == "managed" {
+					name = "ollama.chat." + pinnedDigest
+				}
+				configured, err := NewSummaryOpenAICompatible(server.URL+"/v1", name, "", "en")
 				if err != nil {
 					t.Fatal(err)
 				}

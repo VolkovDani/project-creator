@@ -2,23 +2,39 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { clientCache, clientSessionVersion, query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
+import { useInvalidation } from '../../../lib/live';
+import { publicPath } from '../../../lib/publicPath';
+import { indexStatus, requirementURL } from '../../../lib/rag';
 import {
   type RequirementIndexByIdsQuery,
   RequirementMatchesDocument,
   SearchRequirementsDocument,
   type SearchRequirementsQuery,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
-import { useInvalidation } from '../../../lib/live';
-import { indexStatus, requirementURL } from '../../../lib/rag';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
+import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
+import { GroupSummary } from '../../components/GroupSummary';
 import { LoadMore } from '../../components/ListControls';
 import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { GlossaryText } from './GlossaryActions';
 import { RequirementLabel } from './RequirementIdentifiers';
 import styles from './requirements/requirements.module.css';
+
+// A result on the current requirements page only changes selection. Keep the
+// existing cursor prefix and let useSearchParams follow Back/Forward.
+function selectSource(projectId: string, id: string, onSource?: (id: string) => void) {
+  return (event: { preventDefault: () => void }) => {
+    const url = new URL(publicPath(requirementURL(projectId, id)), window.location.origin);
+    if (url.pathname === window.location.pathname) {
+      event.preventDefault();
+      if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    }
+    onSource?.(id);
+  };
+}
 
 type Index = RequirementIndexByIdsQuery['requirementIndexByIds'][number];
 export function RequirementIndexAction({
@@ -36,6 +52,7 @@ export function RequirementIndexAction({
   busy?: string;
   index: (id: string) => Promise<void>;
 }) {
+  const { canIndex } = useCapabilities();
   const status = busy === requirementId ? 'running' : indexStatus(entry, version);
   return (
     <div className="muted">
@@ -48,16 +65,22 @@ export function RequirementIndexAction({
           )}
         </p>
       )}
-      <button
-        type="button"
-        disabled={!!busy || status === 'running'}
-        onClick={() => void index(requirementId)}
-      >
-        {t(
-          locale,
-          busy === requirementId ? 'rag.indexing' : status === 'failed' ? 'rag.retry' : 'rag.index',
-        )}
-      </button>
+      {canIndex && (
+        <button
+          type="button"
+          disabled={!!busy || status === 'running'}
+          onClick={() => void index(requirementId)}
+        >
+          {t(
+            locale,
+            busy === requirementId
+              ? 'rag.indexing'
+              : status === 'failed'
+                ? 'rag.retry'
+                : 'rag.index',
+          )}
+        </button>
+      )}
     </div>
   );
 }
@@ -146,7 +169,7 @@ function LiteralResults({
           </p>
           <Link
             href={requirementURL(projectId, hit.id)}
-            onNavigate={() => onSource?.(hit.id)}
+            onNavigate={selectSource(projectId, hit.id, onSource)}
             prefetch={false}
             scroll={false}
           >
@@ -225,21 +248,24 @@ export default function ProjectSearch({
     }
   }
   return (
-    <section id="requirement-search" aria-labelledby={title}>
+    <section id="requirement-search" aria-labelledby={title} className={styles.search}>
       <h3 id={title}>{t(locale, 'rag.requirementsSearchTitle')}</h3>
       <search>
         <form className={styles.searchForm} onSubmit={search}>
           <label>
             {t(locale, 'rag.query')}
-            <input
-              type="search"
-              value={text}
-              onChange={(event) => {
-                const value = event.target.value;
-                setText(value);
-                if (!value.trim()) clearResults();
-              }}
-            />
+            <span className={rowStyles.searchField}>
+              <DesignIcon name="search" className={rowStyles.searchIcon} />
+              <input
+                type="search"
+                value={text}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setText(value);
+                  if (!value.trim()) clearResults();
+                }}
+              />
+            </span>
           </label>
           <button type="submit" disabled={!text.trim()}>
             {t(locale, 'rag.search')}
@@ -291,17 +317,14 @@ export default function ProjectSearch({
                   </p>
                   <Link
                     href={requirementURL(projectId, hit.requirementId)}
-                    onNavigate={() => onSource?.(hit.requirementId)}
+                    onNavigate={selectSource(projectId, hit.requirementId, onSource)}
                     prefetch={false}
                     scroll={false}
                   >
                     {t(locale, 'rag.source')}
                   </Link>
-                  <details>
-                    <summary>
-                      <DesignIcon name="requirements" className={rowStyles.desktopIcon} />
-                      {t(locale, 'rag.sourceText')}
-                    </summary>
+                  <details className="data-group">
+                    <GroupSummary icon="requirements">{t(locale, 'rag.sourceText')}</GroupSummary>
                     <GlossaryText sourceId={hit.requirementId} version={hit.version}>
                       {hit.sourceText}
                     </GlossaryText>

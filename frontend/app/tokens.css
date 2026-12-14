@@ -1,26 +1,48 @@
+/* Material 3 tonal spot scheme from the existing amber accent (#efbd69). */
 :root {
   color-scheme: dark;
-  --page: #1b1c1c;
-  --surface: #222324;
-  --surface-subtle: #292b2b;
-  --nav-surface: var(--surface-subtle);
-  --text: #f2f1ed;
-  --text-muted: #b2b3ae;
-  --border: #404242;
-  --control-border: #787b79;
-  --action: #efbd69;
-  --action-hover: #ffda96;
-  --on-action: #231b0e;
-  --action-tint: #3d3426;
-  --focus: #ffd68c;
-  --danger: #ffb4a2;
-  --danger-tint: #402b27;
-  --success: #9bdbb2;
-  --warning: #f3c776;
-  --skeleton: #373939;
-  --glossary-match: #493b26;
-  --backdrop: rgb(0 0 0 / 64%);
-  --shadow: 0 4px 16px rgb(0 0 0 / 22%);
+  --md-primary: light-dark(#7c580d, #f0bf6d);
+  --md-on-primary: light-dark(#fff, #432c00);
+  --md-secondary-container: light-dark(#f8dfbb, #55442a);
+  --md-on-secondary-container: light-dark(#55442a, #f8dfbb);
+  --md-surface: light-dark(#fff8f3, #17130b);
+  --md-container-low: light-dark(#fef2e5, #201b13);
+  --md-container: light-dark(#f8ecdf, #241f17);
+  --md-container-high: light-dark(#f2e6d9, #2f2921);
+  --md-on-surface: light-dark(#201b13, #ece1d4);
+  --md-on-surface-variant: light-dark(#4e4539, #d2c5b4);
+  --md-outline: light-dark(#807567, #9b8f80);
+  --md-outline-variant: light-dark(#d2c5b4, #4e4539);
+  --md-error: light-dark(#ba1a1a, #ffb4ab);
+  --md-error-container: light-dark(#ffdad6, #93000a);
+  --md-corner-extra-small: 0.25rem;
+  --md-corner-small: 0.5rem;
+  --md-corner-medium: 0.75rem;
+  --md-corner-large: 1rem;
+  --md-corner-extra-large: 1.75rem;
+  --md-corner-full: 100px;
+
+  --page: var(--md-surface);
+  --surface: var(--md-container-low);
+  --surface-subtle: var(--md-container);
+  --text: var(--md-on-surface);
+  --text-muted: var(--md-on-surface-variant);
+  --border: var(--md-outline-variant);
+  --control-border: var(--md-outline);
+  --action: var(--md-primary);
+  --action-hover: color-mix(in srgb, var(--action), var(--text) 25%);
+  --on-action: var(--md-on-primary);
+  --action-tint: var(--md-secondary-container);
+  --filled-hover: color-mix(in srgb, var(--action), var(--on-action) 8%);
+  --focus: var(--md-primary);
+  --danger: var(--md-error);
+  --danger-tint: var(--md-error-container);
+  --success: light-dark(#25653f, #9bdbb2);
+  --warning: light-dark(#77500c, #f3c776);
+  --skeleton: color-mix(in srgb, var(--text) 12%, var(--surface));
+  --glossary-match: var(--md-secondary-container);
+  --backdrop: light-dark(rgb(32 27 19 / 44%), rgb(0 0 0 / 64%));
+  --shadow: 0 4px 16px light-dark(rgb(32 27 19 / 12%), rgb(0 0 0 / 32%));
 
   --font-body: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", monospace;
@@ -40,8 +62,8 @@
   --space-control: 0.625rem;
   --space-group: var(--space-4);
   --line: 1px;
-  --radius-control: 0.375rem;
-  --radius-panel: 0.625rem;
+  --radius-control: var(--md-corner-small);
+  --radius-panel: var(--md-corner-large);
   --control-height: 2.75rem;
   --reading-width: 72ch;
   --workspace-width: 96rem;
@@ -49,24 +71,4 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --page: #f8f7f4;
-  --surface: #ffffff;
-  --surface-subtle: #f1f0ec;
-  --text: #272722;
-  --text-muted: #575a54;
-  --border: #d8d9d1;
-  --control-border: #7f837a;
-  --action: #78501b;
-  --action-hover: #583806;
-  --on-action: #ffffff;
-  --action-tint: #fbefda;
-  --focus: #855100;
-  --danger: #9c2d23;
-  --danger-tint: #fff0e9;
-  --success: #25653f;
-  --warning: #77500c;
-  --skeleton: #dedfd8;
-  --glossary-match: #f8e4bb;
-  --backdrop: rgb(26 27 23 / 44%);
-  --shadow: 0 4px 16px rgb(34 35 28 / 10%);
 }

@@ -3,20 +3,22 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { clientCache, query } from '../../../../../lib/client';
+import { type Locale, t } from '../../../../../lib/i18n';
+import { requirementURL } from '../../../../../lib/rag';
 import {
   DecideTestCaseImpactEditDocument,
   StartTestCaseImpactDocument,
   type TestCaseImpactDecision,
   TestCaseImpactDocument,
   type TestCaseImpactReportFieldsFragment,
-} from '../../../../../lib/generated';
-import { type Locale, t } from '../../../../../lib/i18n';
-import { requirementURL } from '../../../../../lib/rag';
+} from '../../../../../lib/ui';
 import { useResource } from '../../../../../lib/useResource';
+import { useCapabilities } from '../../../../components/Access';
 import ResourceState from '../../../../components/ResourceState';
 import { useProject } from '../../ProjectShell';
 import { RequirementLabel } from '../../RequirementIdentifiers';
 import { caseHref, casesTag, sourceHref } from '../testCaseResources';
+import caseStyles from '../testCases.module.css';
 import styles from './impact.module.css';
 import { caseFieldAnchor, impactHref } from './impactHref';
 
@@ -87,6 +89,7 @@ function ImpactReview({
   reportId: string | null;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ScanStatus>();
@@ -124,9 +127,11 @@ function ImpactReview({
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void start()}>
-        {t(locale, 'caseImpact.start')}
-      </button>
+      {canEdit && (
+        <button type="button" disabled={busy} onClick={() => void start()}>
+          {t(locale, 'caseImpact.start')}
+        </button>
+      )}
       {busy && <p role="status">{t(locale, 'caseImpact.scanning')}</p>}
       {status && (
         <p role="alert" className="error">
@@ -255,6 +260,7 @@ function ImpactEdit({
   reportId: string;
   locale: Locale;
 }) {
+  const { canEdit } = useCapabilities();
   const label = useId();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DecisionStatus>();
@@ -298,7 +304,7 @@ function ImpactEdit({
         </Link>
       </h4>
       <p>{t(locale, fieldKey, { id: edit.fieldId })}</p>
-      <dl className={styles.comparison}>
+      <dl className={caseStyles.fields}>
         {(['before', 'after', 'role', 'state', 'preconditions', 'reason'] as const).map((field) => (
           <div key={field}>
             <dt>{t(locale, `caseImpact.${field}`)}</dt>
@@ -329,7 +335,7 @@ function ImpactEdit({
           </ul>
         </>
       )}
-      {!done && (
+      {canEdit && !done && (
         <div className={styles.actions}>
           <button type="button" disabled={busy || stale} onClick={() => void decide('APPROVE')}>
             {t(locale, 'caseImpact.approve')}

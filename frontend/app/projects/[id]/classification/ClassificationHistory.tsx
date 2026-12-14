@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { query } from '../../../../lib/client';
-import { ClassificationHistoryDocument } from '../../../../lib/generated';
 import { type Locale, t } from '../../../../lib/i18n';
 import { offsetConnection } from '../../../../lib/infinite';
+import { ClassificationHistoryDocument } from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';

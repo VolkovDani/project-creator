@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/testcaseassistant"
 	"github.com/VolkovDani/project-creator/internal/testcaseimpact"
 )
@@ -35,6 +36,7 @@ func (g *OpenAICompatible) ReviewTestCaseImpact(ctx context.Context, input testc
 }
 
 func reviewTestCaseImpact(ctx context.Context, input testcaseimpact.CaseScanInput, verify func(context.Context) error, complete testCaseChat) ([]testcaseimpact.ModelEdit, error) {
+	ctx = infermeta.With(ctx, infermeta.TestCaseImpact)
 	if strings.TrimSpace(input.Case.Role) == "" || strings.TrimSpace(input.Case.State) == "" {
 		return []testcaseimpact.ModelEdit{}, nil
 	}

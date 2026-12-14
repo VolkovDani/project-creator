@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 type backgroundGenerator func(context.Context, Request) (Suggestion, error)
@@ -164,6 +167,18 @@ func (g backgroundPlanner) PlanProcessGraphWithContext(ctx context.Context, req 
 }
 
 func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
+	var group string
+	checkGroup := func(ctx context.Context) {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+		if err := infermeta.Apply(req, "profile"); err != nil {
+			t.Error(err)
+		}
+		id := req.Header.Get("X-Request-Group")
+		if len(id) != 32 || group != "" && group != id || req.Header.Get("X-Request-Category") != "process_graph" {
+			t.Error("planning and generation must share the background run group")
+		}
+		group = id
+	}
 	planning := make(chan struct{})
 	planReady := make(chan struct{})
 	generating := make(chan struct{})
@@ -178,6 +193,7 @@ func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
 	}
 	s := NewBackgroundRuns(backgroundPlanner{
 		backgroundGenerator: func(ctx context.Context, req Request) (Suggestion, error) {
+			checkGroup(ctx)
 			close(generating)
 			select {
 			case <-generationReady:
@@ -190,6 +206,7 @@ func TestBackgroundProcessGraphPublishesPlanningWithoutBlocking(t *testing.T) {
 			if checks.Load() != 1 {
 				t.Errorf("snapshot did not precede planning: %d checks", checks.Load())
 			}
+			checkGroup(ctx)
 			close(planning)
 			select {
 			case <-planReady:
@@ -361,5 +378,44 @@ func awaitBackgroundGraph(t *testing.T, s *BackgroundRuns, check func(context.Co
 		case <-ctx.Done():
 			t.Fatal("worker did not finish")
 		}
+	}
+}
+
+func TestArchiveCancelsProjectGraphRuns(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	g := backgroundGenerator(func(ctx context.Context, req Request) (Suggestion, error) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return sampleRelation(req), nil // late success cannot publish
+	})
+	background := NewBackgroundRuns(g)
+	defer background.Close()
+	client := NewRunStore(g)
+	run, err := client.Start(t.Context(), sampleTarget, sampleRequest("source"), "original", false)
+	if err != nil || run.Status != "ready" {
+		t.Fatalf("client %+v %v", run, err)
+	}
+	if _, err = background.Start(t.Context(), sampleTarget, sampleRequest("source"), "original", false, stableGraphSnapshot); err != nil {
+		t.Fatal(err)
+	}
+	awaitGraphPhase(t, started, "start")
+	w, p := sampleTarget.Workspace, sampleTarget.Project
+	if background.Active(w, p) != 1 || client.Pending(w, p) != 1 {
+		t.Fatal("missing graph work")
+	}
+	background.CancelProject("other", p)
+	if background.Active(w, p) != 1 {
+		t.Fatal("cross-workspace cancellation")
+	}
+	background.CancelProject(w, p)
+	client.CancelProject(w, p)
+	awaitGraphPhase(t, stopped, "cancel")
+	if background.Active(w, p) != 0 || client.Pending(w, p) != 0 {
+		t.Fatal("cancelled graph work retained")
+	}
+	result, err := client.Advance(t.Context(), w, p, run.Run.ID, run.Run.Revision, stableGraphSnapshot)
+	if err != nil || result.Status != "not_found" {
+		t.Fatalf("resumed %+v %v", result, err)
 	}
 }

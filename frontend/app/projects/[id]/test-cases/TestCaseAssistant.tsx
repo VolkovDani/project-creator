@@ -1,14 +1,15 @@
 'use client';
-
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { query } from '../../../../lib/client';
+import { type Locale, t } from '../../../../lib/i18n';
 import {
   RequestTestCaseAssistanceDocument,
   type RequestTestCaseAssistanceMutation,
   type TestCaseAssistanceCitationFieldsFragment,
-} from '../../../../lib/generated';
-import { type Locale, t } from '../../../../lib/i18n';
+} from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
+import { GroupSummary } from '../../../components/GroupSummary';
 import { RequirementLabel } from '../RequirementIdentifiers';
 
 type Assistance = RequestTestCaseAssistanceMutation['requestTestCaseAssistance'];
@@ -35,6 +36,7 @@ export function TestCaseAssistant({
   const [result, setResult] = useState<Assistance>();
   const [busy, setBusy] = useState(false);
   const [requestFailed, setRequestFailed] = useState(false);
+  if (!useCapabilities().canEdit) return null;
   const draft = result?.draft;
   const drafting = caseId === undefined;
 
@@ -67,8 +69,10 @@ export function TestCaseAssistant({
   }
 
   return (
-    <details>
-      <summary>{t(locale, drafting ? 'testAssistant.draft' : 'testAssistant.review')}</summary>
+    <details className="data-group">
+      <GroupSummary icon="checklist">
+        {t(locale, drafting ? 'testAssistant.draft' : 'testAssistant.review')}
+      </GroupSummary>
       <form onSubmit={submit}>
         {drafting && (
           <label>

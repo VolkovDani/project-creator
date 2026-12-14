@@ -129,10 +129,10 @@ var expansion = regexp.MustCompile(`([\p{L}]+(?:[ \t]+[\p{L}]+){1,15})[ \t]*\(([
 
 var sourceWord = regexp.MustCompile(`[\p{L}\p{M}\p{N}_]+`)
 
-// Candidates prefers explicit expansions to standalone mentions in the same source.
+// Candidates keeps every position. An expansion is evidence only for the
+// abbreviation inside those parentheses, never for another occurrence.
 func Candidates(text string) []Candidate {
 	names := map[int]string{}
-	expanded := map[string]bool{}
 	for _, span := range expansion.FindAllStringSubmatchIndex(text, -1) {
 		words := strings.Fields(text[span[2]:span[3]])
 		abbr := text[span[4]:span[5]]
@@ -148,28 +148,18 @@ func Candidates(text string) []Candidate {
 		}
 		if initials.String() == abbr {
 			names[span[4]] = strings.Join(words, " ")
-			expanded[abbr] = true
 		}
 	}
 	chars := []rune(text)
-	seen := map[[2]string]bool{}
 	var result []Candidate
 	bytePos, runePos := 0, 0
 	for _, span := range sourceWord.FindAllStringIndex(text, -1) {
 		token := text[span[0]:span[1]]
 		name := names[span[0]]
-		if name == "" && expanded[token] {
-			continue
-		}
 		length := utf8.RuneCountInString(token)
 		if length < 2 || length > 8 || strings.IndexFunc(token, func(r rune) bool { return !unicode.Is(unicode.Lu, r) }) >= 0 {
 			continue
 		}
-		key := [2]string{strings.ToLower(name), token}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
 		start := runePos + utf8.RuneCountInString(text[bytePos:span[0]])
 		end := start + length
 		bytePos, runePos = span[1], end

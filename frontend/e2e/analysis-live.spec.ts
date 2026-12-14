@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, test } from './backend';
 
 type LayaSnapshot = {
   layaPendingPairs: number;
@@ -138,9 +139,8 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
     left: { id: 'a', version: 1, text: 'Saved left source' },
     right: { id: 'b', version: 1, text: 'Saved right source' },
   };
-  await page.route('**/api/graphql', async (route) => {
-    const { query, variables } = route.request().postDataJSON();
-    const operation = query.match(/(?:query|mutation) (\w+)/)?.[1] || 'unknown';
+  mockBackend(async (route) => {
+    const { query, variables, operationName: operation } = route.payload;
     requests.push(operation);
     const row = query.includes('explanationMatches') ? { ...pair, explanationMatches } : pair;
     let data: unknown;
@@ -174,7 +174,7 @@ async function fixture(page: Page, firstSummaryGate?: Promise<void>) {
       };
     } else if (operation === 'GlossaryTermsByIds') {
       data = {
-        glossaryTermsByIds: variables.ids.map((word: string) => ({
+        glossaryTermsByIds: [variables.ids].flat().map((word) => ({
           id: word,
           name: word,
           definition: `${word} definition`,

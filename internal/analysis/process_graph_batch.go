@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 )
 
@@ -115,6 +116,7 @@ func (s *chatSummary) GenerateProcessGraphBatch(ctx context.Context, req process
 }
 
 func (s *chatSummary) generateProcessGraphBatch(ctx context.Context, req processgraph.Request, usePreflight bool) (processgraph.Suggestion, error) {
+	ctx = infermeta.With(ctx, infermeta.ProcessGraph)
 	output, err := s.processGraphOutput(req.Mode)
 	if err != nil {
 		return processgraph.Suggestion{}, err

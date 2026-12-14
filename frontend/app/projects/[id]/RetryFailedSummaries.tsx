@@ -1,11 +1,11 @@
 'use client';
 import { useCallback, useState } from 'react';
 import { query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
 import {
   FailedRequirementSummaryCountDocument,
   RetryFailedRequirementSummariesDocument,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
 
 export default function RetryFailedSummaries({

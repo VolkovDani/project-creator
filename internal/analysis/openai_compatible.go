@@ -4,29 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 	"github.com/VolkovDani/project-creator/internal/oaicompat"
 )
 
+// compatibleChat shares the client and its configured limits between chat roles.
+type compatibleChat struct {
+	*compatibleChatLimits
+	client           *oaicompat.Client
+	localManagedChat bool
+}
+
 // OpenAICompatible compares requirements using the configured Chat Completions endpoint.
 type OpenAICompatible struct {
-	*compatibleChatLimits
-	client              *oaicompat.Client
+	compatibleChat
 	schema              map[string]any
 	profile, provenance string
 	managedNPU          bool
-	localManagedChat    bool
 }
 
 const chatCompletionTokens = 1024
 
 // Models Configurator IDs consist of the provider, configured name and SHA-256 identity.
 var managedNPUModelID = regexp.MustCompile(`^openvino-npu\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
-var managedChatModelID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.[0-9a-f]{64}$`)
 
 // Use the strict schema subset shared by compatible servers. The local decoders
 // still enforce the original length, version and source constraints.
@@ -54,7 +57,7 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	if err != nil {
 		return nil, err
 	}
-	localManagedChat := localModelManagerURL(baseURL) && managedChatModelID.MatchString(model)
+	localManagedChat := client.Managed()
 	limits := newCompatibleChatLimits(client, localManagedChat)
 	if managedNPUModelID.MatchString(model) {
 		client = client.WithErrorCodes(func(status int, code string) error {
@@ -70,8 +73,8 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 		spec.Parameters["userMessageEncoding"] = "python-json-ensure-ascii-false-v1"
 		provenance, profile := npuPairProvenance(spec)
 		return &OpenAICompatible{
-			compatibleChatLimits: limits, client: client, profile: profile, provenance: provenance,
-			managedNPU: true, localManagedChat: localManagedChat,
+			compatibleChat: compatibleChat{limits, client, localManagedChat}, profile: profile, provenance: provenance,
+			managedNPU: true,
 		}, nil
 	}
 	if localManagedChat {
@@ -81,24 +84,14 @@ func NewOpenAICompatible(baseURL, model, key string) (*OpenAICompatible, error) 
 	spec.ResponseSchema = compatibleSchema(findingSchema())
 	spec.SystemPrompt = systemPrompt
 	provenance, profile := encodePairProvenance(spec, alphabetRetryInstruction)
-	return &OpenAICompatible{compatibleChatLimits: limits, client: client, schema: spec.ResponseSchema, profile: profile, provenance: provenance, localManagedChat: localManagedChat}, nil
-}
-
-func localModelManagerURL(base string) bool {
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "http" || (u.EscapedPath() != "/v1" && u.EscapedPath() != "/v1/") {
-		return false
-	}
-	host := u.Hostname()
-	port := u.Port()
-	return host == "localhost" || net.ParseIP(host).IsLoopback() ||
-		(host == "models-configurator" && (port == "" || port == "8317"))
+	return &OpenAICompatible{compatibleChat: compatibleChat{limits, client, localManagedChat}, schema: spec.ResponseSchema, profile: profile, provenance: provenance}, nil
 }
 
 func (g *OpenAICompatible) Profile() string    { return g.profile }
 func (g *OpenAICompatible) Provenance() string { return g.provenance }
 
 func (g *OpenAICompatible) Compare(ctx context.Context, pair Pair) (Finding, error) {
+	ctx = infermeta.With(ctx, infermeta.RequirementAnalysis)
 	if !validSource(pair.Left) || !validSource(pair.Right) || pair.Left.ID == pair.Right.ID {
 		return Finding{}, errors.New("invalid comparison input")
 	}
@@ -138,7 +131,7 @@ func (g *OpenAICompatible) chat(ctx context.Context, messages []map[string]strin
 // SummaryOpenAICompatible generates scoped previews using Chat Completions.
 type SummaryOpenAICompatible struct {
 	*chatSummary
-	*compatibleChatLimits
+	compatibleChat
 	budget *oaicompat.Client
 }
 
@@ -149,7 +142,7 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 	}
 	spec := compatibleProvenance(client, "openai-compatible-summary-v1")
 	managedNPU := managedNPUModelID.MatchString(model)
-	localManagedChat := localModelManagerURL(baseURL) && managedChatModelID.MatchString(model)
+	localManagedChat := client.Managed()
 	limits := newCompatibleChatLimits(client, localManagedChat)
 	var budgetClient *oaicompat.Client
 	if localManagedChat {
@@ -194,7 +187,7 @@ func NewSummaryOpenAICompatible(baseURL, model, key, allowedLanguages string) (*
 		summary.managedNPU = true
 		summary.outputValidation += "+managed-npu-language-repair-exactly-one-property+ordered-source-number-retry-v1"
 	}
-	return &SummaryOpenAICompatible{chatSummary: summary, compatibleChatLimits: limits, budget: budgetClient}, nil
+	return &SummaryOpenAICompatible{chatSummary: summary, compatibleChat: compatibleChat{limits, client, localManagedChat}, budget: budgetClient}, nil
 }
 
 const summaryChatSchemaName = "requirement_summary"

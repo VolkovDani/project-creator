@@ -8,6 +8,26 @@ Open **Analysis → External proposals** to see the analysis, limitations, and
 source versions. Apply any resulting edits yourself through **Requirements**.
 [Issue #146](https://github.com/VolkovDani/project-creator/issues/146)
 
+## Choose the integration credential
+
+In local mode the stdio adapter uses the backend workspace token. In
+[gateway mode](project-access.md) only a trusted operator may enable MCP.
+Set a separate private `PROJECT_CREATOR_MCP_TOKEN` of at least 32 characters
+on the backend and its stdio subprocess. Use a value different from
+`PROJECT_CREATOR_TOKEN`. An empty MCP token disables this integration in
+gateway mode. Recreate the backend after rotating or removing the token.
+
+The gateway integration has administrative reach across the installation
+owner's workspace for the five GraphQL fields used by the tools below
+(`project`, `requirementsConnection`, `externalProposals`,
+`similarRequirementPairs` and `saveExternalProposal`). The subprocess limits
+a client to the project selected with `--project`. Anyone holding the token
+could choose another project in the workspace. Keep it off the frontend
+and out of user configurations. The integration receives no user login
+or personal grants. Archived projects remain readable and reject new
+proposals. [Issue #493](https://github.com/VolkovDani/project-creator/issues/493)
+tracks personal MCP identities and revocable tokens.
+
 ## Connect a client
 
 Use an updated [local installation](ai-installation.md) with the backend and
@@ -24,7 +44,7 @@ before connecting. Project Creator makes no inference calls through this adapter
 These examples use Docker Compose. Use the same project directory, Compose
 project name and file overrides as your running installation. Supply any
 required global Compose options before `exec`. The subprocess inherits the
-backend's workspace token inside the container.
+credential for the configured mode inside the backend container.
 
 ### Local model with OpenCode
 
@@ -72,10 +92,10 @@ versions it read. Check the proposal in Project Creator.
 
 When the backend runs directly on the host, replace `docker compose … exec -T
 backend /app/server` with the absolute path to a binary built from `./cmd/server`.
-Pass the same workspace token in the subprocess's private
-`PROJECT_CREATOR_TOKEN` environment and use the backend port from
-`PROJECT_CREATOR_ADDR` if it differs from 8080. Keep the token out of CLI
-arguments, shared configurations, and logs.
+Match the backend's `PROJECT_CREATOR_AUTH_MODE` in the subprocess's private
+environment and pass the selected credential there. Use the backend port from
+`PROJECT_CREATOR_ADDR` if it differs from 8080. Keep credentials out of CLI
+arguments, shared configurations and logs.
 
 ## Tools and review
 
@@ -130,7 +150,7 @@ again. The tool reads existing embeddings and returns
 
 Local stdio uses the official Go SDK and works without a public endpoint or
 separate backend service. The subprocess calls fixed GraphQL operations on
-IPv4 loopback with the existing workspace token. Its launch arguments bind it
+IPv4 loopback with the selected credential. Its launch arguments bind it
 to one project. The backend checks each read and write against that workspace
 and project. Only the machine owner should configure the subprocess or grant
 Docker access.

@@ -74,3 +74,27 @@ export function eligibleSuggestion(
     rules.representation.includes(entry.representationType)
   );
 }
+
+export async function pollAssessment<T extends { status: string }>(
+  load: () => Promise<T>,
+  signal: AbortSignal,
+  interval = 1000,
+): Promise<T> {
+  while (true) {
+    signal.throwIfAborted();
+    const payload = await load();
+    signal.throwIfAborted();
+    if (payload.status !== 'pending') return payload;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', abort);
+        resolve();
+      }, interval);
+      function abort() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+}

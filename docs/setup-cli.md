@@ -260,7 +260,9 @@ state-файлы без `ollama_device` продолжают означать NP
 
 ## Очистка истории анализа одного проекта
 
-Откройте проект в работающем приложении и скопируйте его идентификатор из пути `/projects/<id>` в адресной строке браузера. Подставьте его вместо `PROJECT_ID`. Команда обращается к локальному прокси фронтенда на порту `APP_PORT` (по умолчанию `3000`).
+Откройте проект в работающем приложении и скопируйте его идентификатор из пути `/projects/<id>` в адресной строке браузера. Подставьте его вместо `PROJECT_ID`. Команда через `docker compose exec` запускает GraphQL-клиент в работающем контейнере `frontend`. Клиент читает токен внутри контейнера и обращается к бэкенду по внутренней сети Compose.
+
+CLI использует сохранённый проект Compose. Если установку запускали вручную и нет состояния `setup`, выполните команду в том же каталоге репозитория с исходным `.env`. Compose использует `COMPOSE_PROJECT_NAME` из этого файла или стандартное имя проекта. Если при запуске указали `-p`, перед выполнением команды задайте то же имя в `.env`.
 
 ```bash
 ./project-creator clear-analysis-history --project-id PROJECT_ID
@@ -282,12 +284,14 @@ state-файлы без `ollama_device` продолжают означать NP
 | --- | --- |
 | `--section classification-meaning` | Оценки смысла при классификации |
 | `--section classification-form` | Оценки формы при классификации |
+| `--section glossary-definitions` | Проверенные черновики определений глоссария |
 | `--section process-graphs` | Черновики графов процессов |
 | `--section test-case-assistant` | Проверенные черновики и результаты проверки тест-кейсов |
 | `--section test-case-impact` | Повторно используемые отчёты о влиянии на тест-кейсы |
 | `--section test-case-impact-embeddings` | Эмбеддинги поиска влияния |
 | `--group classification` | Оценки смысла и формы при классификации |
 | `--group diagrams` | Черновики графов процессов |
+| `--group glossary` | Черновики определений глоссария |
 | `--group test-cases` | Кеш помощника, отчётов о влиянии и эмбеддингов поиска влияния |
 | `--all` | Все перечисленные разделы |
 
@@ -332,11 +336,11 @@ NVIDIA Container Toolkit предварительно настраивается
 [официальной инструкции](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 CLI проверяет наличие NVIDIA runtime в Docker и драйвера 550+; некоторые старые
 карты требуют 570+. Совместимость самой карты проверяйте по
-[документации закреплённой версии Ollama](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
+[документации закреплённой версии Ollama](https://github.com/ollama/ollama/blob/v0.40.21/docs/gpu.mdx).
 Для `amd` требуется [ROCm 7 Linux driver](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/)
-и `rocminfo`; используется официальный образ `ollama/ollama:0.40.18-rocm`.
+и `rocminfo`; используется официальный образ `ollama/ollama:0.40.21-rocm`.
 Сверьте **именно устройство и ОС** по [матрице AMD](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html)
-и GFX target по [Ollama v0.40.18](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx).
+и GFX target по [Ollama v0.40.21](https://github.com/ollama/ollama/blob/v0.40.21/docs/gpu.mdx).
 Даже официально поддерживаемая новой ROCm iGPU может отсутствовать в
 закреплённой версии Ollama. Системные драйверы CLI не устанавливает.
 
@@ -353,7 +357,7 @@ CLI проверяет наличие NVIDIA runtime в Docker и драйвер
 при запуске через CLI сохраняйте исходное имя Compose-проекта.
 Если выбранный Vulkan backend не поддерживает модель либо доступную GPU-память,
 `setup` завершится ошибкой; не обещаем работу на любой Radeon/Ryzen APU.
-Подробности: [Vulkan в Ollama v0.40.18](https://github.com/ollama/ollama/blob/v0.40.18/docs/gpu.mdx)
+Подробности: [Vulkan в Ollama v0.40.21](https://github.com/ollama/ollama/blob/v0.40.21/docs/gpu.mdx)
 и [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html).
 Профиль AMD Vulkan задаёт `OLLAMA_IGPU_ENABLE=1`, чтобы Ollama использовала
 встроенные GPU. Go-адаптеры прошли проверки классификации, эмбеддингов и
@@ -462,8 +466,10 @@ pin не обновляется сам при повреждении. Полно
 
 ## Проверка результата
 
-Успех выдаётся только после ответа UI/API и полного пути через frontend proxy:
-три синтетических проекта → по два требования → индексация → анализ.
+CLI проверяет интерфейс на порту `APP_PORT` (по умолчанию `3000`) и вызывает GraphQL
+из контейнера `frontend` по внутренней сети Compose. Если настроен генератор,
+CLI создаёт три синтетических проекта с двумя требованиями в каждом, затем
+проверяет индексацию и анализ.
 Проверяются известная коллизия, совместимые требования и недостаток условий,
 точные ID/версии/текст источников, объяснение и ожидаемый вердикт.
 Инструкция генератору требует сначала объяснить обязанности и недостающие

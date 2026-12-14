@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -12,9 +13,11 @@ import (
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/classification"
 	"github.com/VolkovDani/project-creator/internal/explanation"
+	"github.com/VolkovDani/project-creator/internal/gitlabreview"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
 	"github.com/VolkovDani/project-creator/internal/processgraphcache"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 	"github.com/VolkovDani/project-creator/internal/proposal"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	"github.com/VolkovDani/project-creator/internal/storage"
@@ -32,9 +35,11 @@ import (
 )
 
 type Server struct {
+	gitLab             *gitlabreview.Service
 	stopHistoryCleanup func()
 	backgroundRuns     *processgraph.BackgroundRuns
 	classifications    *classification.Service
+	explanations       *explanation.Service
 	summaries          *summary.Service
 	db                 *sql.DB
 	h                  http.Handler
@@ -60,6 +65,9 @@ func NewWithSummaryProviders(path string, tokens map[string]string, embedder rag
 }
 
 type Config struct {
+	ProjectAccess                projectaccess.Config
+	MCPToken                     string
+	GitLab                       *gitlabreview.Config
 	InstallationOwnerWorkspace   string
 	Classifier                   classification.Classifier
 	Embedder                     rag.Embedder
@@ -106,6 +114,17 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	if err != nil {
 		return nil, err
 	}
+	if !cfg.ProjectAccess.Gateway() {
+		if err := projectaccess.CheckLocal(context.Background(), db); err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else if cfg.MCPToken != "" {
+		if _, exists := tokens[cfg.MCPToken]; exists || len(cfg.MCPToken) < 32 || cfg.InstallationOwnerWorkspace == "" {
+			db.Close()
+			return nil, errors.New("invalid or reused PROJECT_CREATOR_MCP_TOKEN")
+		}
+	}
 	chatLimits := chatlimit.New(db, models, cfg.InstallationOwnerWorkspace)
 	for _, adapter := range adapters {
 		adapter.SetChatLimits(chatLimits.Lookup)
@@ -137,7 +156,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	}
 	classifications := classification.New(db, cfg.Classifier)
 	explainer, _ := cfg.Summarizer.(explanation.Generator)
-	if explainer == nil {
+	if explainer == nil || explainer.ExplanationProfile() == "" {
 		explainer, _ = cfg.Generator.(explanation.Generator)
 	}
 	definitions, _ := cfg.Summarizer.(glossary.DefinitionGenerator)
@@ -159,11 +178,13 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 	impactScanner := testcaseimpact.NewScanner(testcaseimpact.NewSQLScanReader(db), impactReports,
 		testcaseimpact.NewEmbeddingSearch(db, retriever, cfg.AICacheTTL), impactModel, cfg.AICacheTTL)
 	resolver := &graph.Resolver{
+		GitLab:        gitlabreview.New(db, cfg.InstallationOwnerWorkspace, cfg.GitLab, cfg.AICacheTTL),
 		ImpactReports: impactReports, ImpactScanner: impactScanner,
 		TestCaseAssistant: testcaseassistant.New(testcaseassistant.NewSQLBasisReader(db), assistantModel, testcaseassistant.NewSQLCache(db, cfg.AICacheTTL)),
 		DB:                db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
 		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,
-		ProcessGraphs: processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
+		DefinitionCache: glossary.NewDefinitionCache(db, cfg.AICacheTTL),
+		ProcessGraphs:   processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
 	}
 	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10), graphql.Logger(graphqllog.LoggerFunc(logGraphQLPanic)))
 	if err != nil {
@@ -198,9 +219,12 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		db.Close()
 		return nil, errors.New("startup cache invalidation unavailable")
 	}
+	resolver.Explanations.Start(workspaces)
+	resolver.GitLab.Start()
 	h := &relay.Handler{Schema: schema}
-	return &Server{stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/graphql" && r.URL.Path != "/events" {
+	return &Server{gitLab: resolver.GitLab, explanations: resolver.Explanations, stopHistoryCleanup: startAnalysisHistoryCleanup(analyzer.PurgeExpired), db: db, classifications: classifications, analysis: analyzer, indexing: retriever, summaries: summaries, backgroundRuns: backgroundRuns, h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if r.URL.Path != "/graphql" && r.URL.Path != "/events" && r.URL.Path != "/healthz" {
 			markRequestFailure(r, "route_not_found")
 			http.NotFound(w, r)
 			return
@@ -218,10 +242,41 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 				ws = workspace
 			}
 		}
+		mcp := cfg.ProjectAccess.Gateway() && cfg.MCPToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(cfg.MCPToken)) == 1 && r.URL.Path == "/graphql"
+		if mcp {
+			ws = cfg.InstallationOwnerWorkspace
+		}
 		if ws == "" {
 			markRequestFailure(r, "invalid_token")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
+		}
+		if r.URL.Path == "/healthz" {
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			var exists bool
+			if err := db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT FROM projects WHERE workspace=$1)", ws).Scan(&exists); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if mcp {
+			r = r.WithContext(projectaccess.WithPrincipal(r.Context(), projectaccess.Principal{Login: "@mcp", SystemAdmin: true, Admins: cfg.ProjectAccess.Admins}))
+		} else {
+			identified, e := identify(r, db, ws, cfg.ProjectAccess)
+			if e != nil {
+				if errors.Is(e, projectaccess.ErrForbidden) {
+					http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				} else {
+					http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+				}
+				return
+			}
+			r = identified
 		}
 		if r.URL.Path == "/events" {
 			if r.Method != http.MethodGet {
@@ -241,28 +296,60 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 			return
 		}
 		var request struct {
-			Query string `json:"query"`
+			Query         string         `json:"query"`
+			OperationName string         `json:"operationName"`
+			Variables     map[string]any `json:"variables"`
 		}
 		if err = json.Unmarshal(body, &request); err != nil {
 			markRequestFailure(r, "invalid_json")
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		if err = validateQueryBudget(request.Query); err != nil {
+		doc, err := parseBoundedQuery(request.Query)
+		if err != nil {
 			markRequestFailure(r, "invalid_query_budget")
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"errors":[{"message":"invalid or oversized query"}]}`))
 			return
 		}
+		if cfg.ProjectAccess.Gateway() && len(schema.ValidateWithVariables(request.Query, request.Variables)) > 0 {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		ctx, stop, allowed := authorizeOperation(r.Context(), db, ws, doc, request.OperationName, request.Variables)
+		if !allowed {
+			w.Header().Set("X-Project-Creator-Access-Denied", "project")
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if stop != nil {
+			defer stop()
+		}
+		r = r.WithContext(ctx)
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		// Read the replay point before resolving the snapshot. An event committed
+		// during resolution may cause a refresh, but cannot be missed at hydration.
+		if r.Header.Get("X-Project-Creator-Snapshot") == "1" {
+			var cursor string
+			err := db.QueryRowContext(r.Context(), "SELECT id FROM cache_events WHERE workspace=$1 ORDER BY seq DESC LIMIT 1", ws).Scan(&cursor)
+			if err == nil {
+				w.Header().Set("X-Project-Creator-Event-ID", eventScope(r.Context(), ws)+cursor)
+			} else if err != sql.ErrNoRows {
+				markRequestFailure(r, "event_store_unavailable")
+				http.Error(w, "event stream unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		serveTaggedGraphQL(h, w, r.WithContext(graph.WithBudget(graph.WithWorkspace(r.Context(), ws))))
 	})}, nil
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.h.ServeHTTP(w, r) }
 func (s *Server) Close() error {
 	s.stopHistoryCleanup()
+	s.gitLab.Close()
 	s.backgroundRuns.Close()
+	s.explanations.Close()
 	s.classifications.Close()
 	s.summaries.Close()
 	s.analysis.Close()

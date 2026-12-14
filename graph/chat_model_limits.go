@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
+	"github.com/VolkovDani/project-creator/internal/projectaccess"
 	graphql "github.com/graph-gophers/graphql-go"
 )
 
@@ -13,7 +14,8 @@ func (r *Resolver) ChatModelLimits(ctx context.Context, args ChatModelLimitsArgs
 	if err != nil || project == nil {
 		return nil, chatlimit.ErrUnavailable
 	}
-	out := &ChatModelLimits{Models: []*ChatModelLimit{}, CanEdit: r.ChatLimits.CanEdit(workspace(ctx))}
+	principal, _ := projectaccess.FromContext(ctx)
+	out := &ChatModelLimits{Models: []*ChatModelLimit{}, CanEdit: !principal.Restricted() && r.ChatLimits.CanEdit(workspace(ctx))}
 	if !out.CanEdit {
 		return out, nil
 	}

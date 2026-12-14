@@ -1,6 +1,8 @@
 package requirement
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"unicode/utf8"
 
@@ -9,6 +11,12 @@ import (
 )
 
 var rules = contracts.RequirementRules()
+
+func NewID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	return hex.EncodeToString(id[:])
+}
 
 func Validate(text string) (string, []project.FieldError) {
 	text = strings.Trim(text, " \t\r\n")

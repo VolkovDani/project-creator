@@ -33,10 +33,10 @@ test('Docker and GitHub workflows install from the frozen Bun lockfile', () => {
   assert.match(dockerfile, /CMD \["bun", "frontend\/server\.js"\]/);
   const compose = read('compose.yml');
   assert.match(compose, /  frontend:[\s\S]*?healthcheck:[\s\S]*?- CMD\s+- bun\s+- -e/);
-  assert.match(compose, /image: node:26\.13\.1-bookworm-slim/);
-  assert.match(read('compose.smoke.yml'), /image: node:26\.13\.1-bookworm-slim/);
-  for (const workflow of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
-    assert.match(read(workflow), /node-version: '26\.13\.1'/);
+  assert.match(compose, /image: node:26\.14\.0-bookworm-slim/);
+  assert.match(read('compose.smoke.yml'), /image: node:26\.14\.0-bookworm-slim/);
+  for (const workflow of ['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/wiki-recent-changes.yml']) {
+    assert.match(read(workflow), /node-version: '26\.14\.0'/);
   }
   for (const workflow of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
     const content = read(workflow);

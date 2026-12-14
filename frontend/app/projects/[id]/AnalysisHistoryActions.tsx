@@ -1,11 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { clientCache, query } from '../../../lib/client';
-import {
-  DeleteMarkedAnalysisDocument,
-  ScheduleAnalysisDeletionDocument,
-} from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
+import { DeleteMarkedAnalysisDocument, ScheduleAnalysisDeletionDocument } from '../../../lib/ui';
 import ConfirmationDialog from '../../components/ConfirmationDialog';
 
 export default function AnalysisHistoryActions({

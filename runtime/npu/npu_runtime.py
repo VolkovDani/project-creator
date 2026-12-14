@@ -52,7 +52,11 @@ REQUIREMENT_TEXT_MAX_LENGTH = requirement_text_max_length()
 LEGACY_VERSIONS = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
                    'openvino-tokenizers': '2026.4.1.0', 'numpy': '2.5.4',
                    'openvino-telemetry': '2025.2.0'}
-VERSIONS = dict(LEGACY_VERSIONS, numpy='2.5.5')
+VERSIONS = {'openvino': '2026.5.0', 'openvino-genai': '2026.5.0.0',
+            'openvino-tokenizers': '2026.5.0.0', 'numpy': '2.5.5',
+            'openvino-telemetry': '2025.2.0'}
+# Oldest first so setup can recover interrupted upgrades without accepting downgrades.
+SUPPORTED_VERSIONS = (LEGACY_VERSIONS, dict(LEGACY_VERSIONS, numpy='2.5.5'), VERSIONS)
 MAX_BODY = 65536
 MAX_CONFIRMED_GLOSSARY_BYTES = 3072
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -141,7 +145,7 @@ def validate_manifest(value):
     if not isinstance(value, dict) or set(value) != expected:
         raise ValueError('invalid manifest fields')
     if (type(value['version']) is not int or value['version'] != 2 or value['device'] != 'NPU'
-            or value['runtime'] not in (VERSIONS, LEGACY_VERSIONS) or value['output_format'] != 'json-schema-v1'):
+            or value['runtime'] not in SUPPORTED_VERSIONS or value['output_format'] != 'json-schema-v1'):
         raise ValueError('unsupported manifest device or runtime')
     if not isinstance(value['revision'], str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', value['revision']):
         raise ValueError('source revision must be an immutable commit hash')

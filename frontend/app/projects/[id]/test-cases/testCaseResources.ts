@@ -6,7 +6,7 @@ import {
   type TestCaseCoverageInput,
   TestCaseSourceDocument,
   type TestCaseSourceRevisionFieldsFragment,
-} from '../../../../lib/generated';
+} from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { useResource } from '../../../../lib/useResource';
 

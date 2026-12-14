@@ -1,11 +1,12 @@
-// Run only against a dedicated clean Compose project. Requires Node.js >=24.
+// Run only against a dedicated clean Compose project. Requires Node.js 26.
 // The default CI stack uses a deterministic Ollama fixture; real weights are opt-in.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const base = process.env.SMOKE_URL || `http://127.0.0.1:${process.env.APP_PORT || '3000'}`;
-const endpoint = `${base.replace(/\/$/, '')}/api/graphql`;
+const client = readFileSync(new URL('../runtime/setup/graphql.mjs', import.meta.url), 'utf8');
 const projectName = process.env.COMPOSE_PROJECT_NAME;
 assert.ok(projectName?.endsWith('-smoke'), 'COMPOSE_PROJECT_NAME must end in -smoke; use a disposable, clean test stack');
 const fixtureMode = (process.env.COMPOSE_FILE || '').split(':').some(path => /(^|\/)compose\.smoke\.yml$/.test(path));
@@ -15,10 +16,11 @@ const compose = (...args) => execFileSync('docker', ['compose', ...envFileArgs, 
 compose('version');
 
 async function graphql(query, variables = {}, timeout = 210_000) {
-  const response = await fetch(endpoint, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({query, variables}), signal: AbortSignal.timeout(timeout)});
-  assert.equal(response.status, 200, `GraphQL returned HTTP ${response.status}`);
-  const body = await response.json();
-  assert.equal(body.errors, undefined, `GraphQL errors: ${JSON.stringify(body.errors)}`);
+  const response = execFileSync('docker', ['compose', ...envFileArgs, 'exec', '-T', 'frontend', 'bun', '-e', client], {
+    input: JSON.stringify({query, variables, timeout}), encoding: 'utf8', stdio: 'pipe', timeout: timeout + 5000,
+  });
+  const body = JSON.parse(response);
+  assert.ok(!body.errors, 'GraphQL rejected the operation');
   assert.ok(body.data, 'GraphQL returned no data');
   return body.data;
 }
@@ -101,7 +103,7 @@ for (const finding of analysis.findings) {
   assert.equal(finding.leftVersion, 1); assert.equal(finding.rightVersion, 1);
   assert.ok(finding.explanation.trim());
 }
-console.log('Created project, requirements, embeddings and versioned collision analysis through the frontend proxy.');
+console.log('Created project, requirements, embeddings and versioned collision analysis through the internal backend API.');
 
 // Restart the database first, wait for readiness, then restart the backend. No volume deletion.
 compose('restart', 'postgres');

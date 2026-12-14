@@ -1,0 +1,26 @@
+query CurrentAccess {
+  currentAccess { login gateway systemAdmin canCreateProjects revision }
+}
+query AccessMatrix($projectId: ID, $withoutAdmins: Boolean) {
+  accessMatrix(projectId: $projectId, withoutAdmins: $withoutAdmins) {
+    revision
+    users { login canCreateProjects }
+    systemAdmins
+    projects { projectId name archived members { login role } }
+  }
+}
+query AccessAudit($projectId: ID, $first: Int!, $after: String) {
+  accessAudit(projectId: $projectId, first: $first, after: $after) {
+    items { id actor login projectId projectName action previousValue newValue createdAt }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+mutation ChangeProjectRoles($changes: [ProjectRoleChangeInput!]!, $revision: String!) {
+  changeProjectRoles(changes: $changes, revision: $revision) { status }
+}
+mutation SetProjectCreation($login: String!, $allowed: Boolean!, $revision: String!) {
+  setProjectCreation(login: $login, allowed: $allowed, revision: $revision) { status }
+}
+mutation LeaveProject($projectId: ID!, $revision: String!) {
+  leaveProject(projectId: $projectId, revision: $revision) { status }
+}

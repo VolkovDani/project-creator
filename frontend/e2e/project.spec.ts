@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { mockBackend, observeBackend, test, waitForBackendRequest } from './backend';
 
 async function addRequirement(page: Page, text: string) {
   await page.locator('#requirement-entry').click();
@@ -136,7 +137,9 @@ test('create a project and open it after reload', async ({ page }) => {
   await expect(reason).toHaveAttribute('aria-invalid', 'true');
   await reason.fill('Уточнить сроки');
   await page.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
-  await expect(details.getByRole('definition').filter({ hasText: /^2$/ })).toBeVisible();
+  await expect(
+    details.locator(':scope > dl').getByRole('definition').filter({ hasText: /^2$/ }),
+  ).toBeVisible();
   await other.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
   await expect(
     other.getByRole('dialog').getByText('Требование изменилось или недоступно. Обновите данные.'),
@@ -150,7 +153,9 @@ test('create a project and open it after reload', async ({ page }) => {
     .getByRole('button', { name: 'Сохранить черновик поверх актуальной версии' })
     .click();
   await other.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(otherDetails.getByRole('definition').filter({ hasText: /^3$/ })).toBeVisible();
+  await expect(
+    otherDetails.locator(':scope > dl').getByRole('definition').filter({ hasText: /^3$/ }),
+  ).toBeVisible();
   await page.reload();
   await expect(details.getByText('Мой черновик', { exact: true })).toBeVisible();
   const history = details.getByRole('group', { name: 'История текста требования' });
@@ -182,12 +187,7 @@ test('only the selected archived requirement can be permanently deleted after co
     await expect(list.getByRole('button', { name: text, exact: true })).toBeVisible();
   }
   const mutations: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/graphql') && request.method() === 'POST') {
-      const operation = request.postDataJSON()?.operationName;
-      if (operation) mutations.push(operation);
-    }
-  });
+  observeBackend(({ operationName }) => mutations.push(operationName));
   const details = page.locator('article[id^="requirement-"]').filter({ hasText: selected });
   const move = details.getByRole('button', { name: 'В архив', exact: true });
   await expect(page.getByRole('button', { name: 'Удалить навсегда' })).toHaveCount(0);
@@ -232,13 +232,11 @@ test('pair analysis uses the threshold configured on the running backend', async
 
   const input = page.getByRole('spinbutton', { name: 'Порог семантической близости' });
   await expect(input).toHaveValue('0.735');
-  const started = page.waitForRequest(
-    (request) =>
-      request.url().endsWith('/api/graphql') &&
-      request.postDataJSON()?.operationName === 'StartProjectAnalysis',
+  const started = waitForBackendRequest(
+    ({ operationName }) => operationName === 'StartProjectAnalysis',
   );
   await page.getByRole('button', { name: 'Проверить требования', exact: true }).click();
-  expect((await started).postDataJSON().variables.threshold).toBe(0.735);
+  expect((await started).variables.threshold).toBe(0.735);
 });
 test('create stays locked until its response completes', async ({ page }) => {
   let release!: () => void;
@@ -249,8 +247,8 @@ test('create stays locked until its response completes', async ({ page }) => {
   await page.route('**/api/events', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const payload = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const payload = route.payload;
     if (payload.query.includes('mutation CreateProject')) {
       calls++;
       await pending;
@@ -293,7 +291,7 @@ test('create stays locked until its response completes', async ({ page }) => {
   await page.getByLabel('Цель').fill('goal');
   await page.getByRole('button', { name: 'Создать проект' }).click();
   await expect(page.getByRole('button', { name: 'Создание…' })).toBeDisabled();
-  expect(calls).toBe(1);
+  await expect.poll(() => calls).toBe(1);
   release();
   await expect(page.getByRole('heading', { name: 'new', exact: true })).toBeVisible();
 });
@@ -343,7 +341,9 @@ test('two tabs receive project and requirement invalidations without reload', as
   await archive.locator('summary').click();
   await archive.getByRole('button', { name: 'Changed in another tab', exact: true }).click();
   await watcherDetails.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(details.getByRole('definition').filter({ hasText: /^2$/ })).toBeVisible({
+  await expect(
+    details.locator(':scope > dl').getByRole('definition').filter({ hasText: /^2$/ }),
+  ).toBeVisible({
     timeout: 15000,
   });
   await watcherList.getByRole('button', { name: 'Changed in another tab', exact: true }).click();
@@ -456,6 +456,107 @@ test('an abbreviation candidate becomes a glossary term only after confirmation'
   await page.getByRole('button', { name: 'Подтвердить и сохранить' }).click();
   await expect(original.getByRole('button', { name: 'Генподрядчик', exact: true })).toBeVisible();
   await expect(original).toHaveText(before ?? '');
+});
+
+test('glossary adds Russian forms, keeps exceptions and resolves individual homonyms', async ({
+  page,
+}) => {
+  await page.goto('/projects/new');
+  await page.getByLabel('Название').fill('Словоформы');
+  await page.getByLabel('Цель').fill('Проверить найденные варианты');
+  await page.getByRole('button', { name: 'Создать проект' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Требования', exact: true }).click();
+  const text = '😀 Передать генеральному подрядчику. Повторно направить генеральному подрядчику.';
+  await addRequirement(page, text);
+  await addRequirement(
+    page,
+    'Согласовать с генеральными подрядчиками. После проверки марки стали отчёты стали доступны.',
+  );
+  await addRequirement(page, 'Пользовательница ждёт. Отправить пользовательнице уведомление.');
+  await page.getByRole('link', { name: 'Словарь', exact: true }).first().click();
+  const concept = (name: string) => page.getByRole('button', { name, exact: true });
+  for (const name of ['Генеральный подрядчик', 'Сталь', 'Пользователь']) {
+    await concept('Новое понятие').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Название понятия').fill(name);
+    await dialog.getByRole('button', { name: 'Подтвердить и сохранить' }).click();
+    await expect(concept(name)).toBeVisible();
+  }
+  await concept('Генеральный подрядчик').click();
+  const forms = page.getByRole('region', { name: 'Формы из требований' });
+  const dative = forms.getByRole('article').filter({ hasText: 'Упоминаний: 2' });
+  await expect(forms.getByText('Добавлено автоматически')).toHaveCount(2);
+  await expect(dative).toContainText('Упоминаний: 2');
+  await dative.getByText('Исключить форму').click();
+  await expect(dative).toContainText('Исключено');
+  await page.reload();
+  await concept('Генеральный подрядчик').click();
+  await dative.getByText('Сбросить решение о форме').click();
+  await expect(dative).toContainText('Добавлено автоматически');
+  const queue = page.locator('#glossary-candidates');
+  const steel = queue.getByRole('article').filter({ hasText: '«Сталь»' });
+  await expect(steel).toContainText('Упоминаний: 2');
+  await steel.getByText('Подтвердить здесь').click();
+  await expect(steel).toContainText('Упоминаний: 1');
+  await steel.getByText('Исключить здесь').click();
+  await expect(steel).toHaveCount(0);
+  await concept('Сталь').click();
+  await expect(forms.getByText('Подтверждено вручную')).toBeVisible();
+  await expect(forms.getByText('Исключено')).toBeVisible();
+  await expect(queue.getByText('Упоминаний: 2')).toBeVisible();
+  await queue.getByRole('button', { name: /Привязать формы слова «пользовательница»/i }).click();
+  await concept('Пользователь').click();
+  await expect(forms.getByText('Подтверждено вручную')).toHaveCount(2);
+  await expect(queue.getByText('Требует проверки')).toHaveCount(0);
+  const search = page.getByRole('searchbox', { name: 'Поиск по понятиям и вариантам' });
+  await search.fill('подрядчиками');
+  await expect(concept('Пользователь')).toHaveCount(0);
+  await concept('Генеральный подрядчик').click();
+  await concept('Где упоминается').click();
+  await expect(page.getByRole('dialog').getByRole('link')).toHaveCount(2);
+});
+
+test('a saved glossary link opens the exact second mention after the requirement changes', async ({
+  page,
+}) => {
+  await page.goto('/projects/new');
+  await page.getByLabel('Название').fill('Версия источника');
+  await page.getByLabel('Цель').fill('Проверить ссылку на повторное упоминание');
+  await page.getByRole('button', { name: 'Создать проект' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Требования', exact: true }).click();
+  const original = '😀 ЭЦП и ЭЦП';
+  await addRequirement(page, original);
+  const list = page.locator('#requirements-list');
+  await expect(list.getByRole('button', { name: original })).toBeVisible();
+  await page.getByRole('link', { name: 'Словарь', exact: true }).first().click();
+  const group = page.getByRole('article').filter({
+    has: page.getByRole('button', { name: 'ЭЦП', exact: true }),
+  });
+  await group.getByText('Другие упоминания').click();
+  const second = group.getByRole('link', { name: 'Открыть в тексте' }).nth(1);
+  await expect(second).toHaveAttribute('href', /&version=1&start=8&end=11#/);
+  await second.click();
+  const details = page.locator('article[id^="requirement-"]');
+  const mark = details.locator('mark[data-candidate]');
+  await expect(mark).toHaveText('ЭЦП');
+  const url = page.url();
+  await details.getByRole('button', { name: 'Изменить', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const updated = 'Подписать документ';
+  await dialog.getByLabel('Текст требования').fill(updated);
+  await dialog.getByLabel('Причина изменения').fill('Уточнить действие');
+  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(list.getByRole('button', { name: updated })).toBeVisible();
+
+  await page.goto(url);
+  await expect(details.getByRole('heading', { name: 'Источник, версия 1' })).toBeVisible();
+  await expect(details.locator('p.user-content')).toHaveText(original);
+  await expect(mark).toHaveText('ЭЦП');
+  expect(await mark.evaluate((node) => node.previousSibling?.textContent)).toBe('😀 ЭЦП и ');
+  await expect(details.getByRole('button', { name: 'Изменить', exact: true })).toHaveCount(0);
+  await details.getByRole('link', { name: 'Открыть текущую версию 2' }).click();
+  await expect(details).toContainText(updated);
+  await expect(mark).toHaveCount(0);
 });
 
 test('a saved business identifier is searchable and opens the same requirement after reload', async ({

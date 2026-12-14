@@ -15,6 +15,7 @@ import (
 	"github.com/VolkovDani/project-creator/contracts"
 	"github.com/VolkovDani/project-creator/internal/chatlimit"
 	"github.com/VolkovDani/project-creator/internal/glossary"
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 // SummaryGenerator creates a compact, explicitly derived representation of a
@@ -206,6 +207,7 @@ func (s *chatSummary) Summarize(ctx context.Context, src Source) (string, error)
 }
 
 func (s *chatSummary) SummarizeWithGlossary(ctx context.Context, src Source, hints []glossary.Hint) (string, error) {
+	ctx = infermeta.With(ctx, infermeta.RequirementSummary)
 	if !validSummarySource(src) {
 		return "", errors.New("invalid summary source")
 	}

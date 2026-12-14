@@ -154,7 +154,8 @@ type queryer interface {
 func (s *Service) authorize(ctx context.Context, q queryer, workspace, project string, lock bool) error {
 	query := `SELECT id FROM projects WHERE workspace=$1 AND id=$2`
 	if lock {
-		query += ` FOR UPDATE`
+		// Match the queue/outbox lock order used by project archive and edits.
+		query = `SELECT id FROM projects, pg_advisory_xact_lock(724183092) WHERE workspace=$1 AND id=$2 FOR UPDATE OF projects`
 	}
 	var id string
 	err := q.QueryRowContext(ctx, query, workspace, project).Scan(&id)

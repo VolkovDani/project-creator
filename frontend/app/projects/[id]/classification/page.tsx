@@ -3,6 +3,8 @@ import { useCallback, useState } from 'react';
 import rules from '../../../../../contracts/classification.json';
 import { classificationCounts } from '../../../../lib/classificationReview';
 import { query } from '../../../../lib/client';
+import { fieldErrorMessage, t } from '../../../../lib/i18n';
+import { offsetConnection } from '../../../../lib/infinite';
 import {
   BackfillClassificationsDocument,
   ClassificationGroupsDocument,
@@ -10,11 +12,10 @@ import {
   ClassificationProgressDocument,
   type ClassificationProgressQuery,
   RetryFailedClassificationsDocument,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, t } from '../../../../lib/i18n';
-import { offsetConnection } from '../../../../lib/infinite';
+} from '../../../../lib/ui';
 import { useInfinite } from '../../../../lib/useInfinite';
 import { useResource } from '../../../../lib/useResource';
+import { useCapabilities } from '../../../components/Access';
 import Group from '../../../components/Group';
 import { LoadMore } from '../../../components/ListControls';
 import ResourceState from '../../../components/ResourceState';
@@ -22,6 +23,7 @@ import { useProject } from '../ProjectShell';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import ClassificationCard from './ClassificationCard';
 import ClassificationGuide from './ClassificationGuide';
+import styles from './classification.module.css';
 import useSelectedSuggestions from './useSelectedSuggestions';
 
 const pageSize = 20;
@@ -67,6 +69,7 @@ const initialFilters = { semanticType: '', representationType: '', status: '' };
 type Axis = keyof typeof filterCodes;
 
 export default function ClassificationPage() {
+  const { canEdit } = useCapabilities();
   const { project, locale } = useProject();
   const projectId = project.id;
   const tag = `project:${projectId}:classifications`;
@@ -183,23 +186,27 @@ export default function ClassificationPage() {
                 failed: info.failed,
               })}
             </p>
-            {!info.configured && <p>{t(locale, 'review.offline')}</p>}
-            <button
-              type="button"
-              disabled={
-                batch.busy || busy || !info.configured || info.unclassified + info.stale === 0
-              }
-              onClick={() => void enqueue(false)}
-            >
-              {t(locale, 'review.backfill')}
-            </button>
-            <button
-              type="button"
-              disabled={batch.busy || busy || !info.configured || info.failed === 0}
-              onClick={() => void enqueue(true)}
-            >
-              {t(locale, 'review.retryFailed')}
-            </button>
+            {canEdit && (
+              <>
+                {!info.configured && <p>{t(locale, 'review.offline')}</p>}
+                <button
+                  type="button"
+                  disabled={
+                    batch.busy || busy || !info.configured || info.unclassified + info.stale === 0
+                  }
+                  onClick={() => void enqueue(false)}
+                >
+                  {t(locale, 'review.backfill')}
+                </button>
+                <button
+                  type="button"
+                  disabled={batch.busy || busy || !info.configured || info.failed === 0}
+                  onClick={() => void enqueue(true)}
+                >
+                  {t(locale, 'review.retryFailed')}
+                </button>
+              </>
+            )}
             <button
               type="button"
               disabled={batch.busy}
@@ -216,6 +223,7 @@ export default function ClassificationPage() {
         {actionError && <p role="alert">{actionError}</p>}
       </section>
       <Group
+        icon="classification"
         id={projectId + ':classification:groups'}
         title={t(locale, 'review.groups')}
         defaultOpen={false}
@@ -249,7 +257,7 @@ export default function ClassificationPage() {
           ))}
         </div>
       </Group>
-      <fieldset disabled={batch.busy}>
+      <fieldset className={styles.filters} disabled={batch.busy}>
         <legend>{t(locale, 'review.filters')}</legend>
         {axes.map((axis) => (
           <label key={axis}>
@@ -276,7 +284,11 @@ export default function ClassificationPage() {
           </button>
         )}
       </fieldset>
-      <Group id={projectId + ':classification:records'} title={t(locale, 'review.records')}>
+      <Group
+        icon="requirements"
+        id={projectId + ':classification:records'}
+        title={t(locale, 'review.records')}
+      >
         <ResourceState
           locale={locale}
           loading={list.loading}
@@ -285,13 +297,15 @@ export default function ClassificationPage() {
           retry={() => void list.retry().catch(() => {})}
         />
         {list.loaded && !ids.length && <p>{t(locale, 'review.empty')}</p>}
-        <button
-          type="button"
-          disabled={!batch.selected.size || batch.busy || !!frozenIds}
-          onClick={() => void batch.confirm()}
-        >
-          {t(locale, 'review.confirmSelected', { count: batch.selected.size })}
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            disabled={!batch.selected.size || batch.busy || !!frozenIds}
+            onClick={() => void batch.confirm()}
+          >
+            {t(locale, 'review.confirmSelected', { count: batch.selected.size })}
+          </button>
+        )}
         {batch.outcomes.size > 0 && (
           <>
             <p role="status">

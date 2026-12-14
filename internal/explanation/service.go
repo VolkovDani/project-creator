@@ -16,7 +16,7 @@ import (
 
 const (
 	callsPerMinute = 6
-	// Cover both sequential model calls within the frontend's 190-second deadline.
+	// Cover both sequential model calls independently of the HTTP request.
 	inferenceTimeout = 180 * time.Second
 )
 
@@ -34,6 +34,9 @@ type Service struct {
 	mu        sync.Mutex
 	recent    map[string][]time.Time
 	running   bool
+	wake      chan struct{}
+	stop      context.CancelFunc
+	done      chan struct{}
 }
 
 func New(db *sql.DB, g Generator) *Service {
@@ -62,26 +65,34 @@ func validate(target Target) []project.FieldError {
 }
 
 func (s *Service) Explain(ctx context.Context, workspace string, req Request) (*Result, string, []project.FieldError, error) {
+	key, source, status, fields, err := s.prepare(ctx, workspace, req)
+	if status != "ready" || err != nil {
+		return nil, status, fields, err
+	}
+	return s.explainCachedAxes(ctx, key, source, nil)
+}
+
+func (s *Service) prepare(ctx context.Context, workspace string, req Request) (cacheKey, Source, string, []project.FieldError, error) {
 	if fields := validate(req.Target); len(fields) > 0 {
-		return nil, "invalid", fields, nil
+		return cacheKey{}, Source{}, "invalid", fields, nil
 	}
 	source, status, err := s.source(ctx, workspace, req)
 	if err != nil || status != "ready" {
-		return nil, status, nil, err
+		return cacheKey{}, Source{}, status, nil, err
 	}
 	if s.generator == nil {
-		return nil, "unavailable", nil, nil
+		return cacheKey{}, Source{}, "unavailable", nil, nil
 	}
 	profile := s.generator.ExplanationProfile()
 	if profile == "" {
-		return nil, "unavailable", nil, nil
+		return cacheKey{}, Source{}, "unavailable", nil, nil
 	}
 	data, err := json.Marshal(source)
 	if err != nil {
-		return nil, "", nil, err
+		return cacheKey{}, Source{}, "", nil, err
 	}
 	key := cacheKey{workspace: workspace, taxonomy: rules.Version, profile: profile, request: req, source: sha256.Sum256(data)}
-	return s.explainCachedAxes(ctx, key, source)
+	return key, source, "ready", nil, nil
 }
 
 // The model can outlive an edit, archive or same-version reclassification.

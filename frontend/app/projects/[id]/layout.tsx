@@ -1,35 +1,24 @@
-'use client';
-import { useSelectedLayoutSegments } from 'next/navigation';
-import { Suspense } from 'react';
-import PageMetadata from '../../components/PageMetadata';
-import ProjectShell from './ProjectShell';
-export default function Layout({ children }: { children: React.ReactNode }) {
-  const [section = 'overview', child] = useSelectedLayoutSegments();
-  const history = section === 'technical' && child === 'analysis-history';
-  const externalProposals = section === 'analysis' && child === 'external-proposals';
-  const impact = section === 'test-cases' && child === 'impact';
-  const titleKey = history
-    ? 'analysis.history'
-    : externalProposals
-      ? 'externalProposals.title'
-      : impact
-        ? 'caseImpact.title'
-        : `nav.${section}`;
-  const descriptionKey = history
-    ? 'analysis.historyHelp'
-    : externalProposals
-      ? 'externalProposals.help'
-      : impact
-        ? 'caseImpact.help'
-        : section === 'overview'
-          ? undefined
-          : `ui.${section}Help`;
+import { projectSnapshot } from '../../../lib/server';
+import ProjectLayout from './ProjectLayout';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Layout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const result = await projectSnapshot(id);
   return (
-    <>
-      <PageMetadata titleKey={titleKey} descriptionKey={descriptionKey} />
-      <Suspense>
-        <ProjectShell>{children}</ProjectShell>
-      </Suspense>
-    </>
+    <ProjectLayout
+      id={id}
+      initial={result ? { data: result.data } : { error: true }}
+      cursor={result?.cursor}
+    >
+      {children}
+    </ProjectLayout>
   );
 }

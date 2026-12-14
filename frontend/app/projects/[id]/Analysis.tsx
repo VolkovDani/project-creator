@@ -18,6 +18,11 @@ import { acceptSnapshot } from '../../../lib/analysisLive';
 import type { AnalysisSnapshot } from '../../../lib/analysisSnapshot';
 import { analysisRules, validateAnalysisSelection } from '../../../lib/analysisValidation';
 import { clientCache, query } from '../../../lib/client';
+import { generationErrorMessage, type Locale, t } from '../../../lib/i18n';
+import { offsetConnection } from '../../../lib/infinite';
+import { Latest } from '../../../lib/latest';
+import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
+import { requirementURL } from '../../../lib/rag';
 import {
   AnalysisHistoryDocument,
   AnalysisPairConnectionDocument,
@@ -29,14 +34,10 @@ import {
   ReplaceProjectAnalysisDocument,
   RetryProjectAnalysisDocument,
   StartProjectAnalysisDocument,
-} from '../../../lib/generated';
-import { generationErrorMessage, type Locale, t } from '../../../lib/i18n';
-import { offsetConnection } from '../../../lib/infinite';
-import { Latest } from '../../../lib/latest';
-import { useAnalysisProgress, useInvalidation } from '../../../lib/live';
-import { requirementURL } from '../../../lib/rag';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import { useResource } from '../../../lib/useResource';
+import { useCapabilities } from '../../components/Access';
 import { DesignIcon } from '../../components/DesignIcon';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
@@ -44,6 +45,7 @@ import rowStyles from '../../components/RecordIcons.module.css';
 import ResourceState from '../../components/ResourceState';
 import { VirtualList } from '../../components/VirtualList';
 import AnalysisHistoryActions from './AnalysisHistoryActions';
+import styles from './analysis/analysis.module.css';
 import { GlossaryText } from './GlossaryActions';
 import { SourceText } from './GlossaryOriginal';
 import { MatchedText } from './MatchedText';
@@ -170,8 +172,11 @@ function PairGroup({
 }) {
   return (
     <Group
+      icon="analysis"
       id={`analysis:${projectId}:${group.key}`}
-      title={t(locale, 'analysis.group.count', {
+      title={t(locale, `analysis.group.${group.key}`)}
+      badge={group.count}
+      label={t(locale, 'analysis.group.count', {
         name: t(locale, `analysis.group.${group.key}`),
         count: group.count,
       })}
@@ -544,6 +549,7 @@ function PairList({
               <p className="error">{pairFailureMessage(locale, pair.errorCode)}</p>
             )}
             <Group
+              icon="requirements"
               id={`analysis-pair:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.details')}
               lazy
@@ -560,6 +566,7 @@ function PairList({
               />
             </Group>
             <Group
+              icon="technical"
               id={`analysis-pair-technical:${run.id}:${pair.id}`}
               title={t(locale, 'analysis.technicalInfo')}
               lazy
@@ -595,6 +602,7 @@ export default function Analysis({
   onSource?: SourceHandler;
   historyView?: boolean;
 }) {
+  const { canEdit } = useCapabilities();
   const [run, setRun] = useState<LiveRun | null>();
   const runRef = useRef(run);
   runRef.current = run;
@@ -856,12 +864,16 @@ export default function Analysis({
             <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/external-proposals`}>
               {t(locale, 'externalProposals.title')}
             </Link>
+            {' · '}
+            <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/gitlab`}>
+              {t(locale, 'gitlab.title')}
+            </Link>
           </p>
         </>
       )}
       {(!historyView || run) && <p>{t(locale, 'analysis.disclaimer')}</p>}
-      {!historyView && (
-        <>
+      {canEdit && !historyView && (
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.mode')}{' '}
             <select value={mode} onChange={(event) => setMode(event.target.value)} disabled={busy}>
@@ -936,7 +948,7 @@ export default function Analysis({
               </button>
             </fieldset>
           )}
-        </>
+        </div>
       )}
       {historyView && historyList.error && (
         <ResourceState
@@ -951,7 +963,7 @@ export default function Analysis({
         <p>{t(locale, 'analysis.historyEmpty')}</p>
       )}
       {historyView && history.length > 0 && (
-        <div>
+        <div className={styles.controls}>
           <label>
             {t(locale, 'analysis.history')}{' '}
             <select
@@ -977,7 +989,7 @@ export default function Analysis({
           <LoadMore locale={locale} {...historyList} loadMore={moreHistory} />
         </div>
       )}
-      {!historyView && run?.status === 'running' && (
+      {canEdit && !historyView && run?.status === 'running' && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('cancel')}>
           {t(locale, 'analysis.cancel')}
         </button>
@@ -991,7 +1003,8 @@ export default function Analysis({
           {t(locale, 'analysis.refresh')}
         </button>
       )}
-      {historyView &&
+      {canEdit &&
+        historyView &&
         run &&
         (!selected || run.id === selected) &&
         (run.status === 'completed' || run.status === 'failed') && (
@@ -1002,7 +1015,7 @@ export default function Analysis({
             locale={locale}
           />
         )}
-      {retryable && (
+      {canEdit && retryable && (
         <button type="button" disabled={busy} onClick={() => void changeAnalysis('retry')}>
           {t(locale, 'analysis.retryFailed')}
         </button>
@@ -1084,6 +1097,7 @@ export default function Analysis({
       )}
       {run && (
         <Group
+          icon="info"
           id={`analysis-provenance:${run.id}`}
           title={t(locale, 'analysis.provenance')}
           lazy

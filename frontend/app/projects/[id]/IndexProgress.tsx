@@ -1,13 +1,13 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { query } from '../../../lib/client';
-import {
-  RequirementIndexProgressDocument,
-  type RequirementIndexProgressQuery,
-} from '../../../lib/generated';
 import { type Locale, t } from '../../../lib/i18n';
 import { Latest } from '../../../lib/latest';
 import { useInvalidation } from '../../../lib/live';
+import {
+  RequirementIndexProgressDocument,
+  type RequirementIndexProgressQuery,
+} from '../../../lib/ui';
 
 export default function IndexProgress({
   projectId,

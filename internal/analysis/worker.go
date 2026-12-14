@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
+	"github.com/VolkovDani/project-creator/internal/joblease"
 )
 
 // The coordinator session lock fences competing run owners. Within its lease,
@@ -130,14 +133,21 @@ func (s *Service) claim(conn *sql.Conn) (string, *Run, error) {
 	return workspace, r, nil
 }
 func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
-	ctx, cancel := context.WithCancel(s.ctx)
+	// Finalization replaces the entire run. Keep both checks on the original
+	// claim. Another server can archive and restore between heartbeats.
+	projectID, runID, workerID := r.ProjectID, r.ID, r.workerID
+	ctx, cancel := joblease.Watch(s.ctx, func(c context.Context) bool {
+		var active bool
+		err := s.db.QueryRowContext(c, `SELECT EXISTS(SELECT FROM analysis_runs WHERE id=$1 AND worker_id=$2 AND status='running')`, runID, workerID).Scan(&active)
+		return err == nil && active
+	})
 	defer cancel()
 	s.workersMu.Lock()
-	s.workers[r.ID] = cancel
+	s.workers[runID] = cancel
 	s.workersMu.Unlock()
 	defer func() {
 		s.workersMu.Lock()
-		delete(s.workers, r.ID)
+		delete(s.workers, runID)
 		s.workersMu.Unlock()
 	}()
 	heartbeatDone := make(chan struct{})
@@ -156,7 +166,7 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 					cancel()
 					return
 				}
-				result, err := s.db.ExecContext(beatCtx, `UPDATE analysis_runs SET lease_until=clock_timestamp()+interval '30 seconds' WHERE workspace=$1 AND project_id=$2 AND id=$3 AND status='running' AND worker_id=$4 AND lease_until>clock_timestamp()`, workspace, r.ProjectID, r.ID, r.workerID)
+				result, err := s.db.ExecContext(beatCtx, `UPDATE analysis_runs SET lease_until=clock_timestamp()+interval '30 seconds' WHERE workspace=$1 AND project_id=$2 AND id=$3 AND status='running' AND worker_id=$4 AND lease_until>clock_timestamp()`, workspace, projectID, runID, workerID)
 				beatCancel()
 				if err != nil {
 					cancel()
@@ -264,8 +274,9 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 			}
 		}
 	}
+	analysisCtx := infermeta.With(ctx, infermeta.RequirementAnalysis)
 	if s.classifier != nil {
-		if err := s.processPipeline(ctx, workspace, r); err != nil {
+		if err := s.processPipeline(analysisCtx, workspace, r); err != nil {
 			finish(errorCode(err))
 		} else {
 			finish("")
@@ -292,7 +303,7 @@ func (s *Service) process(lockConnection *sql.Conn, workspace string, r *Run) {
 		} else if s.generator == nil || s.generatorProfile() == "" {
 			code = "NOT_CONFIGURED"
 		} else {
-			pairCtx, pairCancel := context.WithTimeout(ctx, s.timeout)
+			pairCtx, pairCancel := context.WithTimeout(analysisCtx, s.timeout)
 			pairCtx = context.WithValue(pairCtx, npuCallKey{}, npuCall{RunID: r.ID, PairID: p.ID})
 			finding, code = checkedCompare(pairCtx, s.generator, pair)
 			pairCancel()

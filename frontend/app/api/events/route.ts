@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { gatewayHeaders } from '../../../lib/gateway';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const origin = request.headers.get('origin');
@@ -21,14 +22,22 @@ export async function GET(request: Request) {
   endpoint.search = '';
   const abort = new AbortController();
   request.signal.addEventListener('abort', () => abort.abort(), { once: true });
+  const gateway = gatewayHeaders(request.headers);
+  if (!gateway) return new NextResponse(null, { status: 401 });
   const headers: Record<string, string> = {
+    ...gateway,
     authorization: `Bearer ${token}`,
     accept: 'text/event-stream',
   };
   const cursor = request.headers.get('last-event-id');
   if (cursor) headers['Last-Event-ID'] = cursor;
   try {
-    const response = await fetch(endpoint, { headers, cache: 'no-store', signal: abort.signal });
+    const response = await fetch(endpoint, {
+      headers,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: abort.signal,
+    });
     if (!response.ok || !response.body) {
       abort.abort();
       return new NextResponse(null, { status: response.status });
@@ -53,7 +62,7 @@ export async function GET(request: Request) {
     return new NextResponse(body, {
       headers: {
         'content-type': 'text/event-stream',
-        'cache-control': 'no-store, no-transform',
+        'cache-control': 'private, no-store, no-transform',
         'x-accel-buffering': 'no',
       },
     });

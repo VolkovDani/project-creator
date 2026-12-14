@@ -1,12 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
 import {
   IndexRequirementDocument,
   RequirementConnectionDocument,
   RequirementIndexByIdsDocument,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
@@ -90,9 +90,10 @@ export default function InfiniteIndexing({
         }}
       />
       <Group
+        icon="indexing"
         id={`${projectId}:indexing`}
         title={t(locale, 'ui.indexing')}
-        summary={t(locale, 'list.loaded', {
+        badge={t(locale, 'list.loaded', {
           count: infinite.rows.length,
           total: infinite.totalCount,
         })}

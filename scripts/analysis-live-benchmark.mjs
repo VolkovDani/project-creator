@@ -4,7 +4,8 @@
 // [--transport=invalidate|push] [--expand-groups] [--output=DIR] [--revision=SHA]
 // `root` must be a checkout/archive containing frontend; target dependencies may be symlinked.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openSync, closeSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -41,6 +42,8 @@ const run = {
   selectionProfile: 'related-v1', possiblePairs: 20, notSelectedPairs: 0,
   duplicatePairs: 0, reusedPairs: 0, newPairs: 20, completedPairs: 20, pendingPairs: 0,
   runningPairs: 0, failedPairs: 0, collisionPairs: 20, compatiblePairs: 0, insufficientPairs: 0,
+  glossaryRevision: '0', classifierProfile: '', layaPendingPairs: 0, layaRunningPairs: 0,
+  layaCompletedPairs: 0, layaFailedPairs: 0, layaSkippedPairs: 0,
   generatorProvenance: '{"adapter":"mock","model":"fixed"}', id: 'run-1', projectId: 'demo',
   status: 'completed', outcome: 'possible_collision', errorCode: '', reasonCode: '',
   missingRequirementIds: [], createdAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:00:01Z',
@@ -146,6 +149,8 @@ function queryData(body) {
       : key === 'analysisPairsConnection' ? pageConnection
       : key === 'analysisPairs' ? pagePairs
       : key === 'analysisPair' ? pairs.find((pair) => pair.id === variables.pairId) || null
+      : key === 'analysisDefaultThreshold' ? 0.65
+      : key === 'requirementIdentifiers' ? variables.ids.map((id) => ({ id, identifier: null }))
       : key === 'project' ? sampleProject
       : key === 'scope' ? run
       : key === 'startProjectAnalysis' || key === 'retryProjectAnalysis' || key === 'cancelProjectAnalysis' ? run
@@ -157,84 +162,37 @@ function queryData(body) {
   return { opName, data };
 }
 
-async function availablePort() {
-  const server = createServer();
-  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
-  const port = server.address().port;
-  await new Promise((resolveClose) => server.close(resolveClose));
-  return port;
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitForPage(url, child) {
-  for (let attempt = 0; attempt < 120; attempt++) {
-    if (child.exitCode !== null) throw Error(`Next exited early with code ${child.exitCode}`);
-    try { const response = await fetch(url); if (response.ok) return; } catch {}
-    await sleep(500);
-  }
-  throw Error(`Timed out waiting for ${url}`);
+export function browserTransport(request) {
+  if (request.headers()['next-action']) return 'nextAction';
+  const { pathname } = new URL(request.url());
+  if (pathname.startsWith('/api/ui/')) return 'ui';
+  if (pathname === '/api/graphql') return 'graphql'; // Historical checkouts.
 }
 
-async function benchmark(profile) {
-  advanceRun(0);
-  const frontendDir = join(root, 'frontend');
-  const port = await availablePort();
-  const url = `http://127.0.0.1:${port}`;
-  const logPath = join(outputDir, `${profile}-server.log`);
-  await mkdir(outputDir, { recursive: true });
-  let command, commandArgs;
-  if (profile === 'dev') {
-    command = join(frontendDir, 'node_modules/.bin/next'); commandArgs = ['dev', '-H', '127.0.0.1', '-p', String(port)];
-  } else {
-    command = join(frontendDir, 'node_modules/.bin/next'); commandArgs = ['start', '-H', '127.0.0.1', '-p', String(port)];
-  }
-  const logFile = openSync(logPath, 'w');
-  const child = spawn(command, commandArgs, { cwd: frontendDir, env: {
-    ...process.env, PORT: String(port), PROJECT_CREATOR_TOKEN: 'benchmark-token',
-    NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: profile === 'dev' ? 'development' : 'production',
-  }, stdio: ['ignore', logFile, logFile] });
-  const result = { profile, url, requestedPairs: 20, transport, expandGroups, graphql: {}, eventStreams: [],
-    maxInflightRequests: 0, maxInflightGraphql: 0, maxObservedPending: 0,
-    summaryResponseBytes: [], summaryUnchangedRetransfers: 0, resultVisibleAtMs: null,
-    firstPairDataAtMs: null, pairRowsTransferred: 0, unchangedSourceBytesRetransferred: 0,
-    sseResponseBytes: 0,
-    firstEventAtMs: null, firstPostEventSummaryAtMs: null };
-  const active = new Map();
-  const activeGraphql = new Set();
+// Measure all operations at the Go API boundary, including the initial server render.
+export function createGraphQLFixture(result, start) {
   const uniquePairIds = new Set();
   const uniquePairVersions = new Set();
   const uniqueSourceVersions = new Set();
-  const start = Date.now();
-  let browser;
-  try {
-    await waitForPage(url, child);
-    browser = await chromium.launch(chromiumPath ? { headless: true, executablePath: chromiumPath } : { headless: true });
-  } catch (error) {
-    if (String(error).includes('Executable') && profile === 'dev') throw error;
-    if (!browser) {
-      try { browser = await chromium.launch(chromiumPath ? { headless: true, executablePath: chromiumPath } : { headless: true }); }
-      catch { throw error; }
+  let active = 0;
+  return createServer(async (request, reply) => {
+    if (request.method !== 'POST' || request.url !== '/graphql') {
+      reply.writeHead(404).end();
+      return;
     }
-  }
-  try {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    page.on('request', (request) => {
-      active.set(request, Date.now());
-      result.maxInflightRequests = Math.max(result.maxInflightRequests, active.size);
-      result.maxObservedPending = Math.max(result.maxObservedPending, active.size);
-      if (request.url().includes('/api/graphql')) {
-        activeGraphql.add(request);
-        result.maxInflightGraphql = Math.max(result.maxInflightGraphql, activeGraphql.size);
-      }
-    });
-    page.on('requestfinished', (request) => { active.delete(request); activeGraphql.delete(request); });
-    page.on('requestfailed', (request) => { active.delete(request); activeGraphql.delete(request); });
-    await page.route('**/api/graphql', async (route) => {
-      const request = route.request();
-      const raw = request.postData() || '';
+    result.maxInflightGraphql = Math.max(result.maxInflightGraphql, ++active);
+    reply.once('close', () => { active--; });
+    try {
+      let raw = '';
+      request.setEncoding('utf8');
+      for await (const chunk of request) raw += chunk;
       const body = JSON.parse(raw);
       const { opName, data } = queryData(body);
-      const entry = result.graphql[opName] ||= { calls: 0, requestBytes: 0, responseBytes: 0, callsAtMs: [] };
+      const entry = result.graphql[opName] ||= { calls: 0, snapshotCalls: 0, requestBytes: 0, responseBytes: 0, callsAtMs: [] };
+      if (request.headers['x-project-creator-snapshot'] === '1') {
+        entry.snapshotCalls++;
+        reply.setHeader('X-Project-Creator-Event-ID', String(progress));
+      }
       entry.calls++; entry.requestBytes += Buffer.byteLength(raw); entry.callsAtMs.push(Date.now() - start);
       const response = JSON.stringify({ data });
       const responseBytes = Buffer.byteLength(response);
@@ -268,8 +226,85 @@ async function benchmark(profile) {
         }
         if (edges.length && result.firstPairDataAtMs === null) result.firstPairDataAtMs = Date.now() - start;
       }
-      await route.fulfill({ status: 200, contentType: 'application/json', body: response });
+      result.uniquePairIdsReturned = uniquePairIds.size;
+      result.uniquePairVersionsReturned = uniquePairVersions.size;
+      result.uniqueSourceVersionsReturned = uniqueSourceVersions.size;
+      reply.writeHead(200, { 'content-type': 'application/json' }).end(response);
+    } catch (error) {
+      reply.writeHead(400).end('Invalid benchmark operation');
+      console.error(error);
+    }
+  });
+}
+
+async function availablePort() {
+  const server = createServer();
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const port = server.address().port;
+  await new Promise((resolveClose) => server.close(resolveClose));
+  return port;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitForPage(url, child) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    if (child.exitCode !== null) throw Error(`Next exited early with code ${child.exitCode}`);
+    try { const response = await fetch(url); if (response.ok) return; } catch {}
+    await sleep(500);
+  }
+  throw Error(`Timed out waiting for ${url}`);
+}
+
+async function benchmark(profile) {
+  advanceRun(0);
+  const frontendDir = join(root, 'frontend');
+  const port = await availablePort();
+  const url = `http://127.0.0.1:${port}`;
+  const logPath = join(outputDir, `${profile}-server.log`);
+  await mkdir(outputDir, { recursive: true });
+  const result = { profile, url, requestedPairs: 20, transport, expandGroups, graphql: {}, eventStreams: [],
+    browserCalls: { ui: 0, nextAction: 0, graphql: 0 }, maxInflightBrowserApi: 0,
+    maxInflightRequests: 0, maxInflightGraphql: 0, maxObservedPending: 0,
+    uniquePairIdsReturned: 0, uniquePairVersionsReturned: 0, uniqueSourceVersionsReturned: 0,
+    summaryResponseBytes: [], summaryUnchangedRetransfers: 0, resultVisibleAtMs: null,
+    firstPairDataAtMs: null, pairRowsTransferred: 0, unchangedSourceBytesRetransferred: 0,
+    sseResponseBytes: 0,
+    firstEventAtMs: null, firstPostEventSummaryAtMs: null };
+  const active = new Map();
+  const activeBrowserApi = new Set();
+  const start = Date.now();
+  await using backend = createGraphQLFixture(result, start);
+  backend.listen(0, '127.0.0.1');
+  await once(backend, 'listening');
+  const logFile = openSync(logPath, 'w');
+  const child = spawn('bun', ['run', profile === 'dev' ? 'dev' : 'start', '--', '-p', String(port)], {
+    cwd: frontendDir, detached: process.platform !== 'win32', stdio: ['ignore', logFile, logFile],
+    env: {
+      ...process.env, PORT: String(port), PROJECT_CREATOR_TOKEN: 'benchmark-token',
+      PROJECT_CREATOR_GRAPHQL_URL: `http://127.0.0.1:${backend.address().port}/graphql`,
+      NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: profile === 'dev' ? 'development' : 'production',
+    },
+  });
+  let browser;
+  try {
+    await once(child, 'spawn');
+    // The home page fetches project data during SSR. Keep the readiness probe out of API metrics.
+    await waitForPage(`${url}/projects/new`, child);
+    browser = await chromium.launch({ headless: true, executablePath: chromiumPath });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.on('request', (request) => {
+      active.set(request, Date.now());
+      result.maxInflightRequests = Math.max(result.maxInflightRequests, active.size);
+      result.maxObservedPending = Math.max(result.maxObservedPending, active.size);
+      const kind = browserTransport(request);
+      if (kind) {
+        result.browserCalls[kind]++;
+        activeBrowserApi.add(request);
+        result.maxInflightBrowserApi = Math.max(result.maxInflightBrowserApi, activeBrowserApi.size);
+      }
     });
+    page.on('requestfinished', (request) => { active.delete(request); activeBrowserApi.delete(request); });
+    page.on('requestfailed', (request) => { active.delete(request); activeBrowserApi.delete(request); });
     await page.route('**/api/events', async (route) => {
       const cursor = route.request().headers()['last-event-id'] || '';
       const streamIndex = result.eventStreams.length;
@@ -325,10 +360,7 @@ async function benchmark(profile) {
     await page.waitForTimeout(2500);
     result.visiblePairCount = await page.locator('.analysis-pair[data-pair-id]').count();
     result.pair20Visible = await page.locator('[data-pair-id="pair-20"]').count() > 0;
-    result.uniquePairIdsReturned = uniquePairIds.size;
-    result.uniquePairVersionsReturned = uniquePairVersions.size;
-    result.uniqueSourceVersionsReturned = uniqueSourceVersions.size;
-    result.repeatedPairRowsTransferred = Math.max(0, result.pairRowsTransferred - uniquePairVersions.size);
+    result.repeatedPairRowsTransferred = Math.max(0, result.pairRowsTransferred - result.uniquePairVersionsReturned);
     result.strictModeExpected = profile === 'dev';
     result.documentTitle = await page.title();
     result.graphqlRequestBytes = Object.values(result.graphql).reduce((sum, entry) => sum + entry.requestBytes, 0);
@@ -337,33 +369,38 @@ async function benchmark(profile) {
     await context.close();
   } finally {
     await browser?.close();
-    child.kill('SIGTERM');
-    await Promise.race([
-      new Promise((resolveClose) => child.once('exit', resolveClose)),
-      sleep(4000).then(() => child.kill('SIGKILL')),
-    ]);
     closeSync(logFile);
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      // Bun runs Next as a child. Stop the whole isolated process group on Unix.
+      const stop = (signal) => process.platform === 'win32' ? child.kill(signal) : process.kill(-child.pid, signal);
+      const exited = once(child, 'exit');
+      stop('SIGTERM');
+      const timeout = setTimeout(() => stop('SIGKILL'), 4000);
+      try { await exited; } finally { clearTimeout(timeout); }
+    }
   }
   delete result.lastSummaryResponse;
   return result;
 }
 
-await mkdir(outputDir, { recursive: true });
-if (!['dev', 'prod', 'both'].includes(mode)) throw Error(`Invalid mode: ${mode}`);
-if (!['invalidate', 'push'].includes(transport)) throw Error(`Invalid transport: ${transport}`);
-const profiles = mode === 'both' ? ['prod', 'dev'] : [mode];
-if (profiles.includes('prod') && args['skip-build'] !== 'true') {
-  const build = spawn(join(root, 'frontend/node_modules/.bin/next'), ['build'], {
-    cwd: join(root, 'frontend'), env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', PROJECT_CREATOR_TOKEN: 'benchmark-token' },
-    stdio: 'inherit',
-  });
-  const code = await new Promise((resolveExit) => build.once('exit', resolveExit));
-  if (code !== 0) throw Error(`Baseline production build failed: ${code}`);
+if (import.meta.main) {
+  await mkdir(outputDir, { recursive: true });
+  if (!['dev', 'prod', 'both'].includes(mode)) throw Error(`Invalid mode: ${mode}`);
+  if (!['invalidate', 'push'].includes(transport)) throw Error(`Invalid transport: ${transport}`);
+  const profiles = mode === 'both' ? ['prod', 'dev'] : [mode];
+  if (profiles.includes('prod') && args['skip-build'] !== 'true') {
+    const build = spawn('bun', ['run', 'build'], {
+      cwd: join(root, 'frontend'), env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', PROJECT_CREATOR_TOKEN: 'benchmark-token' },
+      stdio: 'inherit',
+    });
+    const [code] = await once(build, 'exit');
+    if (code !== 0) throw Error(`Baseline production build failed: ${code}`);
+  }
+  const runs = [];
+  for (const profile of profiles) runs.push(await benchmark(profile));
+  const report = { generatedAt: new Date().toISOString(), revision: args.revision || 'd5e1bb23d67bd1191da92b716339c130901c8b5b',
+    note: 'GraphQL counts and body bytes cover the local mock Go API. Browser UI calls, Next actions and legacy GraphQL calls are counted separately. SSE is simulated in the browser.', runs };
+  const reportPath = join(outputDir, 'baseline.json');
+  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  console.log(`Wrote ${reportPath}`);
 }
-const runs = [];
-for (const profile of profiles) runs.push(await benchmark(profile));
-const report = { generatedAt: new Date().toISOString(), revision: args.revision || 'd5e1bb23d67bd1191da92b716339c130901c8b5b',
-  note: 'Mocked browser measurements only; not actual network traffic or backend payload volume.', runs };
-const reportPath = join(outputDir, 'baseline.json');
-await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-console.log(`Wrote ${reportPath}`);

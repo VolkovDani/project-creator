@@ -244,6 +244,20 @@ class ClearAICacheTests(InstallerTestCase):
                          ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
                           '--group', 'diagrams', '--project-id', 'project-123', '--yes'])
 
+    def test_glossary_cache_selectors_are_localized_and_forwarded(self):
+        self.runner.responses['/app/server clear-ai-cache'] = '2\n'
+        for selector, name, lang, label in (
+            ('--section', 'glossary-definitions', 'en', 'glossary definitions'),
+            ('--group', 'glossary', 'ru', 'глоссарий'),
+        ):
+            with self.subTest(selector=selector):
+                code, output, errors = self.invoke(selector, name, lang=lang)
+                self.assertEqual((code, errors), (0, ''))
+                self.assertIn(label, output)
+                command = self.runner.calls[-1]
+                self.assertEqual(command[command.index('exec'):],
+                                 ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache', selector, name])
+
     def test_invalid_selection_does_not_reach_the_backend(self):
         for options in ((), ('--all', '--group', 'classification'),
                         ('--section', 'classification-form', '--section', 'process-graphs'),
@@ -258,6 +272,51 @@ class ClearAICacheTests(InstallerTestCase):
         self.assertEqual((code, output), (1, ''))
         self.assertIn('project ID', errors)
         self.assertEqual(self.runner.calls, [])
+
+
+class InternalGraphQLTests(InstallerTestCase):
+    def test_graphql_uses_container_auth_and_sends_only_the_operation_on_stdin(self):
+        query = 'query($id:ID!){project(id:$id){name}}'
+        variables = {'id': 'private-project'}
+        self.app.runner = cli.Runner()
+        response = SimpleNamespace(returncode=0, stdout='{"data":{"project":{"name":"Example"}}}')
+        with patch.object(cli.urllib.request, 'urlopen', side_effect=AssertionError('unexpected host HTTP request')), \
+                patch.object(cli.subprocess, 'run', return_value=response) as run:
+            self.assertEqual(self.app.graphql(query, variables), {'project': {'name': 'Example'}})
+        command, = run.call_args.args
+        options = run.call_args.kwargs
+        self.assertEqual(command[command.index('exec'):-1], ['exec', '-T', 'frontend', 'bun', '-e'])
+        self.assertEqual(command[command.index('--project-name') + 1], self.app.config.state['project'])
+        self.assertEqual(json.loads(options['input']), {'query': query, 'variables': variables})
+        self.assertNotIn('private-project', ' '.join(command))
+        self.assertNotIn('PROJECT_CREATOR_TOKEN', options['env'])
+        self.assertNotIn(self.app.config.values['PROJECT_CREATOR_TOKEN'], ' '.join(command) + options['input'])
+        self.assertEqual(options['stderr'], subprocess.PIPE)
+
+    def test_manual_installation_uses_repository_compose_defaults_without_creating_state(self):
+        self.app.config.path.unlink()
+        app = cli.Installer(self.root, runner=self.runner)
+        self.runner.responses['exec -T frontend'] = '{"data":{"projects":[]}}'
+        with patch.dict(os.environ, {'COMPOSE_PROJECT_NAME': 'other', 'COMPOSE_FILE': 'other.yml'}):
+            self.assertEqual(app.graphql('{projects{id}}'), {'projects': []})
+        command, = self.runner.calls
+        self.assertIn(str(self.root / '.env'), command)
+        self.assertIn(str(self.root / 'compose.yml'), command)
+        self.assertNotIn('--project-name', command)
+        self.assertNotIn('COMPOSE_PROJECT_NAME', self.runner.envs[0])
+        self.assertNotIn('COMPOSE_FILE', self.runner.envs[0])
+        self.assertFalse(app.config.path.exists())
+        with self.assertRaisesRegex(cli.Failure, 'CONFIG_STATE'):
+            app.compose('up')
+
+    def test_graphql_rejects_bad_responses_without_echoing_private_details(self):
+        for response in ('invalid private data', 'null', '{"data":{}}',
+                         '{"errors":[{"message":"private"}],"data":{"project":null}}'):
+            with self.subTest(response=response), patch.object(self.app, 'compose', return_value=response), \
+                    patch.object(cli.urllib.request, 'urlopen', side_effect=AssertionError('unexpected host HTTP request')):
+                with self.assertRaisesRegex(cli.Failure, 'API') as error:
+                    self.app.graphql('{projects{id}}')
+                self.assertNotIn('private', str(error.exception))
 
 
 class InstallTests(InstallerTestCase):
@@ -421,12 +480,25 @@ class NPUProfileUpgradeTests(InstallerTestCase):
             (self.model/name).write_bytes(b'original')
         self.original = runtime.create_manifest(self.model, 'example', 'b'*40, 'license',
                                                 'historic export', 1024, 256)
-        self.original['runtime'] = dict(self.original['runtime'], numpy='2.5.4')
         self.manifest = self.app.npu/'profile.json'
         self.profile = self.app.npu/'profile.sha256'
-        self.manifest.write_bytes(runtime.canonical(self.original))
-        self.old_id = runtime.profile_id(self.original)
+        self.save_original('2.5.4')
+
+    def save_original(self, numpy):
+        self.original['runtime'] = {'openvino': '2026.4.1', 'openvino-genai': '2026.4.1.0',
+                                    'openvino-tokenizers': '2026.4.1.0', 'numpy': numpy,
+                                    'openvino-telemetry': '2025.2.0'}
+        self.manifest.write_bytes(self.runtime.canonical(self.original))
+        self.old_id = self.runtime.profile_id(self.original)
         self.profile.write_text(self.old_id)
+
+    def assert_upgraded(self):
+        updated = self.runtime.strict_json(self.manifest.read_bytes())
+        self.assertEqual(updated, dict(self.original, runtime=self.runtime.VERSIONS))
+        self.assertEqual(self.profile.read_text().strip(), self.runtime.profile_id(updated))
+        self.assertNotEqual(self.old_id, self.runtime.profile_id(updated))
+        archived = self.app.npu/'profiles'/(self.old_id+'.json')
+        self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
 
     def test_existing_export_is_upgraded_in_setup(self):
         with patch.object(self.app, 'prerequisites', return_value=None), patch.object(self.app, 'check_models'), \
@@ -435,13 +507,12 @@ class NPUProfileUpgradeTests(InstallerTestCase):
                 patch.object(self.app, 'download_npu', side_effect=AssertionError), patch.object(self.app, 'up'):
             self.app.setup('npu', switch=True)
             environments.assert_called_once_with(prepare_export=False)
-        updated = self.runtime.strict_json(self.manifest.read_bytes())
-        self.assertEqual(updated, dict(self.original, runtime=self.runtime.VERSIONS))
-        self.assertEqual(self.profile.read_text().strip(), self.runtime.profile_id(updated))
-        self.assertNotEqual(self.old_id, self.runtime.profile_id(updated))
-        archived = self.app.npu/'profiles'/(self.old_id+'.json')
-        self.assertEqual(self.runtime.strict_json(archived.read_bytes()), self.original)
+        self.assert_upgraded()
 
+    def test_upgrade_from_previous_openvino_with_current_numpy(self):
+        self.save_original('2.5.5')
+        self.app.export_npu()
+        self.assert_upgraded()
 
     def test_upgrade_with_python_310_hashlib(self):
         # The host installer can run on Python 3.10, before hashlib.file_digest.
@@ -464,10 +535,25 @@ class NPUProfileUpgradeTests(InstallerTestCase):
         self.assertEqual(self.profile.read_text(), self.old_id)
 
     def test_interrupted_upgrade_recovers_the_profile_digest(self):
-        self.manifest.write_bytes(self.runtime.canonical(dict(self.original, runtime=self.runtime.VERSIONS)))
+        for numpy in ('2.5.4', '2.5.5'):
+            with self.subTest(numpy=numpy):
+                self.save_original(numpy)
+                self.manifest.write_bytes(self.runtime.canonical(dict(self.original, runtime=self.runtime.VERSIONS)))
+                self.app.export_npu()
+                self.assert_upgraded()
+
+    def test_interrupted_numpy_upgrade_can_continue_to_current_openvino(self):
+        intermediate = dict(self.original, runtime=dict(self.original['runtime'], numpy='2.5.5'))
+        self.manifest.write_bytes(self.runtime.canonical(intermediate))
         self.app.export_npu()
-        self.assertEqual(self.profile.read_text().strip(),
-                         self.runtime.profile_id(self.runtime.strict_json(self.manifest.read_bytes())))
+        self.assert_upgraded()
+
+    def test_later_profile_digest_does_not_authorize_an_older_manifest(self):
+        later = dict(self.original, runtime=dict(self.original['runtime'], numpy='2.5.5'))
+        self.profile.write_text(self.runtime.profile_id(later))
+        with self.assertRaises(cli.Failure):
+            self.app.export_npu()
+        self.assertEqual(self.runtime.strict_json(self.manifest.read_bytes()), self.original)
 
     def test_new_export_command_uses_the_copied_freeze_for_package_versions(self):
         self.app.config.state['source'] = {'revision': 'b'*40}

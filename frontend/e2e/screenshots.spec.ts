@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { mockBackend, test } from './backend';
 
 test('screenshots: desktop projects and requirements', async ({ page }, testInfo) => {
   if (process.env.SCREENSHOT_FIXTURES === '1') {
@@ -9,10 +10,10 @@ test('screenshots: desktop projects and requirements', async ({ page }, testInfo
     await page.route('**/api/events', (route) =>
       route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
     );
-    await page.route('**/api/graphql', async (route) => {
-      const { query, variables } = route.request().postDataJSON();
+    mockBackend(async (route) => {
+      const { operationName, query, variables } = route.payload;
       let data: unknown;
-      if (query.includes('createProject')) {
+      if (operationName === 'CreateProject') {
         project = {
           ...variables.input,
           id: 'demo-project',
@@ -20,7 +21,7 @@ test('screenshots: desktop projects and requirements', async ({ page }, testInfo
           updatedAt: '2026-10-27T12:00:00Z',
         };
         data = { createProject: { project, fieldErrors: [] } };
-      } else if (query.includes('createRequirement')) {
+      } else if (operationName === 'AddRequirement') {
         const requirement = {
           ...variables.input,
           id: `requirement-${requirements.length + 1}`,

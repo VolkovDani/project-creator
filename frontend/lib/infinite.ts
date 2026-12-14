@@ -1,4 +1,4 @@
-import { clientCache } from './client.ts';
+import { clientCache, sessionSnapshot } from './client.ts';
 
 export type Connection<T extends { id: string }> = {
   edges: Array<{ cursor: string; node: T }>;
@@ -57,10 +57,22 @@ export class InfiniteStore<T extends { id: string }> {
 
   readonly identity: string;
   readonly tags: readonly string[];
-  constructor(identity: string, tags: readonly string[]) {
+  constructor(
+    identity: string,
+    tags: readonly string[],
+    initial?: Connection<T> | null,
+    isolated = false,
+  ) {
     this.identity = identity;
     this.tags = tags;
+    if (initial) this.commit([initial]);
+    this.error = initial === null;
     this.snapshotValue = this.makeSnapshot();
+    // Never retain a server request in the process-wide cache or its listeners.
+    if (isolated) {
+      this.unsubscribeCache = () => {};
+      return;
+    }
     this.unsubscribeCache = clientCache.subscribe([...tags], (reset) => {
       if (reset) this.clear();
       else {
@@ -241,11 +253,26 @@ export class InfiniteStore<T extends { id: string }> {
 export function getInfiniteStore<T extends { id: string }>(
   identity: string,
   tags: readonly string[],
+  initial?: Connection<T> | null,
+  isolated = false,
 ) {
+  if (isolated) return new InfiniteStore<T>(identity, tags, initial, true);
+  initial = sessionSnapshot(initial);
   const key = JSON.stringify([identity, [...tags].sort()]);
   let store = stores.get(key) as InfiniteStore<T> | undefined;
+  // An unsuccessful navigation must not redisplay rows from a previous visit.
+  // Keep the loaded prefix on normal Back/Forward navigation.
+  if (
+    store &&
+    !store.isActive &&
+    initial !== undefined &&
+    (initial === null || !store.snapshot().loaded)
+  ) {
+    store.dispose();
+    store = undefined;
+  }
   if (!store) {
-    store = new InfiniteStore<T>(identity, tags);
+    store = new InfiniteStore<T>(identity, tags, initial);
     stores.set(key, store as InfiniteStore<{ id: string }>);
   } else {
     stores.delete(key);

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 const ImpactPromptVersion = "test-case-impact-v1"
@@ -163,6 +165,7 @@ func (s *Scanner) Run(ctx context.Context, scope Scope, requirementID, locale st
 		cases[item.ID] = item
 	}
 
+	ctx = infermeta.With(ctx, infermeta.TestCaseImpact)
 	const maxReviewed = 12
 	for i, id := range ids {
 		item := cases[id]

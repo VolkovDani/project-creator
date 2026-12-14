@@ -1,8 +1,17 @@
 'use client';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import contract from '../../../../contracts/requirement.json';
 import { query } from '../../../lib/client';
+import { type Locale, t } from '../../../lib/i18n';
+import { useInvalidation } from '../../../lib/live';
+import { mentionFromParams, mentionRange } from '../../../lib/rag';
+import {
+  validateChangeReason,
+  validateRequirement,
+  validateRequirementIdentifier,
+} from '../../../lib/requirementValidation';
 import {
   AddRequirementDocument,
   type AddRequirementMutation,
@@ -14,24 +23,21 @@ import {
   RequirementConnectionDocument,
   RestoreRequirementDocument,
   SetRequirementIdentifierDocument,
-} from '../../../lib/generated';
-import { type Locale, t } from '../../../lib/i18n';
-import { useInvalidation } from '../../../lib/live';
-import {
-  validateChangeReason,
-  validateRequirement,
-  validateRequirementIdentifier,
-} from '../../../lib/requirementValidation';
+} from '../../../lib/ui';
 import { useInfinite } from '../../../lib/useInfinite';
+import { useCapabilities } from '../../components/Access';
 import Group from '../../components/Group';
 import { LoadMore } from '../../components/ListControls';
 import ResourceState from '../../components/ResourceState';
+import { Button } from '../../components/ui';
 import { VirtualList } from '../../components/VirtualList';
 import ProjectSearch from './RagTools';
 import RequirementConfirmation from './RequirementConfirmation';
 import RequirementDetails from './RequirementDetails';
 import { useRequirementSummaries } from './RequirementSummary';
 import RetryFailedSummaries from './RetryFailedSummaries';
+import { type InitialRequirements, requirementPage } from './requirements/connection';
+import HistoricalSource from './requirements/HistoricalSource';
 import styles from './requirements/requirements.module.css';
 import { useNarrowWorkspace } from './useNarrowWorkspace';
 
@@ -49,11 +55,14 @@ export default function Requirements({
   projectId,
   projectName,
   locale,
+  initial,
 }: {
   projectId: string;
   projectName: string;
   locale: Locale;
+  initial?: InitialRequirements;
 }) {
+  const { canEdit } = useCapabilities();
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
@@ -88,7 +97,9 @@ export default function Requirements({
     code: string;
     params: Record<string, number>;
   } | null>(null);
-  const [sourceTarget, setSourceTarget] = useState<string>();
+  const params = useSearchParams();
+  const source = params.get('requirement');
+  const [sourceTarget, setSourceTarget] = useState(source ?? undefined);
   const operation = useRef(0);
   const active = useRef(true);
   const clear = useCallback(() => {
@@ -125,7 +136,7 @@ export default function Requirements({
   useInvalidation([`project:${projectId}`, `project:${projectId}:requirements`], () => {}, clear);
   const connectionLoader = useCallback(
     async (after: string | null) =>
-      (await query(RequirementConnectionDocument, { projectId, first: 40, after }))
+      (await query(RequirementConnectionDocument, requirementPage(projectId, after)))
         .requirementsConnection,
     [projectId],
   );
@@ -133,10 +144,11 @@ export default function Requirements({
     identity: `requirements:${projectId}`,
     tags: [`project:${projectId}`, `project:${projectId}:requirements`],
     load: connectionLoader,
+    initial,
   });
   const loadArchived = useCallback(
     async (after: string | null) =>
-      (await query(ArchivedRequirementsDocument, { projectId, first: 40, after }))
+      (await query(ArchivedRequirementsDocument, requirementPage(projectId, after)))
         .requirementsConnection,
     [projectId],
   );
@@ -155,22 +167,8 @@ export default function Requirements({
     if (!infinite.loading && !infinite.error && infinite.hasNextPage)
       void infinite.loadMore().catch(() => {});
   }, [infinite.loading, infinite.error, infinite.hasNextPage, infinite.loadMore]);
-  const params = useSearchParams();
-  const source = params.get('requirement');
   const previousSource = useRef(source);
-  const mentionVersion = Number(params.get('version'));
-  const start = Number(params.get('start'));
-  const end = Number(params.get('end'));
-  const mention =
-    params.has('start') &&
-    Number.isSafeInteger(mentionVersion) &&
-    mentionVersion > 0 &&
-    Number.isSafeInteger(start) &&
-    Number.isSafeInteger(end) &&
-    start >= 0 &&
-    end > start
-      ? { start, end }
-      : undefined;
+  const mention = mentionFromParams(params);
   useEffect(() => {
     void projectId;
     active.current = true;
@@ -202,7 +200,9 @@ export default function Requirements({
     ? undefined
     : selection
       ? rows.find((row) => row.id === selection.id)
-      : rows[0];
+      : seeking
+        ? activeTarget
+        : rows[0];
   const archivedSelection = selection?.archived
     ? archived.rows.find((row) => row.id === selection.id)
     : undefined;
@@ -434,7 +434,7 @@ export default function Requirements({
       if (current(epoch)) setBusy(false);
     }
   }
-  const details = selected && (!seeking || selectedId === sourceTarget) && (
+  const currentDetails = selected && (!seeking || selectedId === sourceTarget) && (
     <RequirementDetails
       key={selected.id}
       row={selected}
@@ -442,10 +442,8 @@ export default function Requirements({
       projectName={projectName}
       locale={locale}
       articleRef={detailArticle}
-      highlight={
-        source === selected.id && mentionVersion === selected.version ? mention : undefined
-      }
-      mentionChanged={source === selected.id && !!mention && mentionVersion !== selected.version}
+      highlight={source === selected.id && mention ? mentionRange(selected, mention) : undefined}
+      mentionChanged={source === selected.id && !!mention && mention.version !== selected.version}
       summaryProps={
         activeSelection && !activeSelection.hideSummary
           ? {
@@ -462,7 +460,7 @@ export default function Requirements({
           {t(locale, archiveError)}
         </p>
       )}
-      {archivedSelection ? (
+      {!canEdit ? null : archivedSelection ? (
         <>
           <button
             type="button"
@@ -513,25 +511,43 @@ export default function Requirements({
       )}
     </RequirementDetails>
   );
+  const details =
+    selected && source === selected.id && mention && mention.version < selected.version ? (
+      <HistoricalSource
+        key={JSON.stringify([projectId, selected.id, mention.version])}
+        projectId={projectId}
+        requirementId={selected.id}
+        currentVersion={selected.version}
+        mention={mention}
+        articleRef={detailArticle}
+        locale={locale}
+      />
+    ) : (
+      currentDetails
+    );
   return (
     <section className="ui-panel" aria-labelledby="requirements-heading">
       <header className={styles.heading}>
         <h2 id="requirements-heading">{t(locale, 'nav.requirements')}</h2>
-        <button
-          type="button"
-          id="requirement-entry"
-          aria-haspopup="dialog"
-          ref={addTrigger}
-          disabled={busy}
-          onClick={() => {
-            setFailure(false);
-            setValidation(null);
-            setIdentifier('');
-            setAdding(true);
-          }}
-        >
-          {t(locale, 'requirements.add')}
-        </button>
+        <Link href={`/projects/${encodeURIComponent(projectId)}/analysis/gitlab`}>
+          {t(locale, 'gitlab.title')}
+        </Link>
+        {canEdit && (
+          <Button
+            id="requirement-entry"
+            aria-haspopup="dialog"
+            ref={addTrigger}
+            disabled={busy}
+            onClick={() => {
+              setFailure(false);
+              setValidation(null);
+              setIdentifier('');
+              setAdding(true);
+            }}
+          >
+            {t(locale, 'requirements.add')}
+          </Button>
+        )}
       </header>
       <ProjectSearch
         projectId={projectId}
@@ -543,51 +559,53 @@ export default function Requirements({
           }
         }}
       />
-      <dialog
-        ref={createDialog}
-        aria-labelledby="requirement-create-title"
-        onCancel={(event) => {
-          event.preventDefault();
-          if (!busy) closeCreate();
-        }}
-      >
-        <h3 id="requirement-create-title">{t(locale, 'requirements.add')}</h3>
-        <form id="requirement-create-form" onSubmit={save} noValidate>
-          <label>
-            {t(locale, 'requirements.text')}
-            <textarea
-              disabled={busy}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              aria-invalid={adding && validation?.field === 'text'}
-              aria-describedby={
-                adding && validation?.field === 'text' ? 'requirement-create-error' : undefined
-              }
-            />
-          </label>
-          {identifierField(
-            'requirement-create-error',
-            adding && validation?.field === 'identifier',
-          )}
-          {adding && validation && (
-            <p id="requirement-create-error" role="alert" className="error">
-              {t(locale, validation.key, validation.params)}
-            </p>
-          )}
-          {adding && mutationFailure && (
-            <p role="alert" className="error">
-              {t(locale, 'requirements.error')}
-            </p>
-          )}
-          <button type="submit" disabled={busy}>
-            {t(locale, 'requirements.add')}
-          </button>
-          <button type="button" disabled={busy} onClick={closeCreate}>
-            {t(locale, 'requirements.cancel')}
-          </button>
-        </form>
-      </dialog>
-      {confirmation && (
+      {canEdit && (
+        <dialog
+          ref={createDialog}
+          aria-labelledby="requirement-create-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!busy) closeCreate();
+          }}
+        >
+          <h3 id="requirement-create-title">{t(locale, 'requirements.add')}</h3>
+          <form id="requirement-create-form" onSubmit={save} noValidate>
+            <label>
+              {t(locale, 'requirements.text')}
+              <textarea
+                disabled={busy}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                aria-invalid={adding && validation?.field === 'text'}
+                aria-describedby={
+                  adding && validation?.field === 'text' ? 'requirement-create-error' : undefined
+                }
+              />
+            </label>
+            {identifierField(
+              'requirement-create-error',
+              adding && validation?.field === 'identifier',
+            )}
+            {adding && validation && (
+              <p id="requirement-create-error" role="alert" className="error">
+                {t(locale, validation.key, validation.params)}
+              </p>
+            )}
+            {adding && mutationFailure && (
+              <p role="alert" className="error">
+                {t(locale, 'requirements.error')}
+              </p>
+            )}
+            <button type="submit" disabled={busy}>
+              {t(locale, 'requirements.add')}
+            </button>
+            <button type="button" disabled={busy} onClick={closeCreate}>
+              {t(locale, 'requirements.cancel')}
+            </button>
+          </form>
+        </dialog>
+      )}
+      {canEdit && confirmation && (
         <RequirementConfirmation
           action={confirmation.action}
           text={confirmation.text}
@@ -596,7 +614,7 @@ export default function Requirements({
           onConfirm={() => void changeArchive(confirmation, confirmation.action)}
         />
       )}
-      {editing && (
+      {canEdit && editing && (
         <dialog
           ref={dialogRef}
           aria-labelledby="requirement-edit-title"
@@ -709,14 +727,15 @@ export default function Requirements({
             {t(locale, 'ui.sourceNotFound')}
           </p>
         )}
-      <RetryFailedSummaries projectId={projectId} locale={locale} />
+      {canEdit && <RetryFailedSummaries projectId={projectId} locale={locale} />}
       <div className={styles.workspace}>
         <div className={styles.listPane}>
           <Group
+            icon="requirements"
             anchorId="requirements-list"
             id={`${projectId}:requirements`}
             title={t(locale, 'ui.requirementsGroup')}
-            summary={t(locale, 'list.total', { total: infinite.totalCount })}
+            badge={loaded ? t(locale, 'list.total', { total: infinite.totalCount }) : undefined}
             defaultOpen
           >
             {loaded && rows.length === 0 && <p>{t(locale, 'requirements.empty')}</p>}
@@ -733,6 +752,7 @@ export default function Requirements({
             <LoadMore locale={locale} {...infinite} loadMore={more} />
           </Group>
           <Group
+            icon="history"
             id={`${projectId}:archive`}
             anchorId="requirements-archive"
             title={t(locale, 'requirements.archiveTitle')}

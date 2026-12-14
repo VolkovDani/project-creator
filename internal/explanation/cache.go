@@ -79,7 +79,7 @@ func (s *Service) acquireAxes(ctx context.Context, key cacheKey, digests map[Axi
 	return results, s.admitLocked(key.workspace, time.Now()), nil
 }
 
-func (s *Service) storeAxes(ctx context.Context, key cacheKey, digests map[Axis][]byte, results map[Axis]AxisResult) error {
+func (s *Service) storeAxes(ctx context.Context, key cacheKey, digests map[Axis][]byte, results map[Axis]AxisResult, job *job, status string) error {
 	if len(results) == 0 {
 		return nil
 	}
@@ -88,6 +88,17 @@ func (s *Service) storeAxes(ctx context.Context, key cacheKey, digests map[Axis]
 		return err
 	}
 	defer tx.Rollback()
+	if job != nil {
+		// Serialize publication with cancellation and lease recovery.
+		var active bool
+		err := tx.QueryRowContext(ctx, `
+			UPDATE classification_explanation_jobs SET status=$4, lease_until=NULL
+			WHERE workspace=$1 AND request_id=$2 AND lease_until=$3 AND status='pending'
+			RETURNING true`, key.workspace, job.id, job.lease, status).Scan(&active)
+		if err != nil {
+			return err
+		}
+	}
 	for _, axis := range axes {
 		result, ok := results[axis]
 		if !ok {
@@ -110,7 +121,7 @@ func (s *Service) storeAxes(ctx context.Context, key cacheKey, digests map[Axis]
 	return tx.Commit()
 }
 
-func (s *Service) explainCachedAxes(ctx context.Context, key cacheKey, source Source) (*Result, string, []project.FieldError, error) {
+func (s *Service) explainCachedAxes(ctx context.Context, key cacheKey, source Source, job *job) (*Result, string, []project.FieldError, error) {
 	digests := axisKeys(key)
 	results, status, err := s.acquireAxes(ctx, key, digests)
 	if status == "ready" {
@@ -139,21 +150,27 @@ func (s *Service) explainCachedAxes(ctx context.Context, key cacheKey, source So
 	if status, err := s.checkCurrent(call, key); err != nil || status != "ready" {
 		return nil, status, nil, err
 	}
-	if err := s.storeAxes(call, key, digests, generated); err != nil {
+	status = "ready"
+	if generationErr != nil {
+		status = failureStatus(generationErr)
+	} else {
+		for _, axis := range missing {
+			assessment, ok := generated[axis]
+			if !ok {
+				status = "invalid_output"
+				break
+			}
+			results[axis] = assessment
+		}
+	}
+	if err := s.storeAxes(call, key, digests, generated, job, status); err != nil {
 		if call.Err() != nil {
 			return nil, failureStatus(call.Err()), nil, nil
 		}
 		return nil, "", nil, err
 	}
-	if generationErr != nil {
-		return nil, failureStatus(generationErr), nil, nil
-	}
-	for _, axis := range missing {
-		assessment, ok := generated[axis]
-		if !ok {
-			return nil, "invalid_output", nil, nil
-		}
-		results[axis] = assessment
+	if status != "ready" {
+		return nil, status, nil, nil
 	}
 	result := CombineAxes(results[MeaningAxis], results[FormAxis], key.request.Target.Locale)
 	return &result, "ready", nil, nil

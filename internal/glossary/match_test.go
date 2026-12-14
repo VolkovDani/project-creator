@@ -20,7 +20,7 @@ func TestLongestWholeTermAndAmbiguity(t *testing.T) {
 
 func TestDiscoverExpansionRequiresMatchingInitials(t *testing.T) {
 	got := Candidates("Применяется Генеральный подрядчик (ГП). Отчёт (ГП).")
-	if len(got) != 1 || got[0].Name != "Генеральный подрядчик" || got[0].Abbreviation != "ГП" {
+	if len(got) != 2 || got[0].Name != "Генеральный подрядчик" || got[0].Abbreviation != "ГП" || got[1].Name != "" || got[1].Abbreviation != "ГП" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -110,7 +110,7 @@ func TestGlossarySharedValidationFixtures(t *testing.T) {
 
 func TestStandaloneAbbreviation(t *testing.T) {
 	got := Candidates("😀 ГП, ГП. ГП2 ГПшка xAPI _ТЗ АБВГДЕЖЗИ")
-	if len(got) != 1 || got[0].Name != "" || got[0].Abbreviation != "ГП" {
+	if len(got) != 2 || got[0].Name != "" || got[0].Abbreviation != "ГП" || got[0].Start != 2 || got[1].Start != 6 || got[1].End != 8 {
 		t.Fatal(got)
 	}
 }

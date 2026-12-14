@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './backend';
 
 test('a saved manual classification survives reload and becomes stale when its source changes', async ({
   page,

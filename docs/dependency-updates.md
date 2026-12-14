@@ -236,3 +236,21 @@ NPU_REAL_SMOKE=1 NPU_REAL_CANCEL_SMOKE=1 \
   go test ./internal/analysis -run '^TestOpenVINORealNPU' -v -count=1 -timeout=15m \
   2>&1 | tee logs/npu/457/hardware.log
 ```
+
+## NPU runtime and exporter update (2026-12-12)
+
+The runtime and exporter now use OpenVINO 2026.5.0 with GenAI and Tokenizers
+2026.5.0.0. The exporter uses NNCF 3.5.0. Transformers stays at 5.15.1 because
+[Optimum Intel 2.3.0](https://pypi.org/pypi/optimum-intel/2.3.0/json) requires
+`>=4.51,<5.16`. The resolver rejected 5.26.0 from [#487](https://github.com/VolkovDani/project-creator/pull/487).
+
+For a direct installation, stop the service and run `./project-creator setup --device npu`.
+Setup can migrate OpenVINO 2026.4.1 profiles with NumPy 2.5.4 or 2.5.5.
+It verifies the saved profile and weights, archives the original manifest under
+`.npu/profiles/<previous-profile-sha256>.json` and reuses the export. An
+interrupted update can be resumed by running the same command again.
+
+Both environments passed `uv pip check` on Linux x86_64 with CPython 3.12.14.
+An offline test exported a randomly initialized two-layer Qwen2 model with
+symmetric INT4 compression and generated three tokens on CPU. Production
+weights and physical NPU inference were not tested with these versions.

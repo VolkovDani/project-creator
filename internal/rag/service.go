@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/VolkovDani/project-creator/internal/infermeta"
 )
 
 var ErrNotFound = errors.New("project or requirement not found")
@@ -266,7 +268,7 @@ func (s *Service) Index(ctx context.Context, workspace, project, requirement str
 			return err
 		}
 		var err error
-		state, err = s.indexLocked(lockCtx, workspace, project, requirement)
+		state, err = s.indexLocked(infermeta.With(lockCtx, infermeta.Reindexing), workspace, project, requirement)
 		return err
 	})
 	return state, err
@@ -331,10 +333,9 @@ func (s *Service) indexLocked(ctx context.Context, workspace, project, requireme
 	var embeddings [][]float32
 	code := ""
 	item := queueItem{workspace: workspace, project: project, requirement: requirement, version: state.Version, source: source, profile: state.Profile, attempt: attempt}
-	current, checkErr := s.currentAttempt(embedCtx, item)
-	if checkErr != nil {
-		code = "EMBEDDING_FAILED"
-	} else if !current {
+	embedCtx, stop := s.watchAttempt(embedCtx, item)
+	defer stop()
+	if embedCtx.Err() != nil {
 		code = "SOURCE_CHANGED"
 	} else {
 		inferenceErr := s.withInference(embedCtx, false, func() error {
@@ -360,6 +361,7 @@ func (s *Service) indexLocked(ctx context.Context, workspace, project, requireme
 }
 
 func (s *Service) embed(embedCtx context.Context, chunks []Chunk) ([][]float32, string, error) {
+	embedCtx = infermeta.Default(embedCtx, infermeta.RequirementIndexing)
 	embeddings := make([][]float32, 0, len(chunks))
 	code := ""
 	for start := 0; start < len(chunks); start += 32 {
@@ -490,7 +492,7 @@ func (s *Service) Search(ctx context.Context, workspace, project, text string, l
 	var vectors [][]float32
 	err := s.withInference(embedCtx, true, func() error {
 		var embedErr error
-		vectors, embedErr = s.embedder.Embed(embedCtx, []string{text})
+		vectors, embedErr = s.embedder.Embed(infermeta.With(embedCtx, infermeta.SemanticSearch), []string{text})
 		return embedErr
 	})
 	if err != nil || len(vectors) != 1 {

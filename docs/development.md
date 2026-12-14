@@ -182,10 +182,11 @@ use a verified TLS connection for a remote database.
 
 `PROJECT_CREATOR_DATABASE_URL` is required and accepts a PostgreSQL URL;
 `PROJECT_CREATOR_DB` is no longer used. `PROJECT_CREATOR_TOKEN` must contain at
-least 32 characters. POST `/graphql` requires
-`Authorization: Bearer <PROJECT_CREATOR_TOKEN>`. One token grants access to one
-workspace—this is a local session, not full multi-user authentication. Do not
-expose the interface or API to the internet without separate protection.
+least 32 characters. The Next.js server sends
+`Authorization: Bearer <PROJECT_CREATOR_TOKEN>` on POST `/graphql` to identify
+the workspace. In [gateway mode](project-access.md), user requests also require
+the verified identity and any configured secret. Keep both services private.
+[Trusted MCP](mcp-integration.md) uses its own gateway-mode credential.
 
 Versioned SQL migrations are applied automatically at startup. The server first
 checks the connection and pgvector availability; if either check fails, it does
@@ -498,22 +499,26 @@ export PROJECT_CREATOR_TOKEN='the-same-secret-as-the-server'
 bun run dev -- -H 127.0.0.1
 ```
 
-Open `http://127.0.0.1:3000`. The Next.js server forwards GraphQL requests to
-`http://127.0.0.1:8080/graphql`; for another address, set the server-side
-`PROJECT_CREATOR_GRAPHQL_URL` variable. The token is not sent to the browser.
-This is a local single-user mode: do not expose the interface to the internet
-without separate authentication and access control.
+Open `http://127.0.0.1:3000`. Next.js renders projects and the first requirements
+page on the server. It sends GraphQL to the internal `PROJECT_CREATOR_GRAPHQL_URL`
+(default `http://127.0.0.1:8080/graphql`). To add a UI operation, define the
+typed document in `operations/`, allow it in `ui-routes.json` and run
+`bun run codegen`. Client components import calls from `lib/ui`.
+See [SSR boundaries and measurements](adr/013-server-rendering.md).
 
-To serve the frontend under `/project-creator`, set the build argument
-`PROJECT_CREATOR_BASE_PATH=/project-creator` when building `frontend/Dockerfile`.
-For a gateway that uses the BFF's `XSRF-TOKEN` cookie, also build with
-`PROJECT_CREATOR_BFF_CSRF=1`. Keep `/login` on the same origin so the browser
-can obtain the CSRF cookie when needed. Route `/project-creator` and its children
-to Next.js with the prefix and browser `Host` intact. Send the frontend's HTTP
-probes to `/project-creator` and let the gateway stream `/project-creator/api/events`
-without a whole-request timeout. Set `PROJECT_CREATOR_GRAPHQL_URL` to the Go
-service's internal `/graphql` endpoint. The Go service uses a workspace token,
-so the gateway session controls access to the shared workspace.
+Local mode uses one server token for one workspace. Network deployments need
+external authentication across the application. Check the gateway session
+for HTML, RSC, POST and SSE. To mount under `/project-creator`, build
+`frontend/Dockerfile` with `PROJECT_CREATOR_BASE_PATH=/project-creator`.
+For a BFF using the `XSRF-TOKEN` cookie also set `PROJECT_CREATOR_BFF_CSRF=1`
+and keep `/login` on the same origin. Preserve the prefix, query string
+(including `_rsc`), cookies, request body, public `Host`, scheme and headers
+`RSC`, `Next-Router-State-Tree`, `Next-Router-Prefetch`, `Next-Action`,
+`X-XSRF-TOKEN` and `Last-Event-ID`. Allow POST to page URLs and `/api/ui/…`.
+Honor `Vary` and `Cache-Control`. Stream HTML and SSE without buffering.
+Remove the whole-request timeout only for `/project-creator/api/events`.
+The `GET /project-creator/api/health` probe requires neither a session nor a Go
+connection. Omit the prefix for root builds.
 
 The workspace opens in dark mode on the first visit and restores an explicitly selected theme on later visits. Both themes use the same semantic tokens from `frontend/app/tokens.css`. Text passages have a reading measure, while tables and analysis panels use the available workspace width.
 
@@ -531,7 +536,7 @@ Use static imports for interface images. Pass the import to `next/image`, or use
 
 After changing the GraphQL schema and operations, run:
 
-The generator reads the local SDL and `operations/*.graphql` with GraphQL Code Generator Core and the two pinned TypeScript plugins. CI validates the operations and compares the generated file with Git.
+The generator reads the local SDL and `operations/*.graphql` with GraphQL Code Generator Core and the two pinned TypeScript plugins. CI validates the operations and compares the generated files with Git.
 
 ```bash
 cd frontend
@@ -599,13 +604,23 @@ Run `./project-creator clear-process-graph-cache` to preview how many cached dra
 
 ### Controls, links and text
 
+Project Creator uses Material Design 3 across the project list, forms, workspace, profile and administration. In the local **Project Creator** design in FigCraft, see the **Дизайн-система** and **Руководство** pages.
+
+Both the default dark theme and the light theme use the amber palette based on `#efbd69` in `frontend/app/tokens.css`. Pair `--md-primary` with `--md-on-primary` for filled actions and `--md-secondary-container` with `--md-on-secondary-container` for selected rows. Use `--focus` for keyboard outlines.
+
+Reuse `Button`, `ButtonLink`, `Card`, `SegmentedButtons` and `TextField` from `frontend/app/components/ui`. For compact controls, tables and disclosures, use semantic HTML with the shared styles in `style.css` and `ui-panel.css`. Keep workspace layouts in CSS Modules. Preserve compact list rows, list virtualization, access checks and localized validation messages.
+
+Check both themes at desktop and mobile widths. Verify that long labels wrap, details remain readable and keyboard focus stays visible. Check that **Cancel** and Escape dismiss dialogs without saving and return focus to the control that opened them.
+
 - Use a native button for actions such as **Copy code** or **Save**. Give it a visible boundary or fill so the action is recognizable before hover.
 - Give enabled destructive buttons such as **Delete** a solid 1 px border in the theme’s danger color, visible at rest and on hover. Keep the keyboard focus outline separate from the border.
 - Before permanently deleting saved user data, identify the item and ask for explicit confirmation. Put initial keyboard focus on **Cancel**. Cancel and Escape must leave the item intact.
 - Use a link with an `href` for navigation. Underline links within text by default, including links in rendered Markdown. Keep the underline visible on touch screens.
 - A navigation group such as the project menu can use a consistent row or tab treatment in place of underlines. Make each destination recognizable before hover and mark the current page with a visible indicator and `aria-current="page"`.
 - Keep headings, labels and metadata such as a requirement version or indexing status visually distinct from controls. Reserve the button treatment and pointer cursor for interactive elements.
-- Use native `details` and `summary` for expandable sections. The shared stylesheet supplies their frame, spacing and summary styling. Keep the native disclosure marker and keyboard interaction.
+- Use `Group` from `frontend/app/components` when a section should remember its state. For a section that manages its own state, put `GroupSummary` first in `<details className="data-group">`. The whole header toggles with a click, Enter or Space. Keep links and action buttons in the body.
+- Place related sections next to one another for a shared surface with thin dividers. Choose an `icon` for the topic. Use `badge` for a known status or count, with `tone="success"` for a completed action and `tone="error"` for a failure. Keep the text label for both themes. Show details in two columns when space permits and let long labels wrap on smaller screens.
+- For lazy lists, omit the count until the first response. For example, `25+` means that 25 distinct cases have loaded and another page is available. Clear a cached badge when its data changes. In requirement details, the history badge shows the current text version and the classification status appears once in the header.
 - Give keyboard focus a visible outline in both themes. A focused navigation link must remain distinguishable from the current page.
 
 ## Test cases
@@ -668,9 +683,10 @@ operating system's reduced-motion setting.
 ## Keeping two open clients current (SSE, MVP 5)
 
 The Go server provides an authenticated `GET /events`. Next.js forwards the stream
-through same-origin `/api/events`, keeping the token on the server only. The
-interface remains a local single-user application; this does not replace full
-authentication for internet deployment. URLs contain no tokens.
+through same-origin `/api/events`, keeping the token on the server only.
+In gateway mode the backend filters project events by current membership
+and checks for permission changes while the connection stays open.
+URLs contain no tokens.
 The browser requests the long-lived event stream at low priority so it can load the page first.
 
 PostgreSQL migration 002 creates a `cache_events` journal and triggers on projects
@@ -683,8 +699,8 @@ before commit so polling cannot skip an event from an earlier, still-uncommitted
 transaction. This is an intentional throughput limitation of the local MVP.
 
 GraphQL responses contain `extensions.cacheTags`; `cache.invalidate` events send
-`{schemaVersion:1,keys:[...]}`. Tags are `projects`, `project:<id>`, and
-`project:<id>:requirements`. For now, `projects` is a conservative shared
+`{schemaVersion:1,keys:[...]}`. Tags include `projects`, `project:<id>`,
+`project:<id>:requirements`, `access` and `directory`. For now, `projects` is a conservative shared
 workspace-level dependency. Each workspace has its own event stream. The client
 cache tracks invalidation generations and repeats a read if an event arrives while
 a request is in flight; repeated event IDs are safe.
@@ -692,8 +708,8 @@ If the last subscriber disconnects during the 50 ms notification window, the cli
 marks affected retained lists stale so they refresh when reopened.
 
 History is limited to the latest 1000 events. `Last-Event-ID` is an opaque cursor;
-unknown, foreign, or deleted cursors cause `cache.reset`. The first connection also
-triggers reconciliation. The client reloads data while preserving unsaved input.
+unknown, foreign, or deleted cursors cause `cache.reset`. After SSR the first connection resumes from the snapshot cursor.
+A missing cursor triggers reconciliation. The client reloads data while preserving unsaved input.
 The stream checks for new rows every 300 ms and sends a heartbeat every 15 seconds;
 after disconnection the client reconnects with exponential backoff up to 30 seconds.
 Offline/online recovery uses the same mechanism. `resetSession()` clears the cache

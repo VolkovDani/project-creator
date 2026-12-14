@@ -24,8 +24,26 @@ mutation DeleteTerm($projectId: ID!, $id: ID!, $version: Int!) {
 query GlossaryTermPages($projectId: ID!, $search: String!, $after: String) {
  glossaryTermsConnection(projectId:$projectId,search:$search,after:$after,first:20){items{...GlossaryFields} pageInfo{endCursor hasNextPage}}
 }
-query GlossaryCandidatePages($projectId: ID!, $after: String) {
- glossaryCandidatesConnection(projectId:$projectId,after:$after,first:20){items{name abbreviation sourceId sourceVersion before after beforeTruncated afterTruncated start end} pageInfo{endCursor hasNextPage}}
+fragment GlossaryOccurrenceFields on GlossaryOccurrence {
+  id text sourceId sourceVersion start end before after beforeTruncated afterTruncated
+}
+query GlossaryCandidatePages($projectId: ID!, $after: String, $termId: ID) {
+  glossaryCandidatesConnection(projectId:$projectId,termId:$termId,after:$after,first:20) {
+    items {
+      id kind status termId termVersion name abbreviation spelling base rule relatedName
+      sourceId sourceVersion before after beforeTruncated afterTruncated start end
+      occurrenceCount occurrences { ...GlossaryOccurrenceFields } pageInfo { endCursor hasNextPage }
+    }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+query GlossaryOccurrencePages($projectId: ID!, $findingId: ID!, $after: String) {
+  glossaryOccurrences(projectId:$projectId,findingId:$findingId,after:$after,first:20) {
+    items { ...GlossaryOccurrenceFields } pageInfo { endCursor hasNextPage }
+  }
+}
+mutation ReviewGlossaryForm($input: ReviewGlossaryFormInput!) {
+  reviewGlossaryForm(input:$input) { saved fieldErrors { path code messageKey params { key value } } }
 }
 query GlossaryMentions($projectId: ID!, $termId: ID!, $after: String) {
  glossaryMentions(projectId:$projectId,termId:$termId,first:20,after:$after){items{id text version} pageInfo{endCursor hasNextPage}}

@@ -518,3 +518,106 @@ func TestLostLockDoesNotOverlapAnotherServiceDuringProviderTeardown(t *testing.T
 		t.Fatal(secondDone, maximum.Load())
 	}
 }
+
+func TestHeartbeatDuringFinalization(t *testing.T) {
+	db, retriever, _ := analysisDB(t)
+	ready(t, retriever)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Hold finalization after it has replaced the in-memory run and locked the
+	// row. Mark the final lease so a late renewal is visible after commit.
+	if _, err := db.ExecContext(ctx, `
+		CREATE FUNCTION pause_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			PERFORM pg_advisory_xact_lock(421);
+			NEW.lease_until := 'infinity';
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER pause_completion BEFORE UPDATE ON analysis_runs
+		FOR EACH ROW WHEN (NEW.status='completed') EXECUTE FUNCTION pause_completion()`); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	var pid int
+	if err := gate.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM pg_advisory_xact_lock(421)`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	runID, done := startHeartbeatWorker(t, ctx, db, retriever, &fakeGenerator{profile: "gen-a"})
+	for {
+		var blocked bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM pg_stat_activity f, pg_stat_activity h
+			WHERE f.datname=current_database() AND h.datname=current_database()
+			AND $1=ANY(pg_blocking_pids(f.pid)) AND f.pid=ANY(pg_blocking_pids(h.pid))
+		)`, pid).Scan(&blocked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case <-done:
+			t.Fatal("worker exited before heartbeat blocked on completion")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("worker failed to finish", ctx.Err())
+	}
+	var intact bool
+	if err := db.QueryRowContext(ctx, `SELECT status='completed' AND lease_until='infinity' FROM analysis_runs WHERE id=$1`, runID).Scan(&intact); err != nil || !intact {
+		t.Fatalf("completed run lost its final lease: %v", err)
+	}
+}
+
+func TestHeartbeatStopsAfterReassignment(t *testing.T) {
+	db, retriever, _ := analysisDB(t)
+	ready(t, retriever)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	gen := &fakeGenerator{profile: "gen-a", started: make(chan struct{}, 1), release: make(chan struct{})}
+	runID, done := startHeartbeatWorker(t, ctx, db, retriever, gen)
+	waitSignal(t, gen.started)
+	if _, err := db.ExecContext(ctx, `UPDATE analysis_runs SET worker_id='new-owner', lease_until='infinity' WHERE id=$1`, runID); err != nil {
+		t.Fatal(err)
+	}
+	// The generator can return only when the old heartbeat cancels its context.
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("previous worker did not stop after reassignment", ctx.Err())
+	}
+	var intact bool
+	if err := db.QueryRowContext(ctx, `SELECT status='running' AND worker_id='new-owner' AND lease_until='infinity' FROM analysis_runs WHERE id=$1`, runID).Scan(&intact); err != nil || !intact {
+		t.Fatalf("previous worker changed the reassigned lease: %v", err)
+	}
+}
+
+func startHeartbeatWorker(t *testing.T, ctx context.Context, db *sql.DB, retriever *rag.Service, gen Generator) (string, <-chan struct{}) {
+	t.Helper()
+	service := &Service{
+		ctx: ctx, db: db, workspaces: []string{"a"}, workers: make(map[string]context.CancelFunc),
+		generator: gen, retriever: retriever, embeddingProfile: "embed-a",
+		heartbeatInterval: 5 * time.Millisecond, timeout: 10 * time.Second, preparationTimeout: 10 * time.Second,
+	}
+	run, err := service.Start(ctx, "a", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		service.workOnce()
+	}()
+	return run.ID, done
+}

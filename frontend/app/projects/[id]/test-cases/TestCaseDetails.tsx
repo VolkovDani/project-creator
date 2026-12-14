@@ -3,17 +3,19 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { clientCache, query } from '../../../../lib/client';
+import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
+import type { TestCaseError } from '../../../../lib/testCaseValidation';
 import {
   AttachProjectTestCaseDocument,
   type TestCaseCoverageInput,
   type TestCaseFieldsFragment,
-} from '../../../../lib/generated';
-import { fieldErrorMessage, type Locale, t } from '../../../../lib/i18n';
-import type { TestCaseError } from '../../../../lib/testCaseValidation';
+} from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
+import styles from './testCases.module.css';
 
 export function TestCaseDetails({
   locale,
@@ -24,6 +26,7 @@ export function TestCaseDetails({
   model: TestCaseFieldsFragment;
   attach?: TestCaseCoverageInput;
 }) {
+  const { canEdit } = useCapabilities();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -65,10 +68,14 @@ export function TestCaseDetails({
   return (
     <article className="card">
       <h3>{title}</h3>
-      <p>
-        <Link href={caseHref(projectId, { id, mode: 'edit' })}>{t(locale, 'testCases.edit')}</Link>
-      </p>
-      {attach && (
+      {canEdit && (
+        <p>
+          <Link href={caseHref(projectId, { id, mode: 'edit' })}>
+            {t(locale, 'testCases.edit')}
+          </Link>
+        </p>
+      )}
+      {canEdit && attach && (
         <>
           <p>
             <SourceLink projectId={projectId} locale={locale} source={attach} />
@@ -79,7 +86,7 @@ export function TestCaseDetails({
           <CaseErrors locale={locale} errors={errors} failed={failed} />
         </>
       )}
-      <dl>
+      <dl className={styles.fields}>
         {Object.entries({ productRole, initialState, preconditions }).map(([field, value]) => (
           <div key={field}>
             <dt>{t(locale, `testCases.${field}`)}</dt>
@@ -88,10 +95,10 @@ export function TestCaseDetails({
         ))}
       </dl>
       <h4>{t(locale, 'testCases.steps')}</h4>
-      <ol>
+      <ol className={styles.steps}>
         {model.steps.map((step) => (
           <li key={step.id}>
-            <dl>
+            <dl className={styles.fields}>
               <div>
                 <dt>{t(locale, 'testCases.action')}</dt>
                 <dd

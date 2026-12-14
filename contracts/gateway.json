@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "loginPattern": "^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$",
+  "userHeader": "X-User-ID",
+  "secretHeader": "X-Gateway-Secret"
+}

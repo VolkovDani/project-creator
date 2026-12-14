@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { indexStatus, requirementAnchor, requirementURL } from '../lib/rag.ts';
+import {
+  indexStatus,
+  mentionFromParams,
+  mentionRange,
+  requirementAnchor,
+  requirementURL,
+} from '../lib/rag.ts';
 
 test('source URLs select the project and requirement safely across pages', () => {
   assert.equal(
@@ -29,4 +35,25 @@ test('candidate links select a versioned code point range', () => {
     requirementURL('p', 'r', { sourceVersion: 2, start: 3, end: 5 }),
     '/projects/p/requirements?requirement=r&version=2&start=3&end=5#requirement-r',
   );
+});
+
+test('only the exact source revision can highlight the second mention after an emoji', () => {
+  const revision = { version: 2, text: '😀 ЭЦП и ЭЦП' };
+  const mention = { version: 2, start: 8, end: 11 };
+  assert.deepEqual(mentionRange(revision, mention), { start: 8, end: 11 });
+  assert.equal(mentionRange({ ...revision, version: 1 }, mention), undefined);
+  assert.equal(mentionRange({ ...revision, version: 3 }, mention), undefined);
+  assert.equal(mentionRange(undefined, mention), undefined);
+  assert.equal(mentionRange(revision, { ...mention, end: 12 }), undefined);
+});
+
+test('a blank or invalid offset does not become a historical source link', () => {
+  const parse = (query: string) => mentionFromParams(new URLSearchParams(query));
+  assert.deepEqual(parse('version=1&start=0&end=3'), { version: 1, start: 0, end: 3 });
+  for (const start of ['', ' ', '-1', '1.5', '0x1', '3', '4']) {
+    assert.equal(parse(`version=1&start=${start}&end=3`), undefined);
+  }
+  assert.equal(parse('version=1&end=3'), undefined);
+  assert.equal(parse('version=1'), undefined);
+  assert.equal(parse('start=0&end=3'), undefined);
 });

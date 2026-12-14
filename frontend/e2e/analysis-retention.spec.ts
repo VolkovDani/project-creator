@@ -1,18 +1,21 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { goGraphQL, goHeaders, test } from './backend';
 
 test('scheduled deletion reaches another history tab and permanent deletion clears both', async ({
   page,
   context,
   request,
 }) => {
-  const created = await request.post('/api/graphql', {
+  const created = await request.post(goGraphQL, {
+    headers: goHeaders,
     data: {
       query:
         'mutation { createProject(input: { name: "History retention", goal: "Review analyses", description: "" }) { project { id } } }',
     },
   });
   const project = (await created.json()).data.createProject.project.id;
-  const started = await request.post('/api/graphql', {
+  const started = await request.post(goGraphQL, {
+    headers: goHeaders,
     data: {
       query: 'mutation($id: ID!) { startProjectAnalysis(projectId: $id, mode: "all") { id } }',
       variables: { id: project },

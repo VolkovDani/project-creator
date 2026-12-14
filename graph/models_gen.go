@@ -3,6 +3,93 @@ package graph
 
 import graphql "github.com/graph-gophers/graphql-go"
 
+type GitLabGrant struct {
+	User   string
+	Access string
+}
+type GitLabBinding struct {
+	Source string
+	Name   string
+	Url    string
+	Access string
+	Grants []*GitLabGrant
+}
+type GitLabIssue struct {
+	Issue string
+	Title string
+	Url   string
+}
+type GitLabIssuePage struct {
+	Items    []*GitLabIssue
+	Warning  string
+	PageInfo *PageInfo
+}
+type GitLabReviewPage struct {
+	Admin       bool
+	CanPublish  bool
+	Bindings    []*GitLabBinding
+	Users       []string
+	ReviewUsers []string
+	Warning     string
+	Configured  bool
+	Sources     []string
+	Schedule    string
+	Status      string
+	LastRun     string
+	Checked     int32
+	Failed      int32
+	Created     int32
+	Items       []*GitLabReview
+	PageInfo    *PageInfo
+}
+type GitLabReview struct {
+	CanDecide   bool
+	CommentUrl  string
+	CommentText string
+	ID          graphql.ID
+	Issue       string
+	Title       string
+	Url         string
+	CheckedAt   string
+	UpdatedAt   string
+	Verdict     string
+	Question    string
+	Conflicts   []*GitLabConflict
+	Proposals   []*GitLabProposal
+}
+type GitLabConflict struct {
+	RequirementId    graphql.ID
+	Identifier       string
+	Version          int32
+	RequirementQuote string
+	Explanation      string
+	Quote            string
+	Url              string
+}
+type GitLabProposal struct {
+	ID            graphql.ID
+	Status        string
+	Text          string
+	Quote         string
+	Url           string
+	Question      string
+	RequirementId *graphql.ID
+}
+type GitLabSelectionInput struct {
+	Issues []string
+}
+type GitLabDecisionInput struct {
+	ProjectId     graphql.ID
+	ReviewId      graphql.ID
+	ProposalId    graphql.ID
+	Decision      string
+	Text          *string
+	RequirementId *graphql.ID
+}
+type GitLabAction struct {
+	Status      string
+	FieldErrors []*FieldError
+}
 type TestCaseImpactCase struct {
 	ID    graphql.ID
 	Title string
@@ -125,6 +212,8 @@ type ChatModelLimitPayload struct {
 	FieldErrors []*FieldError
 }
 type Project struct {
+	Role        string
+	Archived    bool
 	ID          graphql.ID
 	Name        string
 	Goal        string
@@ -317,6 +406,8 @@ type GlossaryMentionPage struct {
 	PageInfo *PageInfo
 }
 type ExplainClassificationInput struct {
+	RequestId          *string
+	Cancel             *bool
 	ProjectId          graphql.ID
 	RequirementId      graphql.ID
 	TextVersion        int32
@@ -603,6 +694,95 @@ type EffectiveRequirementRevisionPayload struct {
 	Source      *TestCaseSource
 	FieldErrors []*FieldError
 }
+type ProjectArchivePreview struct {
+	ProjectId graphql.ID
+	Archived  bool
+	Pending   int32
+	Active    int32
+}
+type CurrentAccess struct {
+	Login             string
+	Gateway           bool
+	SystemAdmin       bool
+	CanCreateProjects bool
+	Revision          string
+}
+type AccessUser struct {
+	Login             string
+	CanCreateProjects bool
+}
+type ProjectMember struct {
+	Login string
+	Role  string
+}
+type AccessProject struct {
+	ProjectId graphql.ID
+	Name      string
+	Archived  bool
+	Members   []*ProjectMember
+}
+type AccessMatrix struct {
+	Revision     string
+	Users        []*AccessUser
+	SystemAdmins []string
+	Projects     []*AccessProject
+}
+type AccessAuditEntry struct {
+	ProjectName   string
+	ID            graphql.ID
+	Actor         string
+	Login         string
+	ProjectId     *graphql.ID
+	Action        string
+	PreviousValue string
+	NewValue      string
+	CreatedAt     string
+}
+type AccessAuditPage struct {
+	Items    []*AccessAuditEntry
+	PageInfo *PageInfo
+}
+type ProjectRoleChangeInput struct {
+	ProjectId    graphql.ID
+	Login        string
+	PreviousRole string
+	Role         string
+}
+type AccessResult struct {
+	Status string
+}
+type GlossaryOccurrencesArgs struct {
+	ProjectId graphql.ID
+	FindingId graphql.ID
+	First     *int32
+	After     *string
+}
+type AccessMatrixArgs struct {
+	ProjectId     *graphql.ID
+	WithoutAdmins *bool
+}
+type AccessAuditArgs struct {
+	ProjectId *graphql.ID
+	First     int32
+	After     *string
+}
+type ProjectArchivePreviewArgs struct {
+	ProjectId graphql.ID
+}
+type GitLabIssuesArgs struct {
+	ProjectId graphql.ID
+	Source    *string
+	Search    *string
+	First     *int32
+	After     *string
+}
+type GitLabReviewsArgs struct {
+	ProjectId graphql.ID
+	Search    *string
+	Filter    *string
+	First     *int32
+	After     *string
+}
 type RequirementIdentifiersArgs struct {
 	ProjectId graphql.ID
 	Ids       []graphql.ID
@@ -695,6 +875,7 @@ type GlossaryTermsConnectionArgs struct {
 }
 type GlossaryCandidatesConnectionArgs struct {
 	ProjectId graphql.ID
+	TermId    *graphql.ID
 	First     *int32
 	After     *string
 }
@@ -814,8 +995,56 @@ type ProjectsArgs struct {
 	Offset int32
 }
 type ProjectsConnectionArgs struct {
-	First *int32
-	After *string
+	First    *int32
+	After    *string
+	Archived *bool
+}
+type ReviewGlossaryFormArgs struct {
+	Input ReviewGlossaryFormInput
+}
+type UpdateProjectArgs struct {
+	ProjectId graphql.ID
+	Input     ProjectInput
+}
+type ChangeProjectRolesArgs struct {
+	Changes  []ProjectRoleChangeInput
+	Revision string
+}
+type SetProjectCreationArgs struct {
+	Login    string
+	Allowed  bool
+	Revision string
+}
+type LeaveProjectArgs struct {
+	ProjectId graphql.ID
+	Revision  string
+}
+type ArchiveProjectArgs struct {
+	ProjectId graphql.ID
+}
+type RestoreProjectArgs struct {
+	ProjectId graphql.ID
+}
+type ChangeGitLabSourceArgs struct {
+	ProjectId graphql.ID
+	Source    string
+	Action    string
+	User      *string
+	Access    *string
+}
+type PublishGitLabCommentArgs struct {
+	ProjectId graphql.ID
+	ReviewId  graphql.ID
+	Text      string
+	Confirmed bool
+}
+type StartGitLabReviewArgs struct {
+	ProjectId graphql.ID
+	Issue     *string
+	Selection *GitLabSelectionInput
+}
+type DecideGitLabProposalArgs struct {
+	Input GitLabDecisionInput
 }
 type SetRequirementIdentifierArgs struct {
 	Input SetRequirementIdentifierInput
@@ -1197,17 +1426,60 @@ type GlossaryCandidatePage struct {
 	Items   []*GlossaryCandidate
 	HasMore bool
 }
-type GlossaryCandidate struct {
+type GlossaryOccurrence struct {
+	ID              graphql.ID
 	SourceId        graphql.ID
 	SourceVersion   int32
-	Name            string
-	Abbreviation    string
+	Start           int32
+	End             int32
+	Text            string
 	Before          string
 	After           string
 	BeforeTruncated bool
 	AfterTruncated  bool
+}
+type GlossaryOccurrencePage struct {
+	Items    []*GlossaryOccurrence
+	PageInfo *PageInfo
+}
+type GlossaryCandidate struct {
+	ID              graphql.ID
+	Kind            string
+	Status          string
+	TermId          graphql.ID
+	TermVersion     int32
+	Name            string
+	Abbreviation    string
+	Spelling        string
+	Base            string
+	Rule            string
+	RelatedName     string
+	OccurrenceCount int32
+	Occurrences     []*GlossaryOccurrence
+	PageInfo        *PageInfo
+	SourceId        graphql.ID
+	SourceVersion   int32
 	Start           int32
 	End             int32
+	Before          string
+	After           string
+	BeforeTruncated bool
+	AfterTruncated  bool
+}
+type ReviewGlossaryFormInput struct {
+	ProjectId     graphql.ID
+	FindingId     graphql.ID
+	TermId        graphql.ID
+	TermVersion   int32
+	Action        string
+	SourceId      *graphql.ID
+	SourceVersion *int32
+	Start         *int32
+	End           *int32
+}
+type ReviewGlossaryFormPayload struct {
+	Saved       bool
+	FieldErrors []*FieldError
 }
 type RequirementGlossary struct {
 	Version    int32

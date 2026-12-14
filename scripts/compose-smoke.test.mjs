@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 
@@ -25,7 +26,13 @@ import assert from 'node:assert/strict';
 const mode = process.env.SMOKE_TEST_MODE;
 let clock = 0, starts = 0, polls = 0;
 Object.defineProperty(globalThis, 'performance', {value: {now: () => clock}});
-childProcess.execFileSync = () => Buffer.from('fixture');
+childProcess.execFileSync = (file, args, options) => {
+  assert.equal(file, 'docker');
+  if (!args.includes('exec')) return Buffer.from('fixture');
+  assert.deepEqual(args.slice(args.indexOf('exec'), -1), ['exec', '-T', 'frontend', 'bun', '-e']);
+  assert.ok(!args.join(' ').includes('Synthetic smoke data only.'));
+  return JSON.stringify(graphql(JSON.parse(options.input)));
+};
 timers.setTimeout = async milliseconds => { clock += (mode === 'timeout' || mode === 'index-timeout') ? 2_700_001 : milliseconds; };
 syncBuiltinESMExports();
 const requirements = [];
@@ -36,8 +43,13 @@ function analysis(status = 'completed') {
       rightVersion: 1, verdict: 'collision', explanation: 'Synthetic explanation.'}] : []};
 }
 globalThis.fetch = async (_url, options) => {
-  if (!options?.body) return {status: 200, text: async () => '<html></html>'};
-  const {query, variables} = JSON.parse(options.body);
+  if (options?.body) {
+    console.error('Unexpected browser GraphQL request');
+    process.exit(1);
+  }
+  return {status: 200, text: async () => '<html></html>'};
+};
+function graphql({query, variables}) {
   let data;
   if (query.includes('startProjectAnalysis(')) {
     starts++;
@@ -71,8 +83,8 @@ globalThis.fetch = async (_url, options) => {
   } else if (query.includes('projects(')) {
     data = {projects: []};
   } else throw new Error('Unexpected diagnostic operation: '+query);
-  return {status: 200, json: async () => ({data})};
-};
+  return {data};
+}
 process.on('exit', () => console.log('FIXTURE_COUNTS '+JSON.stringify({starts, polls})));
 `;
 function asyncSmoke(mode) {
@@ -124,4 +136,29 @@ test('container smoke stops before analysis when indexing remains pending past i
   const result = asyncSmoke('index-timeout');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Indexing timed out for r1/);
+});
+
+test('the Compose client uses server credentials and refuses redirects and unauthenticated calls', () => {
+  const client = readFileSync(new URL('../runtime/setup/graphql.mjs', import.meta.url), 'utf8');
+  const input = JSON.stringify({query: '{projects{id}}', variables: {}, timeout: 5000});
+  const env = {PROJECT_CREATOR_GRAPHQL_URL: 'http://backend:8080/graphql', PROJECT_CREATOR_TOKEN: 'synthetic-token'};
+  const stub = `
+    import assert from 'node:assert/strict';
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'http://backend:8080/graphql');
+      assert.equal(options.headers.authorization, 'Bearer synthetic-token');
+      assert.equal(options.method, 'POST');
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.deepEqual(JSON.parse(options.body), {query: '{projects{id}}', variables: {}});
+      return Response.json({data: {projects: []}});
+    };
+  `;
+  const run = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', stub + client], {input, env, encoding: 'utf8'});
+  const success = run(env);
+  assert.equal(success.status, 0, success.stderr);
+  assert.deepEqual(JSON.parse(success.stdout), {data: {projects: []}});
+  const rejected = run({...env, PROJECT_CREATOR_TOKEN: ''});
+  assert.notEqual(rejected.status, 0);
+  assert.equal(rejected.stdout + rejected.stderr, '');
 });

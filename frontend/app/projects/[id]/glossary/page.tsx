@@ -1,23 +1,20 @@
 'use client';
-import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { query } from '../../../../lib/client';
-import {
-  GlossaryCandidatePagesDocument,
-  GlossaryTermPagesDocument,
-} from '../../../../lib/generated';
 import { t } from '../../../../lib/i18n';
-import { requirementURL } from '../../../../lib/rag';
+import { GlossaryTermPagesDocument } from '../../../../lib/ui';
+import { useCapabilities } from '../../../components/Access';
 import { DesignIcon } from '../../../components/DesignIcon';
 import Group from '../../../components/Group';
+import { GroupSummary } from '../../../components/GroupSummary';
 import rowStyles from '../../../components/RecordIcons.module.css';
 import GlossaryEditor, { type GlossaryDraft } from '../GlossaryEditor';
 import { useProject } from '../ProjectShell';
 import layout from '../requirements/requirements.module.css';
 import { useNarrowWorkspace } from '../useNarrowWorkspace';
-import CandidateExcerpt from './CandidateExcerpt';
 import { GlossaryDetails } from './GlossaryDetails';
-import { GlossaryListRows, GlossaryListView, useGlossaryList } from './GlossaryListView';
+import GlossaryFindings from './GlossaryFindings';
+import { GlossaryListRows, useGlossaryList } from './GlossaryListView';
 import styles from './glossary.module.css';
 
 export default function GlossaryPage() {
@@ -27,6 +24,7 @@ export default function GlossaryPage() {
 
 function Glossary() {
   const { project, locale } = useProject();
+  const { canEdit } = useCapabilities();
   const projectId = project.id;
   const tag = `project:${projectId}:glossary`;
   const reqTag = `project:${projectId}:requirements`;
@@ -38,34 +36,24 @@ function Glossary() {
   const searchInput = useRef<HTMLInputElement>(null);
   const load = useCallback(
     async (after: string | null) =>
-      (await query(GlossaryTermPagesDocument, { projectId, search, after }, { tags: [tag] }))
-        .glossaryTermsConnection,
-    [projectId, search, tag],
-  );
-  const scan = useCallback(
-    async (after: string | null) => {
-      const page = (
-        await query(GlossaryCandidatePagesDocument, { projectId, after }, { tags: [tag, reqTag] })
-      ).glossaryCandidatesConnection;
-      return {
-        ...page,
-        items: page.items.map((item) => ({
-          ...item,
-          id: JSON.stringify([item.sourceId, item.name, item.abbreviation]),
-        })),
-      };
-    },
-    [projectId, tag, reqTag],
+      (
+        await query(
+          GlossaryTermPagesDocument,
+          { projectId, search, after },
+          { tags: [tag, reqTag] },
+        )
+      ).glossaryTermsConnection,
+    [projectId, search, tag, reqTag],
   );
   const identity = JSON.stringify(['glossary', projectId, search]);
-  const terms = useGlossaryList({ identity, tags: [tag], load });
+  const terms = useGlossaryList({ identity, tags: [tag, reqTag], load });
   const selected = terms.rows.find((term) => term.id === selectedId);
 
   return (
     <div className={layout.layout}>
       <nav className={layout.contents} aria-label={t(locale, 'ui.onThisPage')}>
-        <details open>
-          <summary>{t(locale, 'ui.onThisPage')}</summary>
+        <details className="data-group" open>
+          <GroupSummary icon="summary">{t(locale, 'ui.onThisPage')}</GroupSummary>
           <a href="#glossary-search">{t(locale, 'glossary.search')}</a>
           <a href="#glossary-concepts">{t(locale, 'glossary.concepts')}</a>
           <a href="#glossary-candidates">{t(locale, 'glossary.candidates')}</a>
@@ -74,9 +62,11 @@ function Glossary() {
       <section aria-labelledby="glossary-heading">
         <div className={layout.heading}>
           <h2 id="glossary-heading">{t(locale, 'nav.glossary')}</h2>
-          <button type="button" className="primary-action" onClick={() => setDraft({ name: '' })}>
-            {t(locale, 'glossary.new')}
-          </button>
+          {canEdit && (
+            <button type="button" className="primary-action" onClick={() => setDraft({ name: '' })}>
+              {t(locale, 'glossary.new')}
+            </button>
+          )}
         </div>
         <label className={styles.search}>
           {t(locale, 'glossary.search')}
@@ -97,6 +87,7 @@ function Glossary() {
         <div className={layout.workspace}>
           <div className={layout.listPane}>
             <Group
+              icon="glossary"
               id={`${projectId}:glossary:concepts`}
               anchorId="glossary-concepts"
               title={t(locale, 'glossary.concepts')}
@@ -144,35 +135,14 @@ function Glossary() {
           )}
         </div>
         <Group
+          icon="glossary"
           id={`${projectId}:glossary:candidates`}
           anchorId="glossary-candidates"
           title={t(locale, 'glossary.candidates')}
         >
-          <GlossaryListView
-            locale={locale}
-            identity={JSON.stringify(['glossaryCandidates', projectId])}
-            tags={[reqTag, tag]}
-            load={scan}
-            empty={t(locale, 'glossary.noCandidates')}
-            render={(c) => (
-              <article className="card" key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ name: c.name, variant: c.abbreviation, candidate: c })}
-                >
-                  {c.name ? `${c.name} (${c.abbreviation})` : c.abbreviation}
-                </button>
-                <p className="user-content">
-                  <CandidateExcerpt candidate={c} />
-                </p>
-                <Link href={requirementURL(projectId, c.sourceId, c)}>
-                  {t(locale, 'glossary.openMention')}
-                </Link>
-              </article>
-            )}
-          />
+          <GlossaryFindings projectId={projectId} locale={locale} onDraft={setDraft} />
         </Group>
-        {draft && (
+        {canEdit && draft && (
           <GlossaryEditor
             draft={draft}
             projectId={projectId}

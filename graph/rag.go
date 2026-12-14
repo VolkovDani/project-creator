@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/VolkovDani/project-creator/internal/joblease"
 	"github.com/VolkovDani/project-creator/internal/rag"
 	graphql "github.com/graph-gophers/graphql-go"
 )
@@ -71,6 +72,11 @@ func (r *Resolver) SearchRequirements(ctx context.Context, args SearchRequiremen
 	if err := consume(ctx); err != nil {
 		return nil, err
 	}
+	ctx, stop, allowed := joblease.Project(ctx, r.DB, workspace(ctx), string(args.ProjectId), true)
+	if !allowed {
+		return nil, errors.New("search unavailable")
+	}
+	defer stop()
 	hits, err := r.RAG.Search(ctx, workspace(ctx), string(args.ProjectId), args.Text, int(args.Limit))
 	if err != nil {
 		return nil, errors.New("search unavailable")

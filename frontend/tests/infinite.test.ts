@@ -155,3 +155,51 @@ test('offset lists use the extra row as lookahead and keep it for the next reque
     pageInfo: { endCursor: '3', hasNextPage: false },
   });
 });
+
+test('SSR seeds one page, continues its cursor and never shares server snapshots', async () => {
+  const { getInfiniteStore } = await import('../lib/infinite.ts');
+  const first = getInfiniteStore<Row>('same', ['projects'], page(['a'], 'cursor', true), true);
+  const second = getInfiniteStore<Row>('same', ['projects'], page(['b'], null), true);
+  assert.deepEqual(first.snapshot().rows, [{ id: 'a' }]);
+  assert.deepEqual(second.snapshot().rows, [{ id: 'b' }]);
+  const calls: Array<string | null> = [];
+  const load = async (after: string | null) => {
+    calls.push(after);
+    return page(['c'], null);
+  };
+  await first.loadFirst(load);
+  await first.loadMore(load);
+  assert.deepEqual(calls, ['cursor']);
+  assert.deepEqual(first.snapshot().rows, [{ id: 'a' }, { id: 'c' }]);
+  const failed = getInfiniteStore<Row>('same', ['projects'], null, true);
+  assert.equal(failed.snapshot().error, true);
+  await failed.retry(load);
+  assert.deepEqual(failed.snapshot().rows, [{ id: 'c' }]);
+});
+
+test('a failed or newly authorized navigation cannot reuse an inactive private list', async () => {
+  const { getInfiniteStore } = await import('../lib/infinite.ts');
+  const get = (initial: ReturnType<typeof page> | null) =>
+    getInfiniteStore<Row>('session-list', ['projects'], initial);
+  const old = get(page(['private'], null));
+  assert.equal(old.snapshot().loaded, true);
+  const denied = get(null);
+  assert.deepEqual(denied.snapshot().rows, []);
+  assert.equal(denied.snapshot().error, true);
+  const fresh = get(page(['new'], null));
+  assert.deepEqual(fresh.snapshot().rows, [{ id: 'new' }]);
+});
+
+test('remounting after access revocation cannot restore the same SSR snapshot', async () => {
+  const { getInfiniteStore } = await import('../lib/infinite.ts');
+  const { rejectClientSession } = await import('../lib/client.ts');
+  const seed = page(['private'], null);
+  const get = (initial: typeof seed) =>
+    getInfiniteStore<Row>('revoked-list', ['projects'], initial);
+  const old = get(seed);
+  assert.equal(old.snapshot().loaded, true);
+  rejectClientSession();
+  assert.deepEqual(old.snapshot().rows, []);
+  assert.deepEqual(get(seed).snapshot().rows, []);
+  assert.deepEqual(get(page(['new'], null)).snapshot().rows, [{ id: 'new' }]);
+});

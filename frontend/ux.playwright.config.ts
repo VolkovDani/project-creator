@@ -1,13 +1,17 @@
 import { defineConfig } from '@playwright/test';
+import { nextBackend } from './e2e/backend-env';
 
 // Deterministic browser regressions: every API/model response is intercepted.
 export default defineConfig({
   testDir: './e2e',
   testMatch: [
+    'ssr.spec.ts',
     'ux.spec.ts',
+    'access.spec.ts',
     'analysis.spec.ts',
     'analysis-live.spec.ts',
     'external-proposals.spec.ts',
+    'gitlab.spec.ts',
     'classification.spec.ts',
     'rag.spec.ts',
     'summaries.spec.ts',
@@ -31,7 +35,9 @@ export default defineConfig({
       name: 'narrow',
       testMatch: [
         'ux.spec.ts',
+        'access.spec.ts',
         'external-proposals.spec.ts',
+        'gitlab.spec.ts',
         'chat-model-limits.spec.ts',
         'test-cases.spec.ts',
         'test-case-impact.spec.ts',
@@ -40,8 +46,9 @@ export default defineConfig({
     },
   ],
   webServer: {
+    env: nextBackend,
     command: 'bun run start -- -p 3101',
-    url: 'http://127.0.0.1:3101',
+    url: 'http://127.0.0.1:3101/favicon.ico',
     reuseExistingServer: false,
     timeout: 120000,
   },

@@ -1,5 +1,6 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { ChatModelLimitFieldsFragment } from '../lib/generated';
+import { mockBackend, test } from './backend';
 
 const overview = '/projects/demo/technical';
 const url = `${overview}/token-limits`;
@@ -69,8 +70,8 @@ async function mockSettings(
       );
     };
   });
-  await page.route('**/api/graphql', (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend((route) => {
+    const { operationName, variables } = route.payload;
     switch (operationName) {
       case 'ProjectDetail':
         return route.fulfill({

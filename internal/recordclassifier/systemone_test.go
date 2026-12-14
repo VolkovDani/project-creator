@@ -39,7 +39,7 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 				case "/api/version":
 					version := "0.40.16"
 					if change == "updated" || change == "version_mismatch" {
-						version = "0.40.18"
+						version = "0.40.21"
 					}
 					response = map[string]string{"version": version}
 				case "/api/show":
@@ -113,7 +113,7 @@ func TestPinnedSingleRecordReview(t *testing.T) {
 			defer server.Close()
 			version := ""
 			if change == "updated" {
-				version = "0.40.18"
+				version = "0.40.21"
 			}
 			classifier, err := NewSystemOne(server.URL, model, "sha256:"+pin, version)
 			if err != nil {

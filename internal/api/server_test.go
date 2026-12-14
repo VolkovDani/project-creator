@@ -193,3 +193,53 @@ func TestExcessiveNestedAliasesRejected(t *testing.T) {
 		t.Fatalf("accepted: %s", w.Body.String())
 	}
 }
+
+func TestInitialReadCursorPrecedesChangesAndIsWorkspaceScoped(t *testing.T) {
+	s, err := New(testDatabase(t), map[string]string{"token-a": "a", "token-b": "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	appendEvent(t, s.db, "before", "a")
+	appendEvent(t, s.db, "other", "b")
+	req := httptest.NewRequest(http.MethodPost, "/graphql", bytes.NewBufferString(`{"query":"{ projects(limit:1,offset:0){id} }"}`))
+	req.Header.Set("Authorization", "Bearer token-a")
+	req.Header.Set("X-Project-Creator-Snapshot", "1")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	if got := w.Header().Get("X-Project-Creator-Event-ID"); got != "before" {
+		t.Fatalf("cursor = %q, want before", got)
+	}
+}
+
+func TestInitialReadResumesEmptyWorkspaceAndReconcilesAfterRetention(t *testing.T) {
+	s, err := New(testDatabase(t), map[string]string{"token-a": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	appendEvent(t, s.db, "other", "b")
+	req := httptest.NewRequest(http.MethodPost, "/graphql", bytes.NewBufferString(`{"query":"{ projects(limit:1,offset:0){id} }"}`))
+	req.Header.Set("Authorization", "Bearer token-a")
+	req.Header.Set("X-Project-Creator-Snapshot", "1")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	cursor := eventCursor{id: w.Header().Get("X-Project-Creator-Event-ID")}
+	batch, err := readEventBatch(req.Context(), s.db, "a", cursor)
+	if err != nil || batch.reset || !batch.cursor.initialized || len(batch.events) != 0 {
+		t.Fatalf("unchanged empty workspace: %+v %v", batch, err)
+	}
+	appendEvent(t, s.db, "first", "a")
+	batch, err = readEventBatch(req.Context(), s.db, "a", cursor)
+	if err != nil || batch.reset || len(batch.events) != 1 || batch.events[0].id != "first" {
+		t.Fatalf("changed during hydration: %+v %v", batch, err)
+	}
+	// The global retention window can remove every event from a quiet workspace.
+	if _, err = s.db.Exec("DELETE FROM cache_events WHERE workspace='a'"); err != nil {
+		t.Fatal(err)
+	}
+	batch, err = readEventBatch(req.Context(), s.db, "a", cursor)
+	if err != nil || !batch.reset || batch.cursor.id != "" {
+		t.Fatalf("expired cursor: %+v %v", batch, err)
+	}
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { AnalysisChannel } from './analysisLive.ts';
 import { type AnalysisSnapshot, parseAnalysisSnapshot } from './analysisSnapshot.ts';
 import {
@@ -216,6 +216,26 @@ async function stream(signal: AbortSignal) {
       const decoder = new TextDecoder();
       const parser = new SSEParser((frame) => {
         if (session !== clientSessionVersion()) return;
+        if (frame.event === 'access.changed') {
+          cursor = undefined;
+          clearUpdates();
+          clearClientSession();
+          // Drop the Next.js router cache too, including prefetched server data.
+          const removed: unknown = JSON.parse(frame.data);
+          const home = publicPath('/');
+          const lost =
+            Array.isArray(removed) &&
+            removed.some(
+              (id) =>
+                typeof id === 'string' &&
+                (location.pathname + '/').startsWith(
+                  publicPath('/projects/' + encodeURIComponent(id) + '/'),
+                ),
+            );
+          if (lost) location.replace(home);
+          else location.reload();
+          return;
+        }
         if (frame.event === 'process_graph.progress') {
           let progress: ReturnType<typeof parseProcessGraphProgress>;
           try {
@@ -284,7 +304,11 @@ async function stream(signal: AbortSignal) {
     if (!signal.aborted) await wait(retryDelay(attempt++), signal);
   }
 }
-export function connectLive() {
+export const InitialCursor = createContext<string | undefined>(undefined);
+
+export function connectLive(initialCursor?: string) {
+  // A reconnect must resume the most recently acknowledged event.
+  if (!controller && !cursor) cursor = initialCursor;
   users++;
   if (!controller) {
     controller = new AbortController();
@@ -302,6 +326,7 @@ export function connectLive() {
   };
 }
 export function useInvalidation(tags: string[], reload: () => void, clear: () => void) {
+  const initialCursor = useContext(InitialCursor);
   const callbacks = useRef({ reload, clear });
   callbacks.current = { reload, clear };
   const key = JSON.stringify(tags);
@@ -310,12 +335,12 @@ export function useInvalidation(tags: string[], reload: () => void, clear: () =>
       if (reset) callbacks.current.clear();
       callbacks.current.reload();
     });
-    const disconnect = connectLive();
+    const disconnect = connectLive(initialCursor);
     return () => {
       stop();
       disconnect();
     };
-  }, [key]);
+  }, [key, initialCursor]);
 }
 // Call when a future authenticated session changes; no old-session cache or cursor survives.
 export function resetSession() {
@@ -348,6 +373,7 @@ export function useProcessGraphProgress(
   update: ProcessGraphListener['update'],
   reconnect: ProcessGraphListener['reconnect'],
 ) {
+  const initialCursor = useContext(InitialCursor);
   const callbacks = useRef({ update, reconnect });
   callbacks.current = { update, reconnect };
   useEffect(() => {
@@ -361,11 +387,11 @@ export function useProcessGraphProgress(
     const listeners = processGraphListeners.get(projectId) ?? new Set<ProcessGraphListener>();
     processGraphListeners.set(projectId, listeners);
     listeners.add(listener);
-    const disconnect = connectLive();
+    const disconnect = connectLive(initialCursor);
     return () => {
       listeners.delete(listener);
       if (!listeners.size) processGraphListeners.delete(projectId);
       disconnect();
     };
-  }, [projectId, sourceTags]);
+  }, [projectId, sourceTags, initialCursor]);
 }

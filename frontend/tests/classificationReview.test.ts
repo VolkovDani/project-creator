@@ -108,3 +108,17 @@ test('bulk-eligible labels must both be known current model suggestions', async 
     assert.equal(eligibleSuggestion({ ...entry, ...change }, 3), false);
   }
 });
+
+test('assessment polling stops on the first terminal status or cancellation', async () => {
+  const { pollAssessment } = await import('../lib/classificationReview.ts');
+  const controller = new AbortController();
+  let calls = 0;
+  const fetchStatus = async () => ({ status: ++calls === 1 ? 'pending' : 'invalid_output' });
+  assert.equal((await pollAssessment(fetchStatus, controller.signal, 1)).status, 'invalid_output');
+  assert.equal(calls, 2);
+  calls = 0;
+  const pending = pollAssessment(fetchStatus, controller.signal, 50);
+  controller.abort();
+  await assert.rejects(pending);
+  assert.equal(calls, 1);
+});

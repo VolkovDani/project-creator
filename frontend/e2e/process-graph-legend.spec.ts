@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { mockBackend, test } from './backend';
 
 const labels = {
   actor: 'Участник',
@@ -14,8 +15,8 @@ test('the legend matches the diagram and relation cards in both themes', async (
   await page.route('**/api/events', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' }),
   );
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName } = route.payload;
     const data =
       operationName === 'ProjectDetail'
         ? {

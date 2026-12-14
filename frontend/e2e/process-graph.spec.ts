@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { ProcessGraphRunFieldsFragment } from '../lib/generated';
+import { mockBackend, test } from './backend';
 
 const nodes = [
   { id: 'check', kind: 'action', label: 'Проверить заявку' },
@@ -116,7 +117,6 @@ test('a graph continues in the background and restores progress and cited result
   page,
 }) => {
   const anchors: unknown[] = [];
-  const batches: unknown[] = [];
   const latestReads: unknown[] = [];
   const preparation = Promise.withResolvers<void>();
   let failNextRead = false;
@@ -148,10 +148,11 @@ test('a graph continues in the background and restores progress and cited result
   }
 
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
+    expect(operationName).not.toBe('ProcessGraphBatch');
     switch (operationName) {
       case 'RequirementIdentifiers':
         data = { requirementIdentifiers: [] };
@@ -207,10 +208,6 @@ test('a graph continues in the background and restores progress and cited result
           latestReadGate = undefined;
           await gate.promise;
         }
-        break;
-      case 'ProcessGraphBatch':
-        batches.push(variables.input);
-        data = {};
         break;
       default:
         data = { projectsConnection: { items: [], pageInfo } };
@@ -351,7 +348,7 @@ test('a graph continues in the background and restores progress and cited result
       'href',
       '/projects/demo/requirements?requirement=req-1&version=2&start=24&end=61#requirement-req-1',
     );
-    const preview = page.getByText('Просмотр Mermaid', { exact: true });
+    const preview = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
     await expect(page.getByRole('region', { name: 'Диаграмма Mermaid' })).toHaveCount(0);
     await preview.press('Enter');
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
@@ -451,7 +448,6 @@ test('a graph continues in the background and restores progress and cited result
     expect(anchors[1]).toEqual({ projectId: 'demo', termId: 'request-term' });
     expect(latestReads.length).toBeGreaterThanOrEqual(4);
     expect(latestReads).toEqual(latestReads.map(() => ({ projectId: 'demo' })));
-    expect(batches).toEqual([]);
 
     const beforeReadingReplacement = latestReads.length;
     await openOverview();
@@ -538,8 +534,8 @@ test('a requirement diagram restores its mode, cites versions, and exports its t
   let latest: ProcessGraphRunFieldsFragment | null = null;
   const inputs: unknown[] = [];
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName, variables } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName, variables } = route.payload;
     const pageInfo = { hasNextPage: false, endCursor: null };
     let data: unknown;
     switch (operationName) {
@@ -655,8 +651,8 @@ async function mockSavedGraph(
   mode: 'PROCESS' | 'REQUIREMENTS' = 'PROCESS',
 ) {
   await mockStream(page);
-  await page.route('**/api/graphql', async (route) => {
-    const { operationName } = route.request().postDataJSON();
+  mockBackend(async (route) => {
+    const { operationName } = route.payload;
     const data: Record<string, unknown> = {
       ProjectDetail: { project: { id: 'demo', name: 'Заявки', goal: '', description: '' } },
       RequirementIdentifiers: { requirementIdentifiers: [] },
@@ -697,7 +693,7 @@ test('the preview reports an empty or oversized diagram without blocking the pro
   };
   await mockSavedGraph(page, () => savedDraft);
   await page.goto('/projects/demo/process-graphs');
-  const toggle = page.getByText('Просмотр Mermaid', { exact: true });
+  const toggle = page.locator('summary').filter({ hasText: /^Просмотр Mermaid$/ });
   const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
   await toggle.press('Enter');
   await expect(
@@ -742,6 +738,10 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
       mode,
     );
     await page.goto('/projects/demo/process-graphs');
+    if (mode === 'REQUIREMENTS') {
+      await page.getByRole('button', { name: 'Тёмная тема' }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    }
     await page.getByText('Просмотр Mermaid', { exact: true }).click();
     const viewer = page.getByRole('region', { name: 'Диаграмма Mermaid' });
     const svg = viewer.locator('svg');
@@ -782,8 +782,20 @@ for (const mode of ['PROCESS', 'REQUIREMENTS'] as const) {
     await expect(viewer.getByText('Изображение скопировано.')).toBeVisible();
     const pngLabels = await page.locator('html').getAttribute('data-png-labels');
     checkLabels(JSON.parse(pngLabels ?? '[]'));
-    expect(await page.evaluate(async () => (await navigator.clipboard.read())[0]?.types)).toContain(
-      'image/png',
+    const pngBackground = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const bitmap = await createImageBitmap(await item.getType('image/png'));
+      const canvas = new OffscreenCanvas(1, 1);
+      const context = canvas.getContext('2d');
+      if (!context) throw Error('Canvas unavailable');
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    });
+    await expect(viewer.getByLabel('Область диаграммы')).toHaveCSS(
+      'background-color',
+      pngBackground,
     );
   });
 }

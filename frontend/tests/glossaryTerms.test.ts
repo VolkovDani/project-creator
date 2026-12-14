@@ -11,7 +11,7 @@ function transport() {
     Batch & { respond: (version?: number, omitted?: string[]) => void; fail: () => void }
   > = [];
   globalThis.fetch = async (_, init) => {
-    const batch = JSON.parse(String(init?.body)).variables as Batch;
+    const batch = JSON.parse(String(init?.body)) as Batch;
     return new Promise((resolve) => {
       requests.push({
         ...batch,

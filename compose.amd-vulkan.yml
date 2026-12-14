@@ -3,7 +3,7 @@
 services:
   ollama:
     profiles: !reset []
-    image: project-creator-ollama-amd-vulkan:0.40.18
+    image: project-creator-ollama-amd-vulkan:0.40.21
     pull_policy: build
     build:
       context: .

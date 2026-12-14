@@ -10,13 +10,17 @@
   gap: var(--space-control);
 }
 .trigger {
-  background: var(--surface);
+  background: var(--surface-subtle);
   border-color: var(--border);
   margin: 0;
   padding: .3rem .6rem .3rem .35rem;
   font-weight: 500;
 }
-.trigger[aria-expanded=true] { background: var(--surface-subtle); }
+.trigger[aria-expanded=true] {
+  color: var(--md-on-secondary-container);
+  background: var(--md-secondary-container);
+  border-color: var(--action);
+}
 .trigger svg { transform: rotate(90deg); }
 .trigger[aria-expanded=true] svg { transform: rotate(-90deg); }
 .avatar {
@@ -47,22 +51,41 @@
   padding: 0;
   max-height: 75dvh;
   overflow: auto;
-  background: var(--surface);
+  background: var(--md-container-high);
+  border-radius: var(--md-corner-large);
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;
 }
-.head { padding: 1rem 1.125rem; gap: .8rem; font-size: 1.0625rem; }
-.head .avatar { width: 2.75rem; height: 2.75rem; font-size: inherit; background: var(--action-tint); color: var(--action); }
+.head {
+  padding: 1rem 1.125rem;
+  gap: var(--space-3);
+  font-size: 1.0625rem;
+  background: var(--surface-subtle);
+}
+.head .avatar {
+  width: var(--control-height);
+  height: var(--control-height);
+  font-size: inherit;
+}
+.head .avatar, .role {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
 .admin { color: var(--action); font-size: .8125rem; }
 .group { padding: .875rem 1.125rem; border-top: 1px solid var(--border); }
 .caption { color: var(--text-muted); font-weight: 600; font-size: .75rem; margin-bottom: .25rem; }
 .line { min-height: 2.5625rem; flex-wrap: wrap; }
 .line > svg { color: var(--text-muted); margin: 0; }
 .line > :last-child { margin-left: auto; font-size: .8125rem; }
-.role { border-radius: var(--radius-control); padding: .25rem .55rem; background: var(--action-tint); color: var(--action); font-weight: 600; font-size: var(--text-small); }
+.role {
+  border-radius: var(--md-corner-full);
+  padding: var(--space-1) var(--space-control);
+  font-weight: 600;
+  font-size: var(--text-small);
+}
 .allowed { color: var(--success); font-weight: 550; }
 .group :global(.interface-preferences) { display: grid; gap: var(--space-1); }
-.group :global(.interface-preferences) svg { width: 1.125rem; color: var(--text-muted); }
+.group :global(.interface-preferences) svg { color: var(--text-muted); }
 .group > button { display: block; margin: 0; }
 .group > a + button { margin-top: .75rem; }
 @media(max-width: 36rem) {

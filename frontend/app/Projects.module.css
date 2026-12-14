@@ -1,0 +1,115 @@
+body > main.page {
+  max-width: none;
+  min-height: 100dvh;
+  padding: clamp(1rem, 3vw, 2rem) max(1rem, 3vw, (100% - 61rem) / 2);
+}
+
+.toolbar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.page :global(.top) { margin-bottom: var(--space-5); }
+
+.page h1 {
+  margin: 0;
+  font-size: clamp(1.875rem, 4vw, 2.5rem);
+  font-weight: 500;
+}
+
+.add {
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+section.list {
+  padding: 0;
+  margin: var(--space-control) 0 0;
+  border: none;
+  background: transparent;
+}
+
+.summary {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.total {
+  margin: 0 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+article.project {
+  margin-bottom: var(--space-3);
+  padding: clamp(1rem, 2vw, 1.5rem);
+  white-space: pre-line;
+}
+
+.project:has(a:is(:hover, :focus-visible)) { background: var(--md-container-high); }
+
+.project h2 {
+  margin: 0;
+  font-size: clamp(1.125rem, 2vw, 1.375rem);
+  letter-spacing: -.012em;
+  font-weight: 550;
+}
+
+.projectLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.projectLink span { min-width: 0; }
+.projectLink:is(:hover, :focus-visible) span { text-decoration: underline; }
+
+.projectLink .folder {
+  width: var(--control-height);
+  height: var(--control-height);
+  margin: 0;
+  padding: var(--space-control);
+  border-radius: .875rem;
+  color: var(--md-on-secondary-container);
+  background: var(--md-secondary-container);
+  stroke-width: 1.75;
+}
+
+.project p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-control);
+  line-height: 1.5;
+}
+
+.project > span {
+  display: inline-block;
+  margin-block: var(--space-1);
+}
+
+@media (width > 38rem) {
+  .project > :is(p, span) { margin-inline-start: calc(var(--control-height) + var(--space-4)); }
+}
+
+section.create {
+  max-width: 46rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-inline: auto;
+}
+
+.create h1 { font-size: clamp(1.625rem, 3vw, 2rem); }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}

@@ -8,6 +8,7 @@ import { ProjectTestCaseDocument, type TestCaseCoverageInput } from '../../../..
 import { useResource } from '../../../../lib/useResource';
 import { useCapabilities } from '../../../components/Access';
 import ResourceState from '../../../components/ResourceState';
+import { ButtonLink } from '../../../components/ui';
 import { useProject } from '../ProjectShell';
 import { TestCaseDetails } from './TestCaseDetails';
 import { TestCaseEditor } from './TestCaseEditor';
@@ -36,9 +37,9 @@ export default function TestCasesPage() {
               <p>{t(locale, 'ui.test-casesHelp')}</p>
               {canEdit && (
                 <p>
-                  <Link href={caseHref(project.id, { mode: 'create' })}>
+                  <ButtonLink href={caseHref(project.id, { mode: 'create' })}>
                     {t(locale, 'testCases.create')}
-                  </Link>
+                  </ButtonLink>
                 </p>
               )}
             </>

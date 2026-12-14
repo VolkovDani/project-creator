@@ -27,11 +27,11 @@ SOFTWARE.
 }
 .ui-panel fieldset {
   margin-block: var(--space-4);
-  padding: var(--space-3);
 }
-.ui-panel [role="status"] {
+.ui-panel [role="status"]:not(:empty) {
   padding: var(--space-1) var(--space-control);
-  border-inline-start: 3px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
 }
 .ui-panel .classification-fields {
   display: grid;
@@ -62,8 +62,6 @@ SOFTWARE.
 }
 .ui-panel .classification-groups button[aria-pressed="true"]:enabled {
   font-weight: 750;
-  color: var(--action);
-  background: var(--action-tint);
   border-color: var(--action);
 }
 .ui-panel .classification-selection {

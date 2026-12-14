@@ -1,0 +1,114 @@
+a.action {
+  min-height: var(--control-height);
+  border: var(--line) solid var(--control-border);
+  border-radius: var(--md-corner-full);
+  font-size: var(--text-control);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.action,
+.segments button {
+  margin: 0;
+  padding: var(--space-2) clamp(.875rem, 2vw, 1.5rem);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-control);
+  text-decoration: none;
+}
+
+.action.filled:where(:enabled, a) {
+  color: var(--on-action);
+  background: var(--action);
+  border-color: transparent;
+}
+
+.action.outlined:where(:enabled, a) {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--control-border);
+}
+
+.segments {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.segments button {
+  min-width: 0;
+  border-radius: 0;
+  font-size: var(--text-small);
+}
+
+.segments button + button { margin-inline-start: -1px; }
+.segments button:first-child { border-radius: var(--md-corner-full) 0 0 var(--md-corner-full); }
+.segments button:last-child { border-radius: 0 var(--md-corner-full) var(--md-corner-full) 0; }
+.segments button:focus-visible { z-index: 1; }
+
+.segments button[aria-pressed="true"]::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 3px;
+  margin-inline-end: var(--space-control);
+  height: 7px;
+  width: 12px;
+  border-inline-start: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.action.filled:is(:enabled, a):hover {
+  background: var(--filled-hover);
+  border-color: transparent;
+}
+
+.action.outlined:is(:enabled, a):hover {
+  background: var(--md-container-high);
+  border-color: var(--action);
+}
+
+.card {
+  padding: var(--space-5);
+  margin: 0;
+  border: none;
+  border-radius: 1.25rem;
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-4);
+  color: var(--text-muted);
+}
+
+.field label {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.field :is(input, textarea) {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-body);
+  padding: var(--space-3) var(--space-4);
+}
+
+.field input { min-height: 3.5rem; }
+.field textarea { min-height: 7rem; }
+.field:focus-within label { color: var(--action); }
+.field:has([aria-invalid="true"]) label { color: var(--danger); }
+
+.field [role="alert"] {
+  padding: 0;
+  background: none;
+  font-size: var(--text-small);
+}

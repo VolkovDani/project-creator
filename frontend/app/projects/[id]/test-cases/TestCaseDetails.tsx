@@ -15,6 +15,7 @@ import { RequirementLabel } from '../RequirementIdentifiers';
 import { caseFieldAnchor } from './impact/impactHref';
 import { TestCaseAssistant } from './TestCaseAssistant';
 import { caseHref, casesTag, sourceHref } from './testCaseResources';
+import styles from './testCases.module.css';
 
 export function TestCaseDetails({
   locale,
@@ -85,7 +86,7 @@ export function TestCaseDetails({
           <CaseErrors locale={locale} errors={errors} failed={failed} />
         </>
       )}
-      <dl>
+      <dl className={styles.fields}>
         {Object.entries({ productRole, initialState, preconditions }).map(([field, value]) => (
           <div key={field}>
             <dt>{t(locale, `testCases.${field}`)}</dt>
@@ -94,10 +95,10 @@ export function TestCaseDetails({
         ))}
       </dl>
       <h4>{t(locale, 'testCases.steps')}</h4>
-      <ol>
+      <ol className={styles.steps}>
         {model.steps.map((step) => (
           <li key={step.id}>
-            <dl>
+            <dl className={styles.fields}>
               <div>
                 <dt>{t(locale, 'testCases.action')}</dt>
                 <dd

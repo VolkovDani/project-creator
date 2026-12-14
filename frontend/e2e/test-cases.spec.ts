@@ -324,7 +324,12 @@ test('attaches an existing case from a requirement card', async ({ page }) => {
   const cases = page.locator(`#requirement-${requirementId}`).locator('summary').filter({
     hasText: 'Тест-кейсы',
   });
+  await expect(cases.locator('.group-badge')).toHaveCount(0);
   await cases.click();
+  await expect(cases.locator('.group-badge')).toHaveText('0');
+  await cases.press('Space');
+  await expect(cases.locator('.group-badge')).toHaveText('0');
+  await cases.press('Enter');
   await page.getByRole('link', { name: 'Привязать существующий тест-кейс' }).click();
   await expect(page).toHaveURL(/\/test-cases\?mode=attach/);
   await page.getByRole('link', { name: 'Проверка входа' }).click();

@@ -23,6 +23,7 @@ import { useProject } from '../ProjectShell';
 import { RequirementLabel } from '../RequirementIdentifiers';
 import ClassificationCard from './ClassificationCard';
 import ClassificationGuide from './ClassificationGuide';
+import styles from './classification.module.css';
 import useSelectedSuggestions from './useSelectedSuggestions';
 
 const pageSize = 20;
@@ -222,6 +223,7 @@ export default function ClassificationPage() {
         {actionError && <p role="alert">{actionError}</p>}
       </section>
       <Group
+        icon="classification"
         id={projectId + ':classification:groups'}
         title={t(locale, 'review.groups')}
         defaultOpen={false}
@@ -255,7 +257,7 @@ export default function ClassificationPage() {
           ))}
         </div>
       </Group>
-      <fieldset disabled={batch.busy}>
+      <fieldset className={styles.filters} disabled={batch.busy}>
         <legend>{t(locale, 'review.filters')}</legend>
         {axes.map((axis) => (
           <label key={axis}>
@@ -282,7 +284,11 @@ export default function ClassificationPage() {
           </button>
         )}
       </fieldset>
-      <Group id={projectId + ':classification:records'} title={t(locale, 'review.records')}>
+      <Group
+        icon="requirements"
+        id={projectId + ':classification:records'}
+        title={t(locale, 'review.records')}
+      >
         <ResourceState
           locale={locale}
           loading={list.loading}

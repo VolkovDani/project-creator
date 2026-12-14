@@ -11,7 +11,9 @@ import {
 } from '../../../lib/ui';
 import { useCapabilities } from '../../components/Access';
 import ConfirmationDialog from '../../components/ConfirmationDialog';
+import { Button } from '../../components/ui';
 import ProjectForm from '../ProjectForm';
+import styles from './ProjectShell.module.css';
 
 type Preview = ProjectArchivePreviewQuery['projectArchivePreview'];
 type Project = NonNullable<ProjectDetailQuery['project']>;
@@ -79,19 +81,21 @@ export function ProjectActions({ project, locale }: { project: Project; locale: 
     );
   return (
     <>
-      {!project.archived && (
-        <button type="button" disabled={busy} onClick={() => setEditing(true)}>
-          {t(locale, 'access.edit')}
+      <div className={styles.actions}>
+        {!project.archived && (
+          <Button disabled={busy} onClick={() => setEditing(true)}>
+            {t(locale, 'access.edit')}
+          </Button>
+        )}
+        <button
+          type="button"
+          className={project.archived ? 'primary-action' : 'destructive-action'}
+          disabled={busy}
+          onClick={() => void archive(false)}
+        >
+          {label}
         </button>
-      )}
-      <button
-        type="button"
-        className={project.archived ? undefined : 'destructive-action'}
-        disabled={busy}
-        onClick={() => void archive(false)}
-      >
-        {label}
-      </button>
+      </div>
       {preview && preview.archived === project.archived ? (
         <ConfirmationDialog
           title={label}

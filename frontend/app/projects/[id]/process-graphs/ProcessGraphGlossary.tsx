@@ -5,6 +5,7 @@ import { query } from '../../../../lib/client';
 import { type Locale, t } from '../../../../lib/i18n';
 import { GlossaryTermPagesDocument } from '../../../../lib/ui';
 import { DesignIcon } from '../../../components/DesignIcon';
+import { GroupSummary } from '../../../components/GroupSummary';
 import rowStyles from '../../../components/RecordIcons.module.css';
 import { GlossaryListView } from '../glossary/GlossaryListView';
 import styles from './process-graphs.module.css';
@@ -35,12 +36,12 @@ export function ProcessGraphGlossary({
   );
 
   return (
-    <details ref={picker} open={!selected}>
-      <summary ref={summary}>
+    <details className="data-group" ref={picker} open={!selected}>
+      <GroupSummary icon="glossary" ref={summary}>
         {selected
           ? t(locale, 'processGraph.selected', { term: selected.name })
           : t(locale, 'processGraph.chooseTerm')}
-      </summary>
+      </GroupSummary>
       <label>
         {t(locale, 'glossary.search')}
         <span className={rowStyles.searchField}>

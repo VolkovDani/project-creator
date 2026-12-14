@@ -90,9 +90,10 @@ export default function InfiniteIndexing({
         }}
       />
       <Group
+        icon="indexing"
         id={`${projectId}:indexing`}
         title={t(locale, 'ui.indexing')}
-        summary={t(locale, 'list.loaded', {
+        badge={t(locale, 'list.loaded', {
           count: infinite.rows.length,
           total: infinite.totalCount,
         })}

@@ -1,0 +1,13 @@
+.indexing > section {
+  background: var(--md-container);
+  border: none;
+  padding: var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.indexing progress {
+  display: block;
+  height: var(--space-2);
+  border-radius: var(--md-corner-full);
+  overflow: hidden;
+}

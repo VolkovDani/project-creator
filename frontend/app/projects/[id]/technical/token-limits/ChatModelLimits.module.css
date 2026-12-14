@@ -3,15 +3,29 @@
   gap: var(--space-4);
 }
 
-.model {
+fieldset.model {
   max-width: 44rem;
   margin: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--md-container);
   overflow-wrap: anywhere;
 }
 
 .model legend {
-  font-weight: 600;
+  font-weight: 550;
+  font-size: 1.125rem;
+  color: var(--md-primary);
+}
+
+.model label,
+.model > p:first-of-type {
+  margin-top: 0;
+}
+
+.model small {
+  display: block;
+  margin-top: var(--space-1);
+  line-height: 1.4;
 }
 
 .fields {
@@ -23,7 +37,9 @@
 .thinking {
   display: grid;
   gap: var(--space-1);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--line) solid var(--border);
 }
 
 .thinking select {
@@ -36,4 +52,8 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+.actions button {
+  margin: 0;
 }

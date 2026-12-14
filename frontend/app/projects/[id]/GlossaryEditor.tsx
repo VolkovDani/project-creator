@@ -10,13 +10,13 @@ import {
   type GlossaryFieldsFragment as Term,
 } from '../../../lib/ui';
 import { useResource } from '../../../lib/useResource';
-import CandidateDefinition, { type Candidate } from './CandidateDefinition';
+import CandidateDefinition, { type Occurrence } from './CandidateDefinition';
 import CandidateExcerpt from './glossary/CandidateExcerpt';
 import styles from './glossary/glossary.module.css';
 export type GlossaryDraft = {
   name: string;
   variant?: string;
-  candidate?: Candidate;
+  candidate?: Occurrence;
   sourceId?: string;
   sourceVersion?: number;
   term?: Term;
@@ -50,6 +50,7 @@ export default function GlossaryEditor({
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const tag = `project:${projectId}:glossary`;
+  const reqTag = `project:${projectId}:requirements`;
   const load = useCallback(
     async () =>
       !search.trim()
@@ -58,12 +59,12 @@ export default function GlossaryEditor({
             await query(
               GlossaryListDocument,
               { projectId, search, offset: 0, limit: 20 },
-              { tags: [tag] },
+              { tags: [tag, reqTag] },
             )
           ).glossaryTerms,
-    [projectId, search, tag],
+    [projectId, search, tag, reqTag],
   );
-  const options = useResource(load, [tag]);
+  const options = useResource(load, [tag, reqTag]);
   function select(existing: Term) {
     setTerm(existing);
     setName(existing.name);

@@ -51,6 +51,8 @@
     "DeleteTerm",
     "GlossaryTermPages",
     "GlossaryCandidatePages",
+    "GlossaryOccurrencePages",
+    "ReviewGlossaryForm",
     "GlossaryMentions",
     "SuggestGlossaryDefinition"
   ],

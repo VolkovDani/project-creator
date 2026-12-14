@@ -751,6 +751,12 @@ type ProjectRoleChangeInput struct {
 type AccessResult struct {
 	Status string
 }
+type GlossaryOccurrencesArgs struct {
+	ProjectId graphql.ID
+	FindingId graphql.ID
+	First     *int32
+	After     *string
+}
 type AccessMatrixArgs struct {
 	ProjectId     *graphql.ID
 	WithoutAdmins *bool
@@ -869,6 +875,7 @@ type GlossaryTermsConnectionArgs struct {
 }
 type GlossaryCandidatesConnectionArgs struct {
 	ProjectId graphql.ID
+	TermId    *graphql.ID
 	First     *int32
 	After     *string
 }
@@ -991,6 +998,9 @@ type ProjectsConnectionArgs struct {
 	First    *int32
 	After    *string
 	Archived *bool
+}
+type ReviewGlossaryFormArgs struct {
+	Input ReviewGlossaryFormInput
 }
 type UpdateProjectArgs struct {
 	ProjectId graphql.ID
@@ -1416,17 +1426,60 @@ type GlossaryCandidatePage struct {
 	Items   []*GlossaryCandidate
 	HasMore bool
 }
-type GlossaryCandidate struct {
+type GlossaryOccurrence struct {
+	ID              graphql.ID
 	SourceId        graphql.ID
 	SourceVersion   int32
-	Name            string
-	Abbreviation    string
+	Start           int32
+	End             int32
+	Text            string
 	Before          string
 	After           string
 	BeforeTruncated bool
 	AfterTruncated  bool
+}
+type GlossaryOccurrencePage struct {
+	Items    []*GlossaryOccurrence
+	PageInfo *PageInfo
+}
+type GlossaryCandidate struct {
+	ID              graphql.ID
+	Kind            string
+	Status          string
+	TermId          graphql.ID
+	TermVersion     int32
+	Name            string
+	Abbreviation    string
+	Spelling        string
+	Base            string
+	Rule            string
+	RelatedName     string
+	OccurrenceCount int32
+	Occurrences     []*GlossaryOccurrence
+	PageInfo        *PageInfo
+	SourceId        graphql.ID
+	SourceVersion   int32
 	Start           int32
 	End             int32
+	Before          string
+	After           string
+	BeforeTruncated bool
+	AfterTruncated  bool
+}
+type ReviewGlossaryFormInput struct {
+	ProjectId     graphql.ID
+	FindingId     graphql.ID
+	TermId        graphql.ID
+	TermVersion   int32
+	Action        string
+	SourceId      *graphql.ID
+	SourceVersion *int32
+	Start         *int32
+	End           *int32
+}
+type ReviewGlossaryFormPayload struct {
+	Saved       bool
+	FieldErrors []*FieldError
 }
 type RequirementGlossary struct {
 	Version    int32

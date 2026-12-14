@@ -9,8 +9,8 @@ import {
 } from '../../../lib/ui';
 import { useCapabilities } from '../../components/Access';
 
-export type Candidate =
-  GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];
+export type Finding = GlossaryCandidatePagesQuery['glossaryCandidatesConnection']['items'][number];
+export type Occurrence = Finding['occurrences'][number];
 type Suggestion = SuggestGlossaryDefinitionMutation['suggestGlossaryDefinition'];
 
 function feedback(locale: Locale, result: Suggestion) {
@@ -56,7 +56,7 @@ export default function CandidateDefinition({
   onApply,
 }: {
   projectId: string;
-  candidate: Candidate;
+  candidate: Pick<Occurrence, 'sourceId' | 'sourceVersion' | 'start' | 'end'>;
   name: string;
   locale: Locale;
   onApply: (text: string) => void;

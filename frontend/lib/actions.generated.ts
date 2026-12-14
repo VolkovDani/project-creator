@@ -24,6 +24,7 @@ export async function ChangeGitLabSource(input: documents.ChangeGitLabSourceMuta
 export async function PublishGitLabComment(input: documents.PublishGitLabCommentMutationVariables) { return runMutation(documents.PublishGitLabCommentDocument, input); }
 export async function SaveTerm(input: documents.SaveTermMutationVariables) { return runMutation(documents.SaveTermDocument, input); }
 export async function DeleteTerm(input: documents.DeleteTermMutationVariables) { return runMutation(documents.DeleteTermDocument, input); }
+export async function ReviewGlossaryForm(input: documents.ReviewGlossaryFormMutationVariables) { return runMutation(documents.ReviewGlossaryFormDocument, input); }
 export async function SuggestGlossaryDefinition(input: documents.SuggestGlossaryDefinitionMutationVariables) { return runMutation(documents.SuggestGlossaryDefinitionDocument, input); }
 export async function StartBackgroundProcessGraph(input: documents.StartBackgroundProcessGraphMutationVariables) { return runMutation(documents.StartBackgroundProcessGraphDocument, input); }
 export async function CreateProject(input: documents.CreateProjectMutationVariables) { return runMutation(documents.CreateProjectDocument, input); }

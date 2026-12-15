@@ -68,12 +68,16 @@ func NewSummaryLanguagePolicy(csv string) (SummaryLanguagePolicy, error) {
 func (p SummaryLanguagePolicy) Codes() []string { return append([]string(nil), p.codes...) }
 
 func (p SummaryLanguagePolicy) Instruction() string {
+	return p.instruction("the summary", "source")
+}
+
+func (p SummaryLanguagePolicy) instruction(fields, source string) string {
 	names := map[string]string{"en": "English", "ru": "Russian", "de": "German", "fr": "French", "es": "Spanish", "uk": "Ukrainian", "zh": "Chinese", "ja": "Japanese"}
 	labels := make([]string, len(p.codes))
 	for i, code := range p.codes {
 		labels[i] = names[code] + " (" + code + ")"
 	}
-	return "Write the summary ONLY in these configured languages: " + strings.Join(labels, ", ") + ". Keep the source language when it is allowed; otherwise translate faithfully into the first configured language."
+	return "Write " + fields + " ONLY in these configured languages: " + strings.Join(labels, ", ") + ". Keep the " + source + " language when it is allowed; otherwise translate faithfully into the first configured language."
 }
 
 func (p SummaryLanguagePolicy) Valid(text string) bool {

@@ -85,6 +85,23 @@ the next night. Check the warning above the queue on failure.
 Successful results persist individually.
 A retry reuses them and processes remaining issues.
 
+## Review language
+
+GitLab reviews share `PROJECT_CREATOR_SUMMARY_LANGUAGES` with
+[requirement summaries](requirement-analysis.md), even if automatic summaries
+are disabled. The default is `ru,en`. The model uses the issue language for
+proposals, conflict explanations and questions when allowed. Otherwise it uses
+the first language after sorting and deduplicating the codes. Set
+`PROJECT_CREATOR_SUMMARY_LANGUAGES=ru` for Russian reviews of all issues.
+Quotes and identifiers stay in their original form.
+
+The backend checks the alphabet of generated text and allows one retry before
+rejecting the result. This check cannot reliably distinguish languages that
+share an alphabet. After changing the setting, restart the backend and rerun
+the check or wait for the next scheduled run. The language list is part of
+the cache key. Existing reports remain visible until a successful check.
+Translated proposals may need a new review because their text has changed.
+
 ## Reviewing results
 
 - Confirm the business requirement or business rule classification and choose

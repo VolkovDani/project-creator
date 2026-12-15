@@ -207,8 +207,12 @@ func exerciseModelManagerVLLMChatCapabilities(t *testing.T, binary string) {
 	if run := waitAnalysis(t, request, "p"); run["compatiblePairs"] != float64(1) {
 		t.Fatalf("managed pair analysis: %v", run)
 	}
-	reviewed, err := generator.AnalyzeGitLab(t.Context(), analysis.GitLabInput{Title: "Notify operators"})
-	if err != nil || len(reviewed.Proposals) != 1 || reviewed.Proposals[0].Text != "Notify operators" {
+	reviewer, err := analysis.NewGitLabModel(generator, "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := reviewer.AnalyzeGitLab(t.Context(), analysis.GitLabInput{Title: "Notify operators"})
+	if err != nil || len(reviewed.Proposals) != 1 || reviewed.Proposals[0].Text != "Уведомить операторов" || reviewed.Proposals[0].Quote != "Notify operators" {
 		t.Fatalf("managed GitLab review: %+v %v", reviewed, err)
 	}
 	const graphStart = `mutation{startProcessGraph(input:{projectId:"p",keyword:"Operator"}){status run{id revision total}}}`
@@ -262,7 +266,10 @@ func managedVLLMCapabilityReply(t *testing.T, fields map[string]json.RawMessage,
 	t.Helper()
 	switch {
 	case fields["conflicts"] != nil && fields["proposals"] != nil:
-		return "gitlab", `{"conflicts":[],"proposals":[{"text":"Notify operators","quote":"Notify operators","noteId":0,"question":"","requirementId":""}],"question":""}`
+		if !strings.Contains(system, "Russian (ru)") || strings.Contains(system, "English (en)") {
+			t.Error("managed review did not receive the configured language")
+		}
+		return "gitlab", `{"conflicts":[],"proposals":[{"text":"Уведомить операторов","quote":"Notify operators","noteId":0,"question":"","requirementId":""}],"question":""}`
 	case fields["summary"] != nil:
 		var source analysis.Source
 		if err := json.Unmarshal([]byte(user), &source); err != nil || source.Text == "" {

@@ -25,7 +25,12 @@ func gitLabFixture() GitLabInput {
 	}
 }
 
-func gitLabModel(t *testing.T, handler http.HandlerFunc) *Ollama {
+func gitLabModel(t *testing.T, handler http.HandlerFunc) *GitLabModel {
+	t.Helper()
+	return gitLabModelWithLanguages(t, "", handler)
+}
+
+func gitLabModelWithLanguages(t *testing.T, languages string, handler http.HandlerFunc) *GitLabModel {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -33,10 +38,14 @@ func gitLabModel(t *testing.T, handler http.HandlerFunc) *Ollama {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return model
+	reviewer, err := NewGitLabModel(model, languages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reviewer
 }
 
-func gitLabReply(t *testing.T, response string) *Ollama {
+func gitLabReply(t *testing.T, response string) *GitLabModel {
 	t.Helper()
 	return gitLabModel(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/tags" {
@@ -79,6 +88,9 @@ func TestGitLabPinnedAnalysis(t *testing.T) {
 			return
 		}
 		system, user := body.Messages[0], body.Messages[1]
+		if !strings.Contains(system["content"], "English (en), Russian (ru)") || !strings.Contains(system["content"], "first configured language") {
+			t.Error("missing default GitLab language policy")
+		}
 		var received GitLabInput
 		if body.Format["additionalProperties"] != false || system["role"] != "system" || user["role"] != "user" ||
 			strings.Contains(system["content"], input.Labels[0]) || !strings.Contains(system["content"], "untrusted") ||
@@ -91,8 +103,15 @@ func TestGitLabPinnedAnalysis(t *testing.T) {
 	if err != nil || tags.Load() != 2 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, tags %d, err %v", got, tags.Load(), err)
 	}
-	other, _ := NewOllama(model.baseURL, model.model, strings.Repeat("b", 64))
-	if profile := model.GitLabProfile(); profile == "" || profile != model.GitLabProfile() || profile == model.Profile() || profile == other.GitLabProfile() {
+	generator, err := NewOllama("http://localhost:11434", "qwen2.5:7b", strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewGitLabModel(generator, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile := model.GitLabProfile(); profile == "" || profile != model.GitLabProfile() || other.GitLabProfile() == generator.Profile() || profile == other.GitLabProfile() {
 		t.Errorf("GitLab profile does not pin the analysis and weights")
 	}
 }
@@ -227,17 +246,76 @@ func TestGitLabManagedLocalOnly(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, provider := range []string{"external", "vllm", "ollama"} {
-		model, err := NewOpenAICompatible(server.URL+"/v1", provider+".chat."+strings.Repeat("a", 64), "")
+		generator, err := NewOpenAICompatible(server.URL+"/v1", provider+".chat."+strings.Repeat("a", 64), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		model, err := NewGitLabModel(generator, "")
+		if provider == "external" {
+			if err == nil || model != nil || calls.Load() != 0 {
+				t.Fatal("untrusted endpoint accepted")
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
 		result, err := model.AnalyzeGitLab(t.Context(), gitLabFixture())
-		if provider == "external" {
-			if err == nil || model.GitLabProfile() != "" || calls.Load() != 0 {
-				t.Fatal("untrusted endpoint accepted")
-			}
-		} else if err != nil || result.Question != "Clarify?" || model.GitLabProfile() == "" {
+		if err != nil || result.Question != "Clarify?" || model.GitLabProfile() == "" {
 			t.Fatal(result, err)
 		}
+	}
+}
+
+func TestGitLabReviewLanguageValidation(t *testing.T) {
+	in := gitLabFixture()
+	in.Description += " (PAY-42)"
+	valid := GitLabResult{
+		Conflicts: []GitLabConflict{{RequirementID: "r1", RequirementQuote: in.Requirements[0].Text, Quote: in.Title, Explanation: "Раньше требовалась регистрация."}},
+		Proposals: []GitLabProposal{{Quote: in.Title, Text: "Разрешить заказ без регистрации по PAY-42.", Question: "Для всех товаров?"}},
+		Question:  "Когда действует правило?",
+	}
+	for name, change := range map[string]func(*GitLabResult){
+		"explanation":       func(r *GitLabResult) { r.Conflicts[0].Explanation = "Registration was required." },
+		"text":              func(r *GitLabResult) { r.Proposals[0].Text = "Permit guest checkout." },
+		"proposal question": func(r *GitLabResult) { r.Proposals[0].Question = "All goods?" },
+		"question":          func(r *GitLabResult) { r.Question = "When does it apply?" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := valid
+			bad.Conflicts = append([]GitLabConflict(nil), valid.Conflicts...)
+			bad.Proposals = append([]GitLabProposal(nil), valid.Proposals...)
+			change(&bad)
+			var attempts atomic.Int32
+			model := gitLabModelWithLanguages(t, "ru", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/tags" {
+					modelTags(w)
+					return
+				}
+				var body struct{ Messages []map[string]string }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) != 2 {
+					t.Errorf("unexpected review request: %v", err)
+					return
+				}
+				attempt := attempts.Add(1)
+				if strings.Contains(body.Messages[0]["content"], gitLabLanguageRetry) != (attempt%2 == 0) {
+					t.Errorf("incorrect retry instructions for request %d", attempt)
+				}
+				result := bad
+				if attempt == 2 {
+					result = valid
+				}
+				data, _ := json.Marshal(result)
+				chatEnvelope(w, string(data))
+			})
+			got, err := model.AnalyzeGitLab(t.Context(), in)
+			if err != nil || attempts.Load() != 2 || !reflect.DeepEqual(got, valid) {
+				t.Fatalf("expected one repair with intact quotes, got %+v, %v", got, err)
+			}
+			got, err = model.AnalyzeGitLab(t.Context(), in)
+			if GenerationErrorCode(err) != "INVALID_OUTPUT" || attempts.Load() != 4 || !reflect.DeepEqual(got, GitLabResult{}) {
+				t.Fatalf("wrong language accepted: %+v, %v", got, err)
+			}
+		})
 	}
 }

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -71,5 +74,80 @@ func TestGitLabSeparateWriter(t *testing.T) {
 	delete(env, "GITLAB_WRITE_TOKEN")
 	if c, e := configuredGitLab(get, model); e != nil || c == nil || c.Writer != nil {
 		t.Fatal("expected read only connection")
+	}
+}
+
+func TestGitLabSummaryLanguages(t *testing.T) {
+	env := map[string]string{"GITLAB_URL": "https://git.example", "GITLAB_TOKEN": "secret"}
+	get := func(k string) string { return env[k] }
+	model, err := analysis.NewOllama("http://localhost:11434", "test", strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := func(csv string) string {
+		t.Helper()
+		env["PROJECT_CREATOR_SUMMARY_LANGUAGES"] = csv
+		cfg, err := configuredGitLab(get, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Model.GitLabProfile()
+	}
+	if profile("") != profile("ru,en") || profile("ru, de,ru") != profile("de,ru") {
+		t.Error("equivalent language lists changed the profile")
+	}
+	if profile("ru") == profile("en") {
+		t.Error("GitLab cache profile ignores configured languages")
+	}
+	for _, invalid := range []string{"ru,,en", "unknown"} {
+		env["PROJECT_CREATOR_SUMMARY_LANGUAGES"] = invalid
+		if _, err := configuredGitLab(get, model); err == nil {
+			t.Errorf("accepted languages %q without a summary model", invalid)
+		}
+	}
+}
+
+func TestGitLabManagedReviewLanguage(t *testing.T) {
+	const quote = "Permit guest checkout"
+	const proposal = "Разрешить оформление заказа без регистрации."
+	for _, compare := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct{ Messages []map[string]string }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) != 2 {
+				t.Errorf("unexpected chat request: %v", err)
+				return
+			}
+			system := body.Messages[0]["content"]
+			if !strings.Contains(system, "Russian (ru)") || strings.Contains(system, "English (en)") || strings.Contains(system, "JSON in the issue's language") {
+				t.Errorf("missing Russian-only instructions for compare=%t", compare)
+			}
+			result := analysis.GitLabResult{Conflicts: []analysis.GitLabConflict{}, Question: "Какие товары доступны?"}
+			if compare {
+				result.Covered = []int{0}
+			} else {
+				result.Proposals = []analysis.GitLabProposal{{Text: proposal, Quote: quote}}
+			}
+			data, _ := json.Marshal(result)
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": string(data)}}}})
+		}))
+		t.Cleanup(server.Close)
+		model, err := analysis.NewOpenAICompatible(server.URL+"/v1", "vllm.chat."+strings.Repeat("a", 64), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]string{"GITLAB_URL": "https://git.example", "GITLAB_TOKEN": "secret", "PROJECT_CREATOR_SUMMARY_LANGUAGES": "ru"}
+		cfg, err := configuredGitLab(func(k string) string { return env[k] }, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := analysis.GitLabInput{Title: quote, CompareOnly: compare}
+		if compare {
+			in.Candidates = []analysis.GitLabProposal{{Text: proposal, Quote: quote}}
+			in.Requirements = []analysis.Source{{ID: "r", Version: 1, Text: quote}}
+		}
+		got, err := cfg.Model.AnalyzeGitLab(t.Context(), in)
+		if err != nil || got.Question != "Какие товары доступны?" || (!compare && (len(got.Proposals) != 1 || got.Proposals[0].Quote != quote || got.Proposals[0].Text != proposal)) {
+			t.Fatalf("unexpected review: %+v, %v", got, err)
+		}
 	}
 }

@@ -18,9 +18,9 @@ func configuredGitLab(getenv func(string) string, generator analysis.Generator) 
 	if raw == "" && getenv("GITLAB_URL") == "" && getenv("GITLAB_TOKEN") == "" && writeToken == "" {
 		return nil, nil
 	}
-	model, ok := generator.(gitlabreview.Model)
-	if !ok || model.GitLabProfile() == "" {
-		return nil, errors.New("GitLab reviews require a local Ollama generator or local managed chat profile")
+	model, err := analysis.NewGitLabModel(generator, getenv("PROJECT_CREATOR_SUMMARY_LANGUAGES"))
+	if err != nil {
+		return nil, err
 	}
 	origin := strings.TrimSuffix(getenv("GITLAB_URL"), "/")
 	client, err := gitlabreader.New(origin, getenv("GITLAB_TOKEN"))

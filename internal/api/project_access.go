@@ -18,7 +18,7 @@ func identify(r *http.Request, db *sql.DB, ws string, cfg projectaccess.Config) 
 		if len(r.Header.Values("X-User-ID")) > 0 {
 			return nil, projectaccess.ErrForbidden
 		}
-		return r, nil
+		return r.WithContext(projectaccess.WithLocalSession(r.Context(), ws)), nil
 	}
 	if cfg.Secret != "" && (len(r.Header.Values(cfg.SecretHeader)) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get(cfg.SecretHeader)), []byte(cfg.Secret)) != 1) {
 		return nil, projectaccess.ErrForbidden
@@ -31,7 +31,8 @@ func identify(r *http.Request, db *sql.DB, ws string, cfg projectaccess.Config) 
 	if err != nil {
 		return nil, err
 	}
-	return r.WithContext(projectaccess.WithPrincipal(r.Context(), p)), nil
+	ctx := projectaccess.WithPrincipal(r.Context(), p)
+	return r.WithContext(projectaccess.WithGatewaySession(ctx, ws, p)), nil
 }
 
 // Check the selected operation, including aliases, fragments, inline inputs

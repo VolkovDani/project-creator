@@ -50,6 +50,12 @@ type graphRelation struct {
 	ToKind   string `json:"y"`
 }
 
+// ProcessGraphProfile binds synchronous reuse to the model, prompts and both output schemas.
+func (s *chatSummary) ProcessGraphProfile() string {
+	return explanationHash([]any{s.Profile(), processGraphPrompt, processGraphPromptRU, requirementGraphPrompt,
+		s.managedNPU, processGraphSchema(processgraph.MaxEdges), requirementGraphSchema(processgraph.MaxEdges)})
+}
+
 func (s *chatSummary) GenerateProcessGraph(ctx context.Context, req processgraph.Request) (processgraph.Suggestion, error) {
 	ctx = infermeta.With(ctx, infermeta.ProcessGraph)
 	output, err := s.processGraphOutput(req.Mode)

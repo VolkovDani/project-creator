@@ -205,12 +205,15 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | `--section classification-meaning` | Classification assessments of meaning |
 | `--section classification-form` | Classification assessments of form |
 | `--section glossary-definitions` | Validated glossary definition drafts |
-| `--section process-graphs` | Process graph drafts |
+| `--section process-graphs` | Background process graph drafts |
+| `--section sync-process-graphs` | Synchronous process graph drafts |
+| `--section search-embeddings` | Semantic search query vectors |
 | `--section test-case-assistant` | Validated test case drafts and reviews |
 | `--section test-case-impact` | Reusable test case impact reports |
 | `--section test-case-impact-embeddings` | Impact-search embeddings |
 | `--group classification` | Both classification assessments |
-| `--group diagrams` | Process graph drafts |
+| `--group diagrams` | Background and synchronous graph drafts |
+| `--group search` | Semantic search query vectors |
 | `--group glossary` | Glossary definition drafts |
 | `--group test-cases` | Test case assistant, impact reports and impact-search embeddings |
 | `--all` | All sections listed above |
@@ -225,6 +228,8 @@ Clearing the report cache removes reuse eligibility. Existing reports and decisi
 ```
 
 Cached results have no expiry by default. Set `PROJECT_CREATOR_AI_CACHE_TTL` to a duration such as `24h` to limit reuse by age, or set it to `0` to allow reuse indefinitely. Recreate the backend to apply the setting. The CLI can remove expired records too. Active generation can save a fresh result after a clear.
+
+Search caches the query vector by workspace, project, model profile and exact query hash. Each search reads the current accessible requirements again. Synchronous graphs reuse validated drafts for the same project, generation profile and source snapshot without changing the latest background run. Glossary drafts also depend on the source revision and selected occurrence.
 
 ## GPUs and adapter selection
 

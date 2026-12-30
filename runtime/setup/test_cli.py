@@ -244,11 +244,14 @@ class ClearAICacheTests(InstallerTestCase):
                          ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
                           '--group', 'diagrams', '--project-id', 'project-123', '--yes'])
 
-    def test_glossary_cache_selectors_are_localized_and_forwarded(self):
+    def test_cache_selectors_are_localized_and_forwarded(self):
         self.runner.responses['/app/server clear-ai-cache'] = '2\n'
         for selector, name, lang, label in (
             ('--section', 'glossary-definitions', 'en', 'glossary definitions'),
             ('--group', 'glossary', 'ru', 'глоссарий'),
+            ('--section', 'search-embeddings', 'en', 'search embeddings'),
+            ('--group', 'search', 'ru', 'поиск'),
+            ('--section', 'sync-process-graphs', 'en', 'synchronous process graphs'),
         ):
             with self.subTest(selector=selector):
                 code, output, errors = self.invoke(selector, name, lang=lang)

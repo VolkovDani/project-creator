@@ -143,7 +143,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		db.Close()
 		return nil, errors.New("summary queue startup unavailable")
 	}
-	retriever := rag.New(db, cfg.Embedder)
+	retriever := rag.NewWithCacheTTL(db, cfg.Embedder, cfg.AICacheTTL)
 	embeddingProfile := ""
 	if cfg.Embedder != nil {
 		embeddingProfile = cfg.Embedder.Profile()
@@ -166,6 +166,14 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		graphProfile = cfg.Summarizer.Profile()
 	}
 	backgroundRuns := processgraph.NewCachedBackgroundRuns(processGraphs, processgraphcache.NewWithTTL(db, graphProfile, cfg.AICacheTTL))
+	syncProfile := graphProfile
+	if provider, ok := processGraphs.(interface{ ProcessGraphProfile() string }); ok {
+		syncProfile = provider.ProcessGraphProfile()
+	}
+	var graphDrafts *processgraphcache.Store
+	if syncProfile != "" {
+		graphDrafts = processgraphcache.NewWithTTL(db, "sync-v1:"+syncProfile, cfg.AICacheTTL)
+	}
 	assistantModel, _ := cfg.Summarizer.(testcaseassistant.Generator)
 	if assistantModel == nil {
 		assistantModel, _ = cfg.Generator.(testcaseassistant.Generator)
@@ -184,6 +192,7 @@ func NewConfigured(path string, tokens map[string]string, cfg Config) (*Server, 
 		DB:                db, Proposals: proposal.New(db), Classifications: classifications, Explanations: explanation.NewWithCacheTTL(db, explainer, cfg.AICacheTTL),
 		RAG: retriever, Analysis: analyzer, Summaries: summaries, ChatLimits: chatLimits, Definitions: definitions,
 		DefinitionCache: glossary.NewDefinitionCache(db, cfg.AICacheTTL),
+		GraphDrafts:     graphDrafts,
 		ProcessGraphs:   processGraphs, ProcessGraphRuns: processgraph.NewRunStore(processGraphs), BackgroundGraphs: backgroundRuns,
 	}
 	schema, err := graphql.ParseSchema(graph.Schema, resolver, graphql.UseFieldResolvers(), graphql.MaxDepth(8), graphql.MaxParallelism(10), graphql.Logger(graphqllog.LoggerFunc(logGraphQLPanic)))

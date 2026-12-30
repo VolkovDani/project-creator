@@ -144,6 +144,17 @@ func TestClearAICacheKeepsPreviewAndDeletionScoped(t *testing.T) {
 	check("1", "--all")
 	check("1", "--group", "gitlab")
 	check("1", "--section", "gitlab-issues", "--yes")
+	exec(`INSERT INTO sync_process_graph_cache(workspace,project_id,profile,snapshot_key,draft)
+ VALUES('a','p','model','key','{}');
+ INSERT INTO search_embedding_cache(workspace,project_id,profile,query_hash,embedding)
+ SELECT workspace,id,'model',decode(repeat('00',32),'hex'),('['||repeat('0,',1023)||'1]')::public.vector FROM projects`)
+	check("3", "--all")
+	check("1", "--section", "sync-process-graphs")
+	check("2", "--group", "search")
+	check("1", "--section", "search-embeddings", "--project-id", "q", "--yes")
+	check("1", "--group", "diagrams", "--yes")
+	check("1", "--all", "--yes")
+	check("0", "--all")
 	var invalidations int
 	if err := db.QueryRow(`SELECT count(*) FROM cache_events
 		WHERE keys && ARRAY['project:p:process-graph','project:q:process-graph']`).Scan(&invalidations); err != nil || invalidations != 2 {

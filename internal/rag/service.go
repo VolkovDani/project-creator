@@ -35,6 +35,7 @@ type Hit struct {
 type Service struct {
 	db                   *sql.DB
 	embedder             Embedder
+	searchTTL            time.Duration
 	inferenceMu          sync.Mutex
 	inferenceChanged     chan struct{}
 	inferenceActive      bool
@@ -47,7 +48,11 @@ type Service struct {
 }
 
 func New(db *sql.DB, embedder Embedder) *Service {
-	return &Service{db: db, embedder: embedder, inferenceChanged: make(chan struct{})}
+	return NewWithCacheTTL(db, embedder, 0)
+}
+
+func NewWithCacheTTL(db *sql.DB, embedder Embedder, ttl time.Duration) *Service {
+	return &Service{db: db, embedder: embedder, searchTTL: ttl, inferenceChanged: make(chan struct{})}
 }
 
 const maxInteractiveWaiters = 8
@@ -487,20 +492,9 @@ func (s *Service) Search(ctx context.Context, workspace, project, text string, l
 	} else if configured && active != profile {
 		return nil, ErrInactiveProfile
 	}
-	embedCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var vectors [][]float32
-	err := s.withInference(embedCtx, true, func() error {
-		var embedErr error
-		vectors, embedErr = s.embedder.Embed(infermeta.With(embedCtx, infermeta.SemanticSearch), []string{text})
-		return embedErr
-	})
-	if err != nil || len(vectors) != 1 {
-		return nil, errors.New("search embedding unavailable")
-	}
-	vector, err := vectorLiteral(vectors[0])
+	vector, err := s.searchVector(ctx, workspace, project, profile, text)
 	if err != nil {
-		return nil, errors.New("invalid search embedding")
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.requirement_id,c.project_id,c.text,r.text,c.version,c.start_offset,c.end_offset,1-(c.embedding OPERATOR(public.<=>) $4::public.vector) AS score FROM requirement_chunks c JOIN active_requirements r ON r.workspace=c.workspace AND r.project_id=c.project_id AND r.id=c.requirement_id AND r.version=c.version JOIN requirement_index i ON i.workspace=c.workspace AND i.project_id=c.project_id AND i.requirement_id=c.requirement_id AND i.profile=c.profile AND i.version=c.version AND i.status='ready' WHERE c.workspace=$1 AND c.project_id=$2 AND c.profile=$3 ORDER BY c.embedding OPERATOR(public.<=>) $4::public.vector,c.requirement_id,c.ordinal LIMIT $5`, workspace, project, profile, vector, limit)
 	if err != nil {

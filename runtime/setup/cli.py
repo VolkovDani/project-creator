@@ -58,6 +58,8 @@ MESSAGES = {
         'ai_cache_process-graphs': 'process graphs',
         'ai_cache_sync-process-graphs': 'synchronous process graphs',
         'ai_cache_search-embeddings': 'search embeddings',
+        'ai_cache_project-chat-actions': 'project chat actions',
+        'ai_cache_project-chat': 'project chat',
         'ai_cache_search': 'search',
         'ai_cache_classification': 'classification',
         'ai_cache_diagrams': 'diagrams',
@@ -124,6 +126,8 @@ MESSAGES = {
         'ai_cache_process-graphs': 'графы процессов',
         'ai_cache_sync-process-graphs': 'синхронные графы процессов',
         'ai_cache_search-embeddings': 'эмбеддинги поисковых запросов',
+        'ai_cache_project-chat-actions': 'действия чата проекта',
+        'ai_cache_project-chat': 'чат проекта',
         'ai_cache_search': 'поиск',
         'ai_cache_classification': 'классификация',
         'ai_cache_diagrams': 'диаграммы',
@@ -1600,9 +1604,9 @@ def main(root=None, argv=None):
     selection = ai_cache.add_mutually_exclusive_group(required=True)
     selection.add_argument('--section', action='append',
                            choices=('classification-meaning', 'classification-form', 'glossary-definitions', 'process-graphs',
-                                    'sync-process-graphs', 'search-embeddings'),
+                                    'sync-process-graphs', 'search-embeddings', 'project-chat-actions'),
                            help=messages['ai_cache_section'])
-    selection.add_argument('--group', action='append', choices=('classification', 'diagrams', 'glossary', 'search'), help=messages['ai_cache_group'])
+    selection.add_argument('--group', action='append', choices=('classification', 'diagrams', 'glossary', 'search', 'project-chat'), help=messages['ai_cache_group'])
     selection.add_argument('--all', action='count', help=messages['ai_cache_all'])
     ai_cache.add_argument('--project-id', help=messages['graph_cache_project'])
     ai_cache.add_argument('--yes', action='store_true', help=messages['ai_cache_confirm'])

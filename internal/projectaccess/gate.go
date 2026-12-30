@@ -277,3 +277,30 @@ func (g *Gate) Use(ctx context.Context, actor Actor, scope Scope, sources []Sour
 	}
 	return g.Recheck(ctx, actor, scope, sources...)
 }
+
+// Write performs a short authorized cache write while holding the same lock
+// used by permission and project mutations. The callback must not run inference.
+func (g *Gate) Write(ctx context.Context, actor Actor, scope Scope, source Source, write func(context.Context, *sql.Tx, Scope) error) error {
+	tx, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		return safeError(ctx, err)
+	}
+	defer tx.Rollback()
+	if err = lockChanges(ctx, tx); err != nil {
+		return safeError(ctx, err)
+	}
+	current, err := g.authorize(ctx, tx, actor, scope.ProjectID, source)
+	if err != nil {
+		return err
+	}
+	if current != scope {
+		return ErrScopeChanged
+	}
+	if err = write(ctx, tx, current); err != nil {
+		return safeError(ctx, err)
+	}
+	if err = tx.Commit(); err != nil {
+		return safeError(ctx, err)
+	}
+	return nil
+}

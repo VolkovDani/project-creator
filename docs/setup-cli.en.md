@@ -208,9 +208,11 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | `--section process-graphs` | Background process graph drafts |
 | `--section sync-process-graphs` | Synchronous process graph drafts |
 | `--section search-embeddings` | Semantic search query vectors |
+| `--section project-chat-actions` | Validated project chat actions |
 | `--section test-case-assistant` | Validated test case drafts and reviews |
 | `--section test-case-impact` | Reusable test case impact reports |
 | `--section test-case-impact-embeddings` | Impact-search embeddings |
+| `--group project-chat` | Validated project chat actions |
 | `--group classification` | Both classification assessments |
 | `--group diagrams` | Background and synchronous graph drafts |
 | `--group search` | Semantic search query vectors |
@@ -219,6 +221,8 @@ With the backend container running, choose one scope for `clear-ai-cache`.
 | `--all` | All sections listed above |
 
 The command previews the number of entries across the installation by default. Use `--project-id` with the ID from `/projects/<id>` to limit the scope. Add `--yes` to delete the selected entries.
+
+The `--group project-chat` cache group supports `--project-id` and `--yes`. Clearing it leaves chat history untouched.
 
 Clearing the report cache removes reuse eligibility. Existing reports and decisions remain available.
 

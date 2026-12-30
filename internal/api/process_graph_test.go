@@ -139,6 +139,10 @@ func TestProcessGraphSelectsCurrentScopedEvidence(t *testing.T) {
 		t.Fatalf("unexpected evidence: %v", evidence)
 	}
 
+	// Force a fresh snapshot so the mutation below races with actual inference.
+	if _, err := server.db.Exec(`UPDATE glossary_terms SET version=version+1 WHERE id='t'`); err != nil {
+		t.Fatal(err)
+	}
 	beforeReturn = func() error {
 		_, err := server.db.Exec(`UPDATE glossary_terms SET variants='[{"kind":"abbreviation","text":"ОП"},{"kind":"synonym","text":"ГП"}]',version=2 WHERE id='u'`)
 		return err

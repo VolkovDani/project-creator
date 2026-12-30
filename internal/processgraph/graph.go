@@ -114,18 +114,26 @@ func EdgeKinds() []string { return slices.Clone(edgeKinds) }
 // Build verifies citations against the exact source snapshots used by the
 // generator. The relationship and labels remain suggestions for human review.
 func Build(ctx context.Context, g Generator, req Request) (Draft, error) {
+	draft, _, err := BuildForCache(ctx, g, req)
+	return draft, err
+}
+
+// BuildForCache distinguishes a validated model result from a literal fallback.
+// A failed or ungrounded generation must remain retryable even if rules add edges.
+func BuildForCache(ctx context.Context, g Generator, req Request) (Draft, bool, error) {
 	if g == nil || len(req.Sources) == 0 || len(req.Sources) > MaxSources {
-		return Draft{}, errors.New("invalid process graph request")
+		return Draft{}, false, errors.New("invalid process graph request")
 	}
 	if req.Mode == RequirementMode {
 		if len(req.Sources) < 2 {
-			return Draft{SourceCount: len(req.Sources)}, nil
+			return Draft{SourceCount: len(req.Sources)}, false, nil
 		}
 		suggestion, err := g.GenerateProcessGraph(ctx, req)
 		if err != nil {
-			return Draft{}, err
+			return Draft{}, false, err
 		}
-		return groundDraft(suggestion, req, nil)
+		draft, err := groundDraft(suggestion, req, nil)
+		return draft, err == nil && len(draft.Edges) > 0, err
 	}
 	proof := buildConceptProof(req)
 	suggestion, err := g.GenerateProcessGraph(ctx, req)
@@ -134,13 +142,14 @@ func Build(ctx context.Context, g Generator, req Request) (Draft, error) {
 		draft, err = groundDraft(suggestion, req, proof)
 	}
 	if ctx.Err() != nil {
-		return Draft{}, ctx.Err()
+		return Draft{}, false, ctx.Err()
 	}
+	reusable := err == nil && len(draft.Edges) > 0
 	if augmentLiteralDraft(&draft, req, proof) {
 		err = nil
 	}
 	proof.mergeActorCards(&draft)
-	return draft, err
+	return draft, reusable, err
 }
 
 func groundDraft(suggestion Suggestion, req Request, proof *conceptProof) (Draft, error) {

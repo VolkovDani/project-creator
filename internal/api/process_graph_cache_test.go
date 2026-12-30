@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -109,4 +111,90 @@ func TestBackgroundProcessGraphReusesPersistedDraft(t *testing.T) {
 	if result := latest("token-a"); result != nil {
 		t.Fatalf("clearing the cache left a completed draft visible: %v", result)
 	}
+}
+
+type syncGraphGenerator struct {
+	*gatedProcessGraphGenerator
+	profile string
+	fail    bool
+}
+
+func (g *syncGraphGenerator) Profile() string { return g.profile }
+
+func (g *syncGraphGenerator) GenerateProcessGraph(ctx context.Context, req processgraph.Request) (processgraph.Suggestion, error) {
+	if g.fail {
+		g.entered <- req
+		return processgraph.Suggestion{}, errors.New("inference failed")
+	}
+	return g.gatedProcessGraphGenerator.GenerateProcessGraph(ctx, req)
+}
+
+func TestSyncGraphReusesOnlyCurrentValidatedDraft(t *testing.T) {
+	path := testDatabase(t)
+	g := &syncGraphGenerator{profile: "profile1", gatedProcessGraphGenerator: &gatedProcessGraphGenerator{
+		apiSummaryGenerator: apiSummaryGenerator{text: func(analysis.Source) string { return "Summary." }},
+		entered:             make(chan processgraph.Request, 16), release: make(chan struct{}),
+	}}
+	close(g.release)
+	open := func(ttl time.Duration) *Server {
+		s, err := NewConfigured(path, map[string]string{"token-a": "a", "token-b": "b"}, Config{Summarizer: g, AICacheTTL: ttl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open(0)
+	defer func() { s.Close() }()
+	exec := func(query string) {
+		t.Helper()
+		if _, err := s.db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO projects VALUES ('p','a','P','G','','now','now');
+ INSERT INTO requirements VALUES ('r','a','p','Dispatcher reviews a delivery request.',1,'now','now');`)
+	build := func(token, status string, calls int) any {
+		t.Helper()
+		out := summaryRequest(t, s, token, `mutation{buildProcessGraph(input:{projectId:"p",keyword:"Dispatcher"}){status draft{edges{evidence{requirementId version quote}}}}}`)
+		if out["errors"] != nil {
+			t.Fatal(out)
+		}
+		result := out["data"].(map[string]any)["buildProcessGraph"].(map[string]any)
+		if result["status"] != status || len(g.entered) != calls {
+			t.Fatalf("%v calls=%d want %d", result, len(g.entered), calls)
+		}
+		return result["draft"]
+	}
+	original := build("token-a", "suggested", 1)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(0)
+	if !reflect.DeepEqual(original, build("token-a", "suggested", 1)) {
+		t.Fatal("draft changed across restart")
+	}
+	build("token-b", "not_found", 1)
+	if n, err := processgraphcache.Count(t.Context(), s.db, "p"); err != nil || n != 0 {
+		t.Fatalf("background cache changed: %d %v", n, err)
+	}
+	exec("UPDATE requirements SET version=2 WHERE id='r'")
+	build("token-a", "suggested", 2)
+	exec("UPDATE sync_process_graph_cache SET created_at=now()-interval '2 days'")
+	build("token-a", "suggested", 2)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(time.Hour)
+	build("token-a", "suggested", 3)
+	build("token-a", "suggested", 3)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	g.profile = "profile2"
+	s = open(0)
+	g.fail = true
+	build("token-a", "unavailable", 4)
+	g.fail = false
+	build("token-a", "suggested", 5)
+	build("token-a", "suggested", 5)
 }

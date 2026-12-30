@@ -70,10 +70,20 @@ func (r *Resolver) BuildProcessGraph(ctx context.Context, args BuildProcessGraph
 		return nil, errProcessGraphSources
 	}
 
-	draft, err := processgraph.Build(ctx, r.ProcessGraphs, snapshot.request)
-	if err != nil {
-		out.Status = "unavailable"
-		return out, nil
+	var draft processgraph.Draft
+	var reused, cacheable bool
+	if r.GraphDrafts != nil {
+		draft, reused, err = r.GraphDrafts.LoadDraft(ctx, target, key)
+		if err != nil {
+			return nil, errProcessGraphRun
+		}
+	}
+	if !reused {
+		draft, cacheable, err = processgraph.BuildForCache(ctx, r.ProcessGraphs, snapshot.request)
+		if err != nil {
+			out.Status = "unavailable"
+			return out, nil
+		}
 	}
 
 	currentKey, err := r.currentProcessGraphKey(ctx, target, processgraph.MaxSources, false)
@@ -85,6 +95,11 @@ func (r *Resolver) BuildProcessGraph(ctx context.Context, args BuildProcessGraph
 	case len(draft.Edges) == 0:
 		out.Status = "insufficient"
 	default:
+		if cacheable && r.GraphDrafts != nil {
+			if err := r.GraphDrafts.SaveDraft(ctx, target, key, draft); err != nil {
+				return nil, errProcessGraphRun
+			}
+		}
 		out.Status = "suggested"
 		draft.Partial = draft.Partial || snapshot.partial
 		out.Draft = processGraphDraft(draft)

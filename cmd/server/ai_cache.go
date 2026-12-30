@@ -18,6 +18,8 @@ type aiCacheScope struct {
 	axis              string
 	definitions       bool
 	processGraphs     bool
+	syncGraphs        bool
+	searchEmbeddings  bool
 	testCaseAssistant bool
 	impactReports     bool
 	impactEmbeddings  bool
@@ -42,6 +44,8 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 			"classification-form":         {classification: true, axis: "form"},
 			"glossary-definitions":        {definitions: true},
 			"process-graphs":              {processGraphs: true},
+			"sync-process-graphs":         {syncGraphs: true},
+			"search-embeddings":           {searchEmbeddings: true},
 			"test-case-assistant":         {testCaseAssistant: true},
 			"test-case-impact":            {impactReports: true},
 			"test-case-impact-embeddings": {impactEmbeddings: true},
@@ -51,7 +55,8 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return selectScope(map[string]aiCacheScope{
 			"gitlab":         {gitLab: true},
 			"classification": {classification: true},
-			"diagrams":       {processGraphs: true},
+			"diagrams":       {processGraphs: true, syncGraphs: true},
+			"search":         {searchEmbeddings: true},
 			"glossary":       {definitions: true},
 			"test-cases":     {testCaseAssistant: true, impactReports: true, impactEmbeddings: true},
 		}[value])
@@ -60,7 +65,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		if value != "true" {
 			return errors.New("--all requires an affirmative selection")
 		}
-		return selectScope(aiCacheScope{gitLab: true, classification: true, definitions: true, processGraphs: true, testCaseAssistant: true, impactReports: true, impactEmbeddings: true})
+		return selectScope(aiCacheScope{gitLab: true, classification: true, definitions: true, processGraphs: true, syncGraphs: true, searchEmbeddings: true, testCaseAssistant: true, impactReports: true, impactEmbeddings: true})
 	})
 	var projectID string
 	flags.Func("project-id", "limit the operation to this project ID", func(value string) error {
@@ -71,7 +76,7 @@ func runClearAICache(ctx context.Context, args []string, getenv func(string) str
 		return nil
 	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || scope == (aiCacheScope{}) {
-		return errors.New("usage: clear-ai-cache (--section gitlab-issues|classification-meaning|classification-form|glossary-definitions|process-graphs|test-case-assistant|test-case-impact|test-case-impact-embeddings | --group gitlab|classification|diagrams|glossary|test-cases | --all) [--project-id ID] [--yes]")
+		return errors.New("usage: clear-ai-cache (--section gitlab-issues|classification-meaning|classification-form|glossary-definitions|process-graphs|sync-process-graphs|search-embeddings|test-case-assistant|test-case-impact|test-case-impact-embeddings | --group gitlab|classification|diagrams|search|glossary|test-cases | --all) [--project-id ID] [--yes]")
 	}
 
 	db, err := storage.Open(getenv("PROJECT_CREATOR_DATABASE_URL"))
@@ -122,6 +127,24 @@ func operateAICaches(ctx context.Context, db *sql.DB, scope aiCacheScope, projec
 		rows, err := operateAICache(ctx, tx, confirmed,
 			`SELECT count(*) FROM glossary_definition_cache WHERE $1='' OR project_id=$1`,
 			`DELETE FROM glossary_definition_cache WHERE $1='' OR project_id=$1`, projectID)
+		if err != nil {
+			return 0, err
+		}
+		count += rows
+	}
+	if scope.syncGraphs {
+		rows, err := operateAICache(ctx, tx, confirmed,
+			`SELECT count(*) FROM sync_process_graph_cache WHERE $1='' OR project_id=$1`,
+			`DELETE FROM sync_process_graph_cache WHERE $1='' OR project_id=$1`, projectID)
+		if err != nil {
+			return 0, err
+		}
+		count += rows
+	}
+	if scope.searchEmbeddings {
+		rows, err := operateAICache(ctx, tx, confirmed,
+			`SELECT count(*) FROM search_embedding_cache WHERE $1='' OR project_id=$1`,
+			`DELETE FROM search_embedding_cache WHERE $1='' OR project_id=$1`, projectID)
 		if err != nil {
 			return 0, err
 		}

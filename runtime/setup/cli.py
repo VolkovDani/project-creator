@@ -56,6 +56,9 @@ MESSAGES = {
         'ai_cache_classification-form': 'classification form',
         'ai_cache_glossary-definitions': 'glossary definitions',
         'ai_cache_process-graphs': 'process graphs',
+        'ai_cache_sync-process-graphs': 'synchronous process graphs',
+        'ai_cache_search-embeddings': 'search embeddings',
+        'ai_cache_search': 'search',
         'ai_cache_classification': 'classification',
         'ai_cache_diagrams': 'diagrams',
         'ai_cache_glossary': 'glossary',
@@ -119,6 +122,9 @@ MESSAGES = {
         'ai_cache_classification-form': 'оценка формы при классификации',
         'ai_cache_glossary-definitions': 'определения глоссария',
         'ai_cache_process-graphs': 'графы процессов',
+        'ai_cache_sync-process-graphs': 'синхронные графы процессов',
+        'ai_cache_search-embeddings': 'эмбеддинги поисковых запросов',
+        'ai_cache_search': 'поиск',
         'ai_cache_classification': 'классификация',
         'ai_cache_diagrams': 'диаграммы',
         'ai_cache_glossary': 'глоссарий',
@@ -1593,9 +1599,10 @@ def main(root=None, argv=None):
                               description=messages['clear-ai-cache'], allow_abbrev=False)
     selection = ai_cache.add_mutually_exclusive_group(required=True)
     selection.add_argument('--section', action='append',
-                           choices=('classification-meaning', 'classification-form', 'glossary-definitions', 'process-graphs'),
+                           choices=('classification-meaning', 'classification-form', 'glossary-definitions', 'process-graphs',
+                                    'sync-process-graphs', 'search-embeddings'),
                            help=messages['ai_cache_section'])
-    selection.add_argument('--group', action='append', choices=('classification', 'diagrams', 'glossary'), help=messages['ai_cache_group'])
+    selection.add_argument('--group', action='append', choices=('classification', 'diagrams', 'glossary', 'search'), help=messages['ai_cache_group'])
     selection.add_argument('--all', action='count', help=messages['ai_cache_all'])
     ai_cache.add_argument('--project-id', help=messages['graph_cache_project'])
     ai_cache.add_argument('--yes', action='store_true', help=messages['ai_cache_confirm'])

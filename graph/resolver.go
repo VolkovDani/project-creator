@@ -16,6 +16,7 @@ import (
 	"github.com/VolkovDani/project-creator/internal/gitlabreview"
 	"github.com/VolkovDani/project-creator/internal/glossary"
 	"github.com/VolkovDani/project-creator/internal/processgraph"
+	"github.com/VolkovDani/project-creator/internal/processgraphcache"
 	"github.com/VolkovDani/project-creator/internal/project"
 	"github.com/VolkovDani/project-creator/internal/projectaccess"
 	"github.com/VolkovDani/project-creator/internal/proposal"
@@ -52,6 +53,7 @@ type Resolver struct {
 	TestCaseAssistant *testcaseassistant.Service
 	ChatLimits        *chatlimit.Store
 	BackgroundGraphs  *processgraph.BackgroundRuns
+	GraphDrafts       *processgraphcache.Store
 	ProcessGraphRuns  *processgraph.RunStore
 	ProcessGraphs     processgraph.Generator
 	Proposals         *proposal.Service

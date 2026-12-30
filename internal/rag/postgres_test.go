@@ -335,3 +335,17 @@ func TestRealOllamaRetrievalSmoke(t *testing.T) {
 		t.Fatalf("expected password source: %+v %v", hits, err)
 	}
 }
+
+func TestSearchPreservesAdmissionErrors(t *testing.T) {
+	db := ragDB(t)
+	s := New(db, &fakeEmbedder{profile: "model:a"})
+	s.inferenceInteractive = maxInteractiveWaiters
+	if _, err := s.Search(t.Context(), "a", "p", "query", 1); !errors.Is(err, ErrBusy) {
+		t.Fatalf("busy search: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Search(ctx, "a", "p", "query", 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled search: %v", err)
+	}
+}

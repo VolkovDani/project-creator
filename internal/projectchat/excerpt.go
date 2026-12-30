@@ -10,9 +10,11 @@ import (
 )
 
 type Ref struct {
-	Kind, ProjectID, ID string
-	Version             int
-	URL                 string
+	Kind      string `json:"kind"`
+	ProjectID string `json:"-"`
+	ID        string `json:"id"`
+	Version   int    `json:"version"`
+	URL       string `json:"url"`
 }
 
 type Excerpt struct {
@@ -44,14 +46,19 @@ func checkedExcerpt(projectID string, hit rag.Hit) (Excerpt, bool) {
 	if quote != hit.Text || strings.TrimSpace(quote) == "" {
 		return Excerpt{}, false
 	}
+	ref := requirementRef(projectID, hit.RequirementID, hit.Version, &[2]int{hit.Start, hit.End})
+	return Excerpt{Ref: ref, Quote: quote, Start: hit.Start, End: hit.End}, true
+}
+
+// requirementRef builds links only from server-owned identifiers and offsets.
+func requirementRef(projectID, id string, version int, span *[2]int) Ref {
 	link := "/projects/" + url.PathEscape(projectID) + "/requirements?requirement=" +
-		url.QueryEscape(hit.RequirementID) + "&version=" + strconv.Itoa(hit.Version) +
-		"&start=" + strconv.Itoa(hit.Start) + "&end=" + strconv.Itoa(hit.End) +
-		"#requirement-" + strings.ReplaceAll(url.QueryEscape(hit.RequirementID), "+", "%20")
-	return Excerpt{
-		Ref:   Ref{Kind: "requirement", ProjectID: projectID, ID: hit.RequirementID, Version: hit.Version, URL: link},
-		Quote: quote, Start: hit.Start, End: hit.End,
-	}, true
+		url.QueryEscape(id) + "&version=" + strconv.Itoa(version)
+	if span != nil {
+		link += "&start=" + strconv.Itoa(span[0]) + "&end=" + strconv.Itoa(span[1])
+	}
+	link += "#requirement-" + strings.ReplaceAll(url.QueryEscape(id), "+", "%20")
+	return Ref{Kind: "requirement", ProjectID: projectID, ID: id, Version: version, URL: link}
 }
 
 func toExcerptDTO(excerpt Excerpt) ExcerptDTO {

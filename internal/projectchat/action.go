@@ -89,7 +89,20 @@ func definition(name string) (toolDefinition, bool) {
 			func(b []byte) bool { _, err := ParseSemanticSearchInput(b); return err == nil }}, true
 	case "text_search":
 		return toolDefinition{objectSchema(map[string]any{"query": stringSchema(2000), "cursor": map[string]any{"anyOf": []any{stringSchema(8192), map[string]any{"type": "null"}}}}, "query", "cursor"),
-			func(b []byte) bool { _, err := ParseTextSearchInput(b); return err == nil }}, true
+			func(b []byte) bool {
+				input, err := ParseTextSearchInput(b)
+				if err != nil || utf8.RuneCountInString(input.Query) > 2000 {
+					return false
+				}
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(b, &fields) != nil {
+					return false
+				}
+				if _, ok := fields["cursor"]; !ok {
+					return false
+				}
+				return input.Cursor == nil || (*input.Cursor != "" && utf8.RuneCountInString(*input.Cursor) <= 8192)
+			}}, true
 	case "read_requirement":
 		return toolDefinition{objectSchema(map[string]any{"id": stringSchema(256), "start": integerSchema(0, 2147483647), "end": integerSchema(1, 2147483647)}, "id", "start", "end"),
 			func(b []byte) bool {

@@ -76,3 +76,38 @@ func TestActionSchemaUsesAllowedTools(t *testing.T) {
 	}
 }
 func containsString(s, sub string) bool { return strings.Contains(s, sub) }
+
+func TestTextSearchActionSchemaLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  map[string]any
+		valid bool
+	}{
+		{"missing cursor", map[string]any{"query": "a"}, false},
+		{"empty cursor", map[string]any{"query": "a", "cursor": ""}, false},
+		{"long cursor", map[string]any{"query": "a", "cursor": strings.Repeat("x", 8193)}, false},
+		{"untrimmed query", map[string]any{"query": strings.Repeat(" ", 2000) + "x", "cursor": nil}, false},
+		{"unicode boundary", map[string]any{"query": strings.Repeat("界", 2000), "cursor": nil}, true},
+		{"unicode overflow", map[string]any{"query": strings.Repeat("界", 2001), "cursor": nil}, false},
+		{"cursor boundary", map[string]any{"query": "a", "cursor": strings.Repeat("界", 8192)}, true},
+		{"cursor unicode overflow", map[string]any{"query": "a", "cursor": strings.Repeat("界", 8193)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args, err := json.Marshal(tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			action, err := json.Marshal(map[string]any{"kind": "tool", "name": "text_search", "args": json.RawMessage(args)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, jsonErr := DecodeAction(action, DefaultToolSpecs())
+			_, nativeErr := DecodeNativeToolCall("text_search", args, DefaultToolSpecs())
+			for _, err := range []error{jsonErr, nativeErr} {
+				if tc.valid && err != nil || !tc.valid && !errors.Is(err, ErrInvalidAction) {
+					t.Fatalf("valid=%v, error=%v", tc.valid, err)
+				}
+			}
+		})
+	}
+}

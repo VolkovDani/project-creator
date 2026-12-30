@@ -5,6 +5,9 @@ import (
 	"unicode"
 )
 
+// MaxChunkRunes bounds a source chunk in Unicode code points.
+const MaxChunkRunes = 1000
+
 // Chunk offsets count Unicode code points in the unchanged source text.
 type Chunk struct {
 	Text       string
@@ -18,7 +21,7 @@ func Split(text string) []Chunk {
 	source := []rune(text)
 	out := []Chunk{}
 	for start := 0; start < len(source); {
-		end := start + 1000
+		end := start + MaxChunkRunes
 		if end >= len(source) {
 			end = len(source)
 		} else {

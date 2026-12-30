@@ -261,6 +261,30 @@ class ClearAICacheTests(InstallerTestCase):
                 self.assertEqual(command[command.index('exec'):],
                                  ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache', selector, name])
 
+    def test_project_chat_cache_selectors_preview_and_confirm(self):
+        self.runner.responses['/app/server clear-ai-cache'] = '2\n'
+        for selector, name, lang, label in (
+            ('--section', 'project-chat-actions', 'en', 'project chat actions'),
+            ('--group', 'project-chat', 'ru', 'чат проекта'),
+        ):
+            for confirmed in (False, True):
+                with self.subTest(selector=selector, confirmed=confirmed):
+                    options = [selector, name, '--project-id', 'project-123']
+                    if confirmed:
+                        options.append('--yes')
+                    code, output, errors = self.invoke(*options, lang=lang)
+                    self.assertEqual((code, errors), (0, ''))
+                    self.assertIn(label, output)
+                    self.assertIn('project-123', output)
+                    self.assertIn(('Удалено' if confirmed else 'Записей') if lang == 'ru'
+                                  else ('Removed' if confirmed else 'Repeat with --yes'), output)
+                    command = self.runner.calls[-1]
+                    expected = ['exec', '-T', 'backend', '/app/server', 'clear-ai-cache',
+                                selector, name, '--project-id', 'project-123']
+                    if confirmed:
+                        expected.append('--yes')
+                    self.assertEqual(command[command.index('exec'):], expected)
+
     def test_invalid_selection_does_not_reach_the_backend(self):
         for options in ((), ('--all', '--group', 'classification'),
                         ('--section', 'classification-form', '--section', 'process-graphs'),

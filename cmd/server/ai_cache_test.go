@@ -160,4 +160,18 @@ func TestClearAICacheKeepsPreviewAndDeletionScoped(t *testing.T) {
 		WHERE keys && ARRAY['project:p:process-graph','project:q:process-graph']`).Scan(&invalidations); err != nil || invalidations != 2 {
 		t.Fatalf("process graph invalidations=%d, error %v", invalidations, err)
 	}
+	exec(`INSERT INTO project_chat_action_cache(workspace,project_id,actor_id,rights_revision,fingerprint,action,dependencies,created_at)
+		VALUES ('a','p','alice',0,repeat('a',64),'{}','{}',now()),('b','q','bob',0,repeat('b',64),'{}','{}',now());
+		INSERT INTO test_case_assistant_cache(workspace,project_id,cache_key,result) VALUES ('a','p','control','{}');
+		CREATE TABLE test_chat_history (id text PRIMARY KEY, content text);
+		INSERT INTO test_chat_history VALUES ('history','keep');`)
+	check("2", "--section", "project-chat-actions")
+	check("1", "--group", "project-chat", "--project-id", "p", "--yes")
+	check("2", "--all")
+	check("2", "--all", "--yes")
+	var history int
+	if err := db.QueryRow("SELECT count(*) FROM test_chat_history").Scan(&history); err != nil || history != 1 {
+		t.Fatalf("cache clearing changed history: %d %v", history, err)
+	}
+
 }

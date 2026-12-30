@@ -36,13 +36,15 @@ type searchAccess interface {
 }
 
 type Sources struct {
-	access searchAccess
-	rag    searchReader
+	textPageSize int
+	textGate     *projectaccess.Gate
+	access       searchAccess
+	rag          searchReader
 }
 
 // NewSources uses the same retrieval service as ordinary requirement search.
 func NewSources(gate *projectaccess.Gate, reader searchReader) *Sources {
-	return &Sources{access: gateAccess{gate}, rag: reader}
+	return &Sources{access: gateAccess{gate}, rag: reader, textGate: gate}
 }
 
 type gateAccess struct{ gate *projectaccess.Gate }

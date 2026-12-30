@@ -2,44 +2,27 @@ package graph
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
-	"strings"
 
+	"github.com/VolkovDani/project-creator/internal/connectioncursor"
 	"github.com/VolkovDani/project-creator/internal/projectaccess"
+	"github.com/VolkovDani/project-creator/internal/requirementsearch"
+	"github.com/graph-gophers/graphql-go"
 )
 
 const defaultConnectionSize = 40
 const maxConnectionSize = 100
 
-type connectionCursor struct {
-	Version int    `json:"v"`
-	Kind    string `json:"k"`
-	Scope   string `json:"s"`
-	Key     string `json:"x"`
-	ID      string `json:"i"`
-}
+type connectionCursor = connectioncursor.Cursor
 
 func encodeConnectionCursor(kind, scope, key, id string) string {
-	raw, _ := json.Marshal(connectionCursor{Version: 1, Kind: kind, Scope: scope, Key: key, ID: id})
-	return base64.RawURLEncoding.EncodeToString(raw)
+	return connectioncursor.Encode(kind, scope, key, id)
 }
 
 func decodeConnectionCursor(value, kind, scope string) (connectionCursor, error) {
-	var cursor connectionCursor
-	if len(value) == 0 || len(value) > 8192 {
-		return connectionCursor{}, errors.New("invalid pagination cursor")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(value)
-	if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Version != 1 || cursor.Kind != kind || cursor.Scope != scope || cursor.Key == "" || cursor.ID == "" {
-		return connectionCursor{}, errors.New("invalid pagination cursor")
-	}
-	return cursor, nil
+	return connectioncursor.Decode(value, kind, scope)
 }
 
 func connectionSize(first *int32) (int, error) {
@@ -126,76 +109,32 @@ func (r *Resolver) RequirementsConnection(ctx context.Context, args Requirements
 	if err != nil {
 		return nil, err
 	}
-	workspaceID := workspace(ctx)
-	scope := workspaceID + "\x00" + string(args.ProjectId)
 	match := ""
 	if args.Match != nil {
-		match = strings.TrimSpace(*args.Match)
-	}
-	kind, archived := "requirements", " AND archived_at IS NULL"
-	switch {
-	case args.Archived != nil && *args.Archived:
-		kind, archived = "archived-requirements", " AND archived_at IS NOT NULL"
-	case args.Archived == nil && match != "":
-		kind, archived = "all-requirements", ""
-	}
-	if match != "" {
-		scope += fmt.Sprintf("\x00%x", sha256.Sum256([]byte(match)))
-	}
-	var key, id string
-	if args.After != nil {
-		c, e := decodeConnectionCursor(*args.After, kind, scope)
-		if e != nil {
-			return nil, e
-		}
-		key, id = c.Key, c.ID
+		match = *args.Match
 	}
 	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}
 	defer tx.Rollback()
-	tableScope := ` FROM requirements WHERE workspace=$1 AND project_id=$2` + archived
-	values := []any{workspaceID, args.ProjectId}
-	if match != "" {
-		tableScope += ` AND (strpos(lower(text), lower($3)) > 0 OR strpos(lower(id), lower($3)) > 0 OR strpos(lower(identifier), lower($3)) > 0)`
-		values = append(values, match)
+	page, err := requirementsearch.Read(ctx, tx, requirementsearch.Options{
+		Workspace: workspace(ctx), Project: string(args.ProjectId), Match: match, Archived: args.Archived,
+		First: first, After: args.After, Count: true,
+	})
+	if errors.Is(err, connectioncursor.ErrInvalid) {
+		return nil, err
 	}
-	var total int32
-	if err = tx.QueryRowContext(ctx, `SELECT count(*)`+tableScope, values...).Scan(&total); err != nil {
-		return nil, errors.New("storage failure")
-	}
-	query := `SELECT id,project_id,text,version,created_at,updated_at,archived_at,identifier` + tableScope
-	if args.After != nil {
-		query += fmt.Sprintf(` AND (created_at,id)>($%d,$%d)`, len(values)+1, len(values)+2)
-		values = append(values, key, id)
-	}
-	query += fmt.Sprintf(` ORDER BY created_at,id LIMIT $%d`, len(values)+1)
-	rows, err := tx.QueryContext(ctx, query, append(values, first+1)...)
 	if err != nil {
 		return nil, errors.New("storage failure")
 	}
-	defer rows.Close()
-	items := []*Requirement{}
-	for rows.Next() {
-		p := &Requirement{}
-		if err = rows.Scan(&p.ID, &p.ProjectId, &p.Text, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt, &p.Identifier); err != nil {
-			return nil, errors.New("storage failure")
-		}
-		items = append(items, p)
-	}
-	if rows.Err() != nil {
-		return nil, errors.New("storage failure")
-	}
-	hasNext := len(items) > first
-	if hasNext {
-		items = items[:first]
-	}
-	conn := &RequirementConnection{Edges: []*RequirementEdge{}, PageInfo: &PageInfo{HasNextPage: hasNext}, TotalCount: total}
-	for _, p := range items {
+	conn := &RequirementConnection{Edges: []*RequirementEdge{}, PageInfo: &PageInfo{HasNextPage: page.HasNext}, TotalCount: page.Total}
+	for _, v := range page.Items {
+		p := &Requirement{ID: graphql.ID(v.ID), ProjectId: graphql.ID(v.ProjectID), Text: v.Text, Version: v.Version,
+			CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ArchivedAt: v.ArchivedAt, Identifier: v.Identifier}
 		r.setSummaryVisibility(p)
-		c := encodeConnectionCursor(kind, scope, p.CreatedAt, string(p.ID))
-		conn.Edges = append(conn.Edges, &RequirementEdge{Cursor: c, Node: p})
+		conn.Edges = append(conn.Edges, &RequirementEdge{Cursor: v.Cursor, Node: p})
+		c := v.Cursor
 		conn.PageInfo.EndCursor = &c
 	}
 	if err = tx.Commit(); err != nil {

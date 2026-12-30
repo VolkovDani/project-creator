@@ -477,6 +477,9 @@ func (s *Service) finishWithRetry(ctx context.Context, workspace, project string
 }
 
 func (s *Service) Search(ctx context.Context, workspace, project, text string, limit int) ([]Hit, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := s.authorize(ctx, workspace, project); err != nil {
 		return nil, err
 	}

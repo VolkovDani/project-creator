@@ -34,6 +34,12 @@ func (s *Service) searchVector(ctx context.Context, workspace, project, profile,
 		vectors, embedErr = s.embedder.Embed(infermeta.With(embedCtx, infermeta.SemanticSearch), []string{text})
 		return embedErr
 	})
+	if errors.Is(err, ErrBusy) {
+		return "", ErrBusy
+	}
+	if embedCtx.Err() != nil {
+		return "", embedCtx.Err()
+	}
 	if err != nil || len(vectors) != 1 {
 		return "", errors.New("search embedding unavailable")
 	}

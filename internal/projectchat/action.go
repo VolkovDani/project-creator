@@ -18,8 +18,9 @@ const maxActionDepth = 8
 
 type ToolSpec struct{ Name string }
 type Fact struct {
-	Text        string   `json:"text"`
-	EvidenceIDs []string `json:"evidenceIDs"`
+	Evidence    []Evidence `json:"-"`
+	Text        string     `json:"text"`
+	EvidenceIDs []string   `json:"evidenceIDs"`
 }
 type Action struct {
 	Kind, Name, Question string

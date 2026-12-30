@@ -16,10 +16,11 @@ import (
 // Evidence retains the exact source observation. Bounds are optional for
 // sources that do not use text offsets.
 type Evidence struct {
-	Ref   Ref    `json:"ref"`
-	Quote string `json:"quote"`
-	Start *int   `json:"start,omitempty"`
-	End   *int   `json:"end,omitempty"`
+	Status EvidenceStatus `json:"-"`
+	Ref    Ref            `json:"ref"`
+	Quote  string         `json:"quote"`
+	Start  *int           `json:"start,omitempty"`
+	End    *int           `json:"end,omitempty"`
 }
 
 func cloneEvidence(e Evidence) Evidence {
@@ -127,7 +128,7 @@ func (s *Sources) ReadRequirement(ctx context.Context, scope Scope, id string, s
 	if err = s.textGate.Recheck(ctx, actor, scope, source); err != nil {
 		return Evidence{}, searchError(ctx, err)
 	}
-	return Evidence{Ref: excerpt.Ref, Quote: excerpt.Quote, Start: &excerpt.Start, End: &excerpt.End}, nil
+	return Evidence{Status: EvidenceCurrent, Ref: excerpt.Ref, Quote: excerpt.Quote, Start: &excerpt.Start, End: &excerpt.End}, nil
 }
 
 // ReadRequirementForRun registers only a successful, authorized observation.
